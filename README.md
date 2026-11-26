@@ -51,6 +51,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - Portable JSON scenario bundles for baseline plus optional virtual-drain branch, with input fingerprint verification and replay against the current prototype model on export/import.
 - Solver-neutral coupled-volume ledger for surface/network exchange records, checking per-step and run-level mass balance and state continuity. It accounts for supplied transfer volumes; it does not compute hydraulic exchanges or run either solver.
 - JSON screening summary with manifests, outputs, provenance, and limits.
+- Evidence-linked hydrology trace for rainfall inputs, water-balance terms, sampled depth/area outputs, and branch deltas. Road access, real pipe performance, groundwater, and downstream service effects are explicitly shown as not modeled.
 - Versioned synthetic simulation-to-rendering payload with explicit grid geometry, CRS/vertical-reference declarations, time axis, validation flags, and sample-based depth statistics.
 - Local, session-only GeoJSON and OpenStreetMap XML 0.6 vector import, with a validate-and-review gate, original-file SHA-256, computed WGS 84 bounds, source/license/date/category/accuracy metadata, user-attested local-display authorization, and explicit unverified data status. Imported vectors remain visual-only. OSM building ways use explicit supported `height`/`min_height` tags for display-only extrusion; no floor-based heights are inferred.
 - A macOS local-PDF candidate-record CLI using PDFKit text extraction and a Vision OCR fallback. It hashes the source PDF, retains per-page source anchors and text candidates, and marks records pending human review. It does not create infrastructure features, coordinates, dimensions, depths, or georeferencing. Native text extraction is verified; OCR execution is blocked by this environment's Vision model-cache sandbox restriction.
@@ -79,6 +80,8 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/scenario-bundle.js` — bounded JSON bundle import/export, manifest checks, and deterministic model replay.
 - `src/solver-benchmarks.js` — analytical limiting cases for water accounting and hyetograph timing.
 - `src/coupling-ledger.js` — per-step surface/network volume accounting contract for future solver adapters.
+- `src/hydrology-evidence.js` and `docs/HYDROLOGY_EVIDENCE_GRAPH.md` — versioned evidence links from synthetic run inputs to computed outputs and exact branch comparisons; not a city-wide consequence engine.
+- `docs/schemas/hydrology-evidence-graph.schema.json` — versioned evidence graph payload shape.
 - `src/simulation-result.js` — validated synthetic raster result boundary consumed by the map renderer.
 - `src/geospatial-import.js` — bounded local GeoJSON parser, computed spatial extent, source metadata, and explicit human-review attestation.
 - `src/osm-import.js` — bounded OSM XML 0.6 node/way parser that produces visual-only GeoJSON and explicit-tag building height metadata.
@@ -114,7 +117,7 @@ The reported water depths and affected areas describe only those synthetic input
 
 - No backend, database, PostGIS, server-side job queue, user accounts, or restricted-data controls.
 - No real municipal engineering data, document asset extraction, map georeferencing, sensor feed, or source verification. Local PDF intake and transcript review are present, but OCR execution and browser interactions have not been verified in this sandbox; reviewed transcripts do not become infrastructure assets.
-- No calibrated hydraulic solver, SWMM/ANUGA coupling, flood depth validation, uncertainty propagation, or cascading consequence graph.
+- No calibrated hydraulic solver, SWMM/ANUGA coupling, flood depth validation, uncertainty propagation, or multi-system cascading consequence engine. The rainfall report has a narrower evidence trace for the current synthetic model only.
 - Scenario bundles only support this prototype's current synthetic model version and two-virtual-drain branch. Import checks the input fingerprint and replays the model, but bundles are user-editable and are not digitally signed.
 - No multi-user project history or backup service; IndexedDB can be cleared by the browser or operating system.
 - No open-source license has been assigned to this repository yet. The code, external services, map data, and any future datasets need a separate license review before public release.

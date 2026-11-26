@@ -13,6 +13,7 @@ import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
 import { createSyntheticRenderResult } from "./simulation-result.js";
+import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
 import {
@@ -36,6 +37,7 @@ const state = {
   playTimer: null,
   currentResult: null,
   currentRunRecord: null,
+  evidenceGraph: null,
 };
 
 const elements = {
@@ -626,9 +628,163 @@ function formatArea(areaM2) {
   return Math.round(areaM2) + " m²";
 }
 
+function formatEvidenceValue(node) {
+  if (typeof node.value === "string") return `${node.value} · ${node.unit}`;
+  if (node.unit === "mm") return `${node.value.toLocaleString("en-IN", { maximumFractionDigits: 2 })} mm${node.detailValue === undefined ? "" : ` · ${node.detailValue} ${node.detailUnit}`}`;
+  if (node.unit === "m") return `${node.value.toFixed(3)} m`;
+  if (node.unit === "m²") return formatArea(node.value);
+  if (node.unit === "m³") return `${node.value.toLocaleString("en-IN", { maximumFractionDigits: 2 })} m³`;
+  return String(node.value);
+}
+
+function renderEvidenceNode(node) {
+  const card = document.createElement("article");
+  card.className = `evidence-node evidence-${node.group}`;
+  card.dataset.evidenceNodeId = node.id;
+  const group = document.createElement("span");
+  group.className = "evidence-node-kind";
+  group.textContent = node.group.replaceAll("-", " ").toUpperCase();
+  const title = document.createElement("h4");
+  title.textContent = node.title;
+  const value = document.createElement("b");
+  value.textContent = formatEvidenceValue(node);
+  const explanation = document.createElement("p");
+  explanation.textContent = node.explanation;
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "Source and provenance";
+  const list = document.createElement("ul");
+  for (const evidence of node.evidence) {
+    const item = document.createElement("li");
+    const path = document.createElement("code");
+    path.textContent = evidence.path;
+    const evidenceValue = document.createElement("span");
+    evidenceValue.textContent = `${String(evidence.value)}${evidence.unit ? ` ${evidence.unit}` : ""} · ${evidence.sourceClass}`;
+    item.append(path, evidenceValue);
+    list.append(item);
+  }
+  details.append(summary, list);
+  card.append(group, title, value, explanation, details);
+  return card;
+}
+
+function renderHydrologyEvidenceGraph(graph) {
+  const container = $("#reportEvidence");
+  container.replaceChildren();
+  const heading = document.createElement("div");
+  heading.className = "evidence-heading";
+  const title = document.createElement("h3");
+  title.textContent = "Evidence trace";
+  const caption = document.createElement("p");
+  caption.textContent = "Model-linked inputs, water-balance terms, and sampled outputs. This trace records what the synthetic run computed; it does not infer downstream city impacts.";
+  heading.append(title, caption);
+  container.append(heading);
+
+  const runIds = [...new Set(graph.nodes.map((node) => node.runId))];
+  for (let index = 0; index < runIds.length; index += 1) {
+    const runId = runIds[index];
+    const nodes = graph.nodes.filter((node) => node.runId === runId);
+    const run = document.createElement("section");
+    run.className = "evidence-run";
+    const runHeading = document.createElement("h4");
+    runHeading.textContent = `${index === 0 ? "Baseline" : "Trial branch"} · ${runId}`;
+    run.append(runHeading);
+
+    const start = document.createElement("div");
+    start.className = "evidence-start";
+    for (const node of nodes.filter((item) => item.group === "input" || item.group === "execution")) start.append(renderEvidenceNode(node));
+    run.append(start);
+
+    const budgetTitle = document.createElement("h5");
+    budgetTitle.textContent = "Water-balance terms";
+    const budget = document.createElement("div");
+    budget.className = "evidence-node-grid";
+    for (const node of nodes.filter((item) => item.group === "water-balance")) budget.append(renderEvidenceNode(node));
+    run.append(budgetTitle, budget);
+
+    const spatialTitle = document.createElement("h5");
+    spatialTitle.textContent = "Spatial summaries emitted by the run";
+    const spatial = document.createElement("div");
+    spatial.className = "evidence-node-grid evidence-spatial-grid";
+    for (const node of nodes.filter((item) => item.group === "spatial-output")) spatial.append(renderEvidenceNode(node));
+    run.append(spatialTitle, spatial);
+
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const runPrefix = index === 0 ? "baseline-" : "branch-";
+    const runEdges = graph.edges.filter((edge) => edge.from.startsWith(runPrefix));
+    const relations = document.createElement("details");
+    relations.className = "evidence-relations";
+    const relationSummary = document.createElement("summary");
+    relationSummary.textContent = "How this trace links the values";
+    const relationList = document.createElement("ul");
+    for (const edge of runEdges.filter((item) => item.relation === "scenario-input")) {
+      const item = document.createElement("li");
+      item.textContent = `${nodeById.get(edge.from)?.title || edge.from} → ${nodeById.get(edge.to)?.title || edge.to} (scenario input)`;
+      relationList.append(item);
+    }
+    const outputEdges = runEdges.filter((item) => item.relation === "reported-model-output");
+    if (outputEdges.length) {
+      const item = document.createElement("li");
+      const outputs = outputEdges.map((edge) => nodeById.get(edge.to)?.title || edge.to).join(", ");
+      item.textContent = `Calculation used → ${outputs} (reported model outputs)`;
+      relationList.append(item);
+    }
+    const accountingEdges = runEdges.filter((item) => item.relation === "water-balance-accounting");
+    if (accountingEdges.length) {
+      const item = document.createElement("li");
+      const terms = accountingEdges.map((edge) => nodeById.get(edge.to)?.title || edge.to).join(", ");
+      item.textContent = `Gross rainfall volume → ${terms} (water-balance bookkeeping; not a physical causal claim)`;
+      relationList.append(item);
+    }
+    relations.append(relationSummary, relationList);
+    run.append(relations);
+    container.append(run);
+  }
+
+  if (graph.scenarioComparison.length) {
+    const section = document.createElement("section");
+    section.className = "evidence-comparison";
+    const heading = document.createElement("h4");
+    heading.textContent = "Trial branch minus baseline";
+    const caveat = document.createElement("p");
+    caveat.textContent = "Numeric differences between the two run outputs; they are not calibrated real-world effects.";
+    const list = document.createElement("dl");
+    for (const comparison of graph.scenarioComparison) {
+      const term = document.createElement("dt");
+      term.textContent = comparison.metric;
+      const value = document.createElement("dd");
+      value.textContent = `${comparison.difference > 0 ? "+" : ""}${comparison.difference.toLocaleString("en-IN", { maximumFractionDigits: 3 })} ${comparison.unit}`;
+      const provenance = document.createElement("small");
+      provenance.textContent = `baseline ${comparison.baseline.runId} · branch ${comparison.branch.runId}`;
+      list.append(term, value, provenance);
+    }
+    section.append(heading, caveat, list);
+    container.append(section);
+  }
+
+  const unknowns = document.createElement("section");
+  unknowns.className = "evidence-unknowns";
+  const unknownHeading = document.createElement("h4");
+  unknownHeading.textContent = "Not evaluated by this run";
+  const unknownList = document.createElement("ul");
+  for (const item of graph.notEvaluated) {
+    const row = document.createElement("li");
+    const topic = document.createElement("b");
+    topic.textContent = `${item.topic} · ${item.status}`;
+    const reason = document.createElement("span");
+    reason.textContent = item.reason;
+    row.append(topic, reason);
+    unknownList.append(row);
+  }
+  unknowns.append(unknownHeading, unknownList);
+  container.append(unknowns);
+}
+
 function setReport(baseline, branch) {
   const displayed = branch || baseline;
   const result = displayed.output;
+  state.evidenceGraph = createHydrologyEvidenceGraph({ baseline, branch });
+  renderHydrologyEvidenceGraph(state.evidenceGraph);
   $("#reportPeak").textContent = formatDepth(result.metrics.peakDepthM);
   $("#reportArea").textContent = formatArea(result.metrics.peakAffectedAreaM2);
   $("#reportStored").textContent = Math.round(result.metrics.storedVolumeM3).toLocaleString("en-IN") + " m³";
@@ -806,6 +962,7 @@ function exportSummary() {
     calculationModel: baseline.model,
     baseline: baseline.metrics,
     trialDrains: branch ? branch.metrics : null,
+    evidenceGraph: state.evidenceGraph,
     activeView: state.activeScenario,
     limitations: [
       baseline.model.name + "; not a calibrated hydrodynamic model.",

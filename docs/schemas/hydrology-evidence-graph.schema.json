@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urban-digital-twin:schema:hydrology-evidence-graph:1",
+  "title": "Urban Hydrology Evidence Graph",
+  "description": "Evidence-linked trace of inputs and outputs from the prototype synthetic rainfall screening model. It is not a calibrated consequence prediction.",
+  "type": "object",
+  "required": ["format", "version", "graphType", "nodes", "edges", "scenarioComparison", "notEvaluated", "limitations"],
+  "properties": {
+    "format": { "const": "urban-hydrology-evidence-graph" },
+    "version": { "const": 1 },
+    "graphType": { "type": "string" },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "runId", "group", "title", "value", "unit", "explanation", "evidence"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "runId": { "type": "string", "minLength": 1 },
+          "group": { "enum": ["input", "execution", "water-balance", "spatial-output"] },
+          "title": { "type": "string" },
+          "value": { "type": ["number", "string"] },
+          "unit": { "type": "string" },
+          "detailValue": { "type": "number" },
+          "detailUnit": { "type": "string" },
+          "explanation": { "type": "string" },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["runId", "path", "value", "unit", "sourceClass"],
+              "properties": {
+                "runId": { "type": "string" },
+                "path": { "type": "string" },
+                "value": { "type": ["number", "string"] },
+                "unit": { "type": "string" },
+                "sourceClass": { "type": "string" },
+                "modelId": { "type": "string" },
+                "modelVersion": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "relation"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "relation": { "enum": ["scenario-input", "reported-model-output", "water-balance-accounting"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "scenarioComparison": { "type": "array", "items": { "type": "object" } },
+    "notEvaluated": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["topic", "reason", "status"],
+        "properties": {
+          "topic": { "type": "string" },
+          "reason": { "type": "string" },
+          "status": { "const": "not-modeled" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "limitations": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

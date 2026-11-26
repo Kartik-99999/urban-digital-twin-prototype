@@ -364,3 +364,38 @@ Rerun the complete regression and analytical suites and check schema/documentati
 ### Next engineering objective
 
 Run browser acceptance of the fingerprint-matched PDF review flow and inspect PDF display/navigation, correction invalidation, and sidecar download. Run the OCR fixture on a permitted macOS host. Continue toward controlled extraction of georeferenced assets only after reviewed source evidence and transformations can be represented; keep the original PDF and reviewer sidecar immutable.
+
+## 27 Nov 2026 — evidence-linked rainfall report
+
+### Completed and verified
+
+- Replaced the report's static `RAIN → RUNOFF → SURFACE STORAGE` strip with an evidence-linked trace of the actual synthetic run inputs, model identity, volume-balance terms, and spatial summary metrics. The graph deliberately has no generic runoff node because the model does not emit a separate runoff quantity.
+- The graph builder checks gross rainfall volume against the declared rainfall depth and synthetic grid area, checks the reported residual against the water-balance terms, limits affected area to the grid, and verifies branch-to-baseline lineage before comparing outputs.
+- Baseline and trial branch are separately identified. Branch comparisons contain exact output differences and both run IDs and metric paths. They are described as differences between synthetic simulations, not real-world causal effects.
+- The report and downloadable JSON summary share the same graph. Each evidence node exposes its source path and source classification. Pipe performance, road access, traffic, groundwater/soil response, and downstream services are explicitly shown as not modeled.
+- Added a versioned graph contract, schema, documentation, and unit coverage for valid evidence paths, exact deltas, residual checks, rainfall-volume checks, and invalid branch lineage.
+- `npm test`: **66/66 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass**; maximum absolute mass-balance residual is `1.8735590856522322e-10 m³`. These are accounting/timing checks, not hydraulic validation.
+- `npm run test:pdf-ingest`: PDFKit text/provenance/authorization/no-overwrite checks pass; Vision OCR was attempted and explicitly skipped because sandbox policy blocks its model-cache path.
+- JavaScript syntax checks, JSON syntax parsing for the source-document, review-sidecar, and hydrology graph schemas, and `git diff --check` pass. JSON parsing does not validate instances against their schemas.
+
+### Implemented but not browser-verified
+
+- The dynamic evidence trace, its responsive layout, source disclosures, and branch comparison UI were not exercised in a browser in this environment. The pure graph builder and serialization inputs are unit-tested.
+- The PDF review dialog remains browser-unverified; its pure validation and sidecar builder passed the tests above.
+
+### Limits and blockers
+
+- The evidence graph is a trace of a synthetic screening model, not a calibrated hydrology solver, physical consequence graph, or real neighborhood impact assessment. No road, pipe-network, groundwater, emergency-access, or cross-system effect is calculated.
+- ANUGA and SWMM are still not installed or executed because package/source downloads were previously blocked by shell DNS resolution. The available local Bun cache does not resolve that solver dependency issue.
+- Vision OCR remains unverified; this environment denies access to the OS-managed model cache. No OCR recognition result is claimed.
+- The restricted Ward 58 drawing and other government infrastructure records remain unused.
+
+### Files created or modified for this milestone
+
+- Added `src/hydrology-evidence.js`, `tests/hydrology-evidence.test.mjs`, `docs/HYDROLOGY_EVIDENCE_GRAPH.md`, and `docs/schemas/hydrology-evidence-graph.schema.json`.
+- Updated `src/app.js`, `index.html`, `src/styles.css`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, this log, and `docs/research/DECISION_LOG.md` (D-030).
+
+### Next engineering objective
+
+Run browser acceptance of both local document review and the evidence-trace report when a working browser runtime is available. In parallel, reproduce an external solver environment from a supported network or offline package source, then execute the existing ANUGA and SWMM benchmarks before implementing hydraulic coupling. Keep the new evidence graph limited to metrics actually produced until solver outputs and validated cross-system datasets are available.
