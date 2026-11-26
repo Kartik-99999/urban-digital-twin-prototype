@@ -255,7 +255,7 @@ Browser-test the end-to-end excavation preview with a screenshot and inspect cut
 
 - A mathematically defined ellipsoid transform does not make the Royapuram anchor, buildings, roads, utilities, elevations, or water model surveyed or accurate. The vertical datum remains unknown-relative synthetic.
 - The render-result format changed from v1 to v2; old v1 payloads are rejected. Scenario bundle formats and deterministic model run hashes were not changed.
-- No external ANUGA or EPA SWMM solver was installed or executed, and physical hydraulic coupling remains unverified. In this execution environment GitHub cannot resolve (`curl` reports `Could not resolve host: github.com`; macOS `scutil --dns` reports no DNS configuration). Bun is unavailable and absent from the local Homebrew package cache.
+- No external ANUGA or EPA SWMM solver was installed or executed, and physical hydraulic coupling remains unverified. In this execution environment GitHub cannot resolve (`git ls-remote` reports `Could not resolve host: github.com`; macOS `scutil --dns` reports no DNS configuration). Bun is not on `PATH`; a Bun 1.4.5 archive exists in Homebrew's download cache but has not been installed or used.
 
 ### Files changed
 
@@ -301,3 +301,36 @@ Exercise the v2 result renderer and revised Cesium coordinate placement in a bro
 ### Next engineering objective
 
 Run browser interaction acceptance for the new import review gate when a functioning local browser environment is available. Continue document intelligence only with a legally reusable sample; build the first PDF source-record and human-review step without implying OCR or georeferencing support. In parallel, advance the city-first rendering interaction and keep the external-solver gate open for a network/offline environment change.
+
+## 27 Nov 2026 — local PDF candidate-record intake
+
+### Completed and verified
+
+- Added `scripts/ingest-authorized-pdf.swift`, a macOS-only local CLI that enforces an explicit authorization attestation, bounds PDF size/page count/render dimensions, extracts PDFKit text, and emits a versioned JSON candidate record with source SHA-256, user-supplied metadata, page anchors, `pending-human-review` status, and unknown CRS/vertical datum fields.
+- Added Vision OCR fallback for scan-only pages in `auto` mode and all pages in `ocr` mode. OCR text, normalized page-image bounding boxes, and Vision recognition scores are kept as candidates; the score is explicitly not presented as calibrated confidence. CPU compute is requested when exposed by Vision.
+- Added a synthetic two-page PDF fixture (one vector text page, one raster text page), a smoke runner, a record schema, local-use documentation, and `npm run test:pdf-ingest`.
+- The fixture verifies native text extraction, source fingerprint, per-page anchors, unknown CRS/datum, pending-review state, authorization attestation, and the default no-overwrite behavior. The OCR branch is attempted, but the sandbox denies access to Vision's ANE model-cache path; the smoke test reports that as a skip and does not count it as an OCR pass.
+- `npm test`: **58/58 pass** after the intake changes.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass** after the intake changes; largest absolute mass-balance residual: `1.8735590856522322e-10 m³`.
+- `npm run test:pdf-ingest`: native text/provenance/authorization/no-overwrite checks pass; Vision OCR is explicitly skipped after the sandbox denies model-cache access.
+- `swift scripts/ingest-authorized-pdf.swift --help` compiles and prints usage.
+
+### Implemented but not verified
+
+- Vision OCR execution, recognition scores, bounding-box placement, supported-language behavior, and layout quality. The only attempted OCR execution failed because the restricted execution environment rejected Vision's model-cache access with `Operation not permitted`, including after a CPU compute device was selected.
+- There is no in-product PDF upload/review UI, structured engineering entity extraction, document table/symbol parsing, map vectorization, georeferencing, or promotion of assets into the spatial database. The CLI is isolated from the renderer and simulations.
+
+### Safety and limits
+
+- The source authorization flag records a user attestation; it does not check permissions. The Ward 58 drawing and other restricted government documents were not used. Only a generated synthetic PDF was processed.
+- The output contains source text and inherits the source document's access restrictions. It is written locally and is not safe for public release merely because the executable is open source.
+- Vision confidence is a model score, not a probability or engineering certainty. No infrastructure facts are inferred from OCR text.
+
+### Files created or modified
+
+- Added `scripts/ingest-authorized-pdf.swift`, `scripts/assert-pdf-ingest-record.mjs`, `tests/fixtures/create-pdf-fixture.swift`, `tests/run-pdf-ingest-smoke.sh`, and `docs/schemas/source-document-record.schema.json`.
+- Updated `package.json`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-028), and `docs/DOCUMENT_INGESTION.md`.
+
+### Next engineering objective
+
+Rerun the complete regression and analytical suites and check schema/documentation consistency. Execute the OCR fixture in a macOS session where Vision model access is permitted. Continue toward a human review workflow that maps only explicitly reviewed, georeferenced evidence into candidate asset records. Keep external solver installation blocked until shell DNS or an authorized offline environment changes; this does not block document and renderer work.

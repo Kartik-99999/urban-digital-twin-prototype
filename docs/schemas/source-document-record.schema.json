@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urban-source-document-record:1.0",
+  "title": "Urban source document candidate record",
+  "description": "Local PDF text/OCR candidate transcript. It is not a verified infrastructure dataset.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schemaVersion", "document", "processing", "pages"],
+  "properties": {
+    "format": { "const": "urban-source-document-record" },
+    "schemaVersion": { "const": 1 },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceDocument", "sourceContentSha256", "contentType", "pageCount", "sourceName",
+        "sourceUrl", "licenseOrAuthorization", "publicationDate", "sourceLocationLabel",
+        "assetCategory", "declaredHorizontalPositionalAccuracy", "horizontalCrs", "verticalDatum",
+        "rightsStatus", "metadataClaimsVerified"
+      ],
+      "properties": {
+        "sourceDocument": { "type": "string", "minLength": 1 },
+        "sourceContentSha256": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+        "contentType": { "const": "application/pdf" },
+        "pageCount": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "sourceName": { "type": "string", "minLength": 1 },
+        "sourceUrl": { "type": ["string", "null"] },
+        "licenseOrAuthorization": { "type": "string", "minLength": 1 },
+        "publicationDate": { "type": ["string", "null"], "format": "date" },
+        "sourceLocationLabel": { "type": ["string", "null"] },
+        "assetCategory": {
+          "enum": ["unclassified", "buildings", "roads", "drainage", "sewer", "water-supply", "electricity", "telecommunications", "land-use", "terrain", "other"]
+        },
+        "declaredHorizontalPositionalAccuracy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["valueMeters", "status", "basis"],
+          "properties": {
+            "valueMeters": { "type": ["number", "null"], "minimum": 0, "maximum": 1000000 },
+            "status": { "enum": ["unknown-not-supplied", "user-declared-unverified"] },
+            "basis": { "type": ["string", "null"] }
+          }
+        },
+        "horizontalCrs": { "type": "null" },
+        "verticalDatum": { "type": "null" },
+        "rightsStatus": { "const": "user-attested-for-local-processing; not independently verified" },
+        "metadataClaimsVerified": { "const": false }
+      }
+    },
+    "processing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine", "mode", "ocrLanguagesRequested", "processedAt", "pageExtractionMethodCounts",
+        "humanReviewStatus", "dataClassification", "limitations"
+      ],
+      "properties": {
+        "engine": { "const": "Apple PDFKit + Vision" },
+        "mode": { "enum": ["auto", "text", "ocr"] },
+        "ocrLanguagesRequested": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "processedAt": { "type": "string", "format": "date-time" },
+        "pageExtractionMethodCounts": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "humanReviewStatus": { "const": "pending-human-review" },
+        "dataClassification": { "const": "user-supplied-local-document" },
+        "limitations": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pageNumber", "pageLabel", "sourceAnchor", "extractionMethod", "nativeTextLayer",
+          "extractedTextCandidate", "ocrBlocks", "reviewStatus"
+        ],
+        "properties": {
+          "pageNumber": { "type": "integer", "minimum": 1 },
+          "pageLabel": { "type": "string", "minLength": 1 },
+          "sourceAnchor": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "pageNumber", "pageLabel"],
+            "properties": {
+              "type": { "const": "pdf-page" },
+              "pageNumber": { "type": "integer", "minimum": 1 },
+              "pageLabel": { "type": "string", "minLength": 1 }
+            }
+          },
+          "extractionMethod": { "enum": ["pdfkit-text-layer", "vision-ocr", "no-text-extracted"] },
+          "nativeTextLayer": { "type": "string" },
+          "extractedTextCandidate": { "type": "string" },
+          "ocrBlocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text", "confidence", "confidenceMeaning", "boundingBoxNormalized", "boundingBoxOrigin"],
+              "properties": {
+                "text": { "type": "string" },
+                "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+                "confidenceMeaning": { "const": "Vision normalized recognition score; not a probability or calibrated engineering confidence." },
+                "boundingBoxNormalized": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["x", "y", "width", "height"],
+                  "properties": {
+                    "x": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "y": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "width": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "height": { "type": "number", "minimum": 0, "maximum": 1 }
+                  }
+                },
+                "boundingBoxOrigin": { "const": "bottom-left; normalized to rendered page image" }
+              }
+            }
+          },
+          "reviewStatus": { "const": "pending-human-review" }
+        }
+      }
+    }
+  }
+}

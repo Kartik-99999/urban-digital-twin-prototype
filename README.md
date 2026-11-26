@@ -26,6 +26,14 @@ Run the analytical flat-grid accounting baseline with:
 npm run benchmark
 ```
 
+On macOS, run the local synthetic PDF intake smoke test with:
+
+```sh
+npm run test:pdf-ingest
+```
+
+It verifies PDFKit text extraction, source provenance, pending-review status, and consent/output safety checks. It also tries the Vision OCR path; this execution sandbox currently blocks Vision's model-cache access, so that check reports a skip here rather than a pass. See [document intake](docs/DOCUMENT_INGESTION.md) before processing any source PDF.
+
 Optional external solver smoke checks are prepared but need separately installed engines. The ANUGA check requires Python 3.10–3.14 and the pinned package in `requirements-solver.txt`; the SWMM check requires EPA's `runswmm` executable. Installation was attempted in the current environment, but DNS could not resolve PyPI or GitHub; neither external engine has been run. Commands, exact blocker, and scope limits are documented in [solver feasibility](docs/SOLVER_FEASIBILITY.md) and the [development progress log](docs/research/DEVELOPMENT_PROGRESS.md).
 
 ## Implemented
@@ -45,6 +53,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - JSON screening summary with manifests, outputs, provenance, and limits.
 - Versioned synthetic simulation-to-rendering payload with explicit grid geometry, CRS/vertical-reference declarations, time axis, validation flags, and sample-based depth statistics.
 - Local, session-only GeoJSON and OpenStreetMap XML 0.6 vector import, with a validate-and-review gate, original-file SHA-256, computed WGS 84 bounds, source/license/date/category/accuracy metadata, user-attested local-display authorization, and explicit unverified data status. Imported vectors remain visual-only. OSM building ways use explicit supported `height`/`min_height` tags for display-only extrusion; no floor-based heights are inferred.
+- A macOS local-PDF candidate-record CLI using PDFKit text extraction and a Vision OCR fallback. It hashes the source PDF, retains per-page source anchors and text candidates, and marks records pending human review. It does not create infrastructure features, coordinates, dimensions, depths, or georeferencing. Native text extraction is verified; OCR execution is blocked by this environment's Vision model-cache sandbox restriction.
 - Water-balance, geometry, hyetograph, OSM/GeoJSON import, street-camera movement, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
 
 ## What the simulation means
@@ -75,6 +84,9 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/excavation-geometry.js` — shared local-metre excavation footprint and cutaway geometry used by conflict screening and rendering.
 - `src/street-navigation.js` — deterministic first-person movement in the shared WGS 84 local ENU frame with pilot-area bounds.
 - `src/geodesy.js` — dependency-free WGS 84 geodetic, ECEF, and local ENU transformations.
+- `scripts/ingest-authorized-pdf.swift` — local macOS PDF text/OCR candidate-record intake; requires explicit user authorization attestation.
+- `docs/DOCUMENT_INGESTION.md` and `docs/schemas/source-document-record.schema.json` — PDF intake semantics and versioned record contract.
+- `tests/run-pdf-ingest-smoke.sh` and `tests/fixtures/create-pdf-fixture.swift` — synthetic macOS PDFKit/Vision smoke test. The OCR check reports an explicit environment skip when Vision's model cache is inaccessible.
 - `docs/GEOSPATIAL_IMPORT.md` — import format, licensing, provenance, and safety limits.
 - `docs/SIMULATION_TO_RENDERING_CONTRACT.md` — implemented synthetic result path and still-open solver adapter requirements.
 - `scripts/run-analytical-benchmarks.mjs` — prints the reproducible benchmark report as JSON.
@@ -99,7 +111,7 @@ The reported water depths and affected areas describe only those synthetic input
 ## Current gaps
 
 - No backend, database, PostGIS, server-side job queue, user accounts, or restricted-data controls.
-- No real municipal engineering data, document ingestion, OCR, sensor feed, or source review workflow.
+- No real municipal engineering data, document asset extraction, map georeferencing, OCR review interface, sensor feed, or source verification. The local PDF CLI only creates text candidates; its Vision OCR branch has not run successfully in this sandbox.
 - No calibrated hydraulic solver, SWMM/ANUGA coupling, flood depth validation, uncertainty propagation, or cascading consequence graph.
 - Scenario bundles only support this prototype's current synthetic model version and two-virtual-drain branch. Import checks the input fingerprint and replays the model, but bundles are user-editable and are not digitally signed.
 - No multi-user project history or backup service; IndexedDB can be cleared by the browser or operating system.
