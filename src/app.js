@@ -12,6 +12,8 @@ import { MapScene } from "./map-scene.js";
 import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
+import { createSyntheticRenderResult } from "./simulation-result.js";
+import { parseGeoJsonImport } from "./geospatial-import.js";
 
 const $ = (selector) => document.querySelector(selector);
 const grid = createSyntheticGrid();
@@ -55,6 +57,7 @@ const elements = {
 };
 
 const dialogs = {
+  geoJson: $("#geoJsonDialog"),
   excavation: $("#excavationDialog"),
   rainfall: $("#rainfallDialog"),
   report: $("#reportDialog"),
@@ -92,6 +95,12 @@ function drainsFromRunRecord(runRecord) {
     capacityM3s: inlet.capacity_m3_per_s,
     provenance: { ...inlet.provenance },
   }));
+}
+
+function showRunInScene(runRecord, frameIndex = runRecord.output.steps) {
+  scene.setDrains(drainsFromRunRecord(runRecord));
+  scene.setSimulationResult(createSyntheticRenderResult(runRecord.output, runRecord.manifest));
+  scene.setFrame(frameIndex);
 }
 
 function updateScenarioPanel() {
@@ -195,13 +204,47 @@ async function refreshScenarioHistory() {
   }
 }
 
+function renderImportedGeoJsonLayers() {
+  const list = $("#geoJsonLayerList");
+  list.replaceChildren();
+  for (const layer of scene.getImportedLayers()) {
+    const item = document.createElement("div");
+    item.className = "geojson-layer-item";
+    const details = document.createElement("div");
+    const title = document.createElement("b");
+    title.textContent = layer.metadata.layerName;
+    const provenance = document.createElement("small");
+    provenance.textContent = `${layer.featureCount} features · ${layer.metadata.sourceName} · ${layer.metadata.license} · UNVERIFIED`;
+    details.append(title, provenance);
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.textContent = layer.show ? "Hide" : "Show";
+    toggle.setAttribute("aria-label", `${layer.show ? "Hide" : "Show"} ${layer.metadata.layerName}`);
+    toggle.addEventListener("click", () => {
+      scene.setImportedLayerVisible(layer.id, !layer.show);
+      renderImportedGeoJsonLayers();
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove ${layer.metadata.layerName}`);
+    remove.addEventListener("click", () => {
+      scene.removeImportedLayer(layer.id);
+      renderImportedGeoJsonLayers();
+    });
+    item.append(details, toggle, remove);
+    list.append(item);
+  }
+}
+
 function loadHistoryRecord(record) {
   state.resultSet = { baseline: record.baseline, branch: record.branch || null };
   state.activeScenario = record.branch && record.activeScenario === "branch" ? "branch" : "baseline";
   state.currentRunRecord = state.resultSet[state.activeScenario];
   state.currentResult = state.currentRunRecord.output;
-  scene.setDrains(drainsFromRunRecord(state.currentRunRecord));
-  scene.setResult(state.currentResult);
+  showRunInScene(state.currentRunRecord);
   updateMode("rainfall", { skipDialog: true });
   updateScenarioPanel();
   updateTimeline(state.currentResult.steps);
@@ -331,7 +374,8 @@ async function runRainfallScenario() {
     state.currentResult = state.currentRunRecord.output;
     const visibleDrains = createSyntheticDrains(Boolean(branch));
     scene.setDrains(visibleDrains);
-    scene.setResult(state.currentResult);
+    scene.setSimulationResult(createSyntheticRenderResult(state.currentResult, state.currentRunRecord.manifest));
+    scene.setFrame(state.currentResult.steps);
     scene.setMode("rainfall");
     updateMode("rainfall", { skipDialog: true });
     updateScenarioPanel();
@@ -360,8 +404,7 @@ function compareBranch() {
   state.activeScenario = state.activeScenario === "branch" ? "baseline" : "branch";
   state.currentRunRecord = state.resultSet[state.activeScenario];
   state.currentResult = state.currentRunRecord.output;
-  scene.setDrains(drainsFromRunRecord(state.currentRunRecord));
-  scene.setResult(state.currentResult);
+  showRunInScene(state.currentRunRecord, Number(elements.timeSlider.value));
   updateScenarioPanel();
   updateTimeline(Math.min(Number(elements.timeSlider.value), state.currentResult.steps));
   const currentFrame = Number(elements.timeSlider.value);
@@ -507,6 +550,45 @@ document.querySelectorAll(".mode-button").forEach((button) => {
 $("#excavateButton").addEventListener("click", () => openDialog(dialogs.excavation));
 $("#rainButton").addEventListener("click", () => openDialog(dialogs.rainfall));
 $("#aboutButton").addEventListener("click", () => openDialog(dialogs.about));
+$("#importGeoJsonButton").addEventListener("click", () => openDialog(dialogs.geoJson));
+$("#chooseGeoJsonButton").addEventListener("click", () => $("#geoJsonFile").click());
+$("#cancelGeoJson").addEventListener("click", () => closeDialog(dialogs.geoJson));
+$("#geoJsonFile").addEventListener("change", (event) => {
+  const file = event.currentTarget.files?.[0];
+  $("#geoJsonFileName").textContent = file ? file.name : "No file selected";
+  if (file) $("#geoJsonStatus").textContent = `${(file.size / 1024).toFixed(1)} KB selected · parsing and geometry limits apply`;
+});
+$("#addGeoJsonLayer").addEventListener("click", async () => {
+  const file = $("#geoJsonFile").files?.[0];
+  const button = $("#addGeoJsonLayer");
+  const status = $("#geoJsonStatus");
+  if (!file) {
+    status.textContent = "Choose a GeoJSON file first.";
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Validating…";
+  status.textContent = "Checking coordinates, geometry, size, and provenance fields…";
+  try {
+    const parsed = parseGeoJsonImport(await file.text(), {
+      layerName: $("#geoJsonLayerName").value || file.name,
+      sourceName: $("#geoJsonSourceName").value || file.name,
+      license: $("#geoJsonLicense").value || "Unspecified · review required",
+      attribution: $("#geoJsonAttribution").value || $("#geoJsonSourceName").value || file.name,
+      sourceDate: $("#geoJsonSourceDate").value || null,
+    }, file.name);
+    const layer = await scene.addGeoJsonLayer(parsed);
+    renderImportedGeoJsonLayers();
+    status.textContent = `Loaded ${layer.featureCount} features for this browser session. User-entered source and license details remain unverified.`;
+    $("#geoJsonFile").value = "";
+    $("#geoJsonFileName").textContent = "No file selected";
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : "Could not import this GeoJSON layer.";
+  } finally {
+    button.disabled = false;
+    button.innerHTML = "Add layer <span>→</span>";
+  }
+});
 $("#runRain").addEventListener("click", runRainfallScenario);
 $("#runExcavation").addEventListener("click", runExcavationCheck);
 $("#compareButton").addEventListener("click", compareBranch);
@@ -622,7 +704,7 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "2") updateMode("underground");
   if (event.key === "3") updateMode("terrain");
   if (event.key === "4") updateMode("rainfall");
-  if (event.key.toLowerCase() === "e" && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) openDialog(dialogs.excavation);
+  if (event.key.toLowerCase() === "e" && !dialogs.geoJson.open && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) openDialog(dialogs.excavation);
   if (event.key === "Escape" && state.isPicking) {
     state.isPicking = false;
     scene.cancelPick();

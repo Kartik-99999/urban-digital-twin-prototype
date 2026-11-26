@@ -1,6 +1,6 @@
 # Simulation-to-rendering data contract
 
-**Status:** proposed interface, not implemented or connected to a solver. This document prevents the 3D renderer from becoming a source of calculated results.
+**Status:** implemented for the existing synthetic raster model only. External ANUGA/SWMM adapters, mesh fields, network fields, and physical solver coupling remain unimplemented.
 
 ## Boundary and authority
 
@@ -61,6 +61,16 @@ The renderer receives a versioned manifest and either a regular raster or mesh c
 - synchronized scenario comparison using each run's own time axis;
 - a visible solver, timestep, cell/mesh resolution, and result status;
 - visual interpolation that is optional, clearly presentation-only, and never written back as a solver result.
+
+## Current browser implementation
+
+`src/simulation-result.js` converts the current synthetic model output to `urban-simulation-result` version 1. It carries elapsed seconds, a regular grid definition, row order, cell-center location, approximate local Royapuram anchor, unknown-relative synthetic vertical datum, run/model identity, and warnings. The adapter copies the model frames into frozen numeric arrays and derives the declared maximum from those emitted values. It does not generate velocity, stage, drainage exchange, or solver fields.
+
+`MapScene.setSimulationResult` validates the payload before displaying it. The current Cesium consumer supports only the declared approximate Royapuram local frame. It draws water depth to a raster sized from the result grid and positions the raster using the grid origin and cell size. The canvas fallback samples the same canonical depth values. Both use the result time axis; the renderer no longer reads the raw model's `steps`, `metrics`, or `depths` properties.
+
+`tests/simulation-result.test.mjs` checks known synthetic conversion, raster/time metadata, frame shape, nonnegative depths, row orientation, and agreement between the declared maximum and emitted frames. Float32 frame values can differ from the simulation's Float64 peak by less than the declared `1e-7 m` comparison tolerance.
+
+This boundary does not imply calibrated hydraulics or external solver execution. It is intentionally limited to the present 32 × 32 synthetic screening output. A future solver adapter must provide its own tested normalization and must not reuse the synthetic classification or approximate coordinate transform.
 
 ## Validation gates for an adapter
 

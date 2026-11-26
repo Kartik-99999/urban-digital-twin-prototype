@@ -68,3 +68,38 @@ Adjacent systems reviewed include MIT CityScope, UrbanSim, Digital Twin Victoria
 **Highest priority:** restore access to package/source artifacts (or provide an authorized local mirror), then install isolated ANUGA/SWMM environments, run the 100 m³ and 150 m³ benchmark inputs, retain complete reports and version manifests, and review continuity results. Next audit/reproduce `anuga_drainage` on minimal dry/capture/surcharge/overflow cases; only then implement adapters against real solver outputs and attempt physical coupling.
 
 In parallel, preserve the renderer data contract and prototype a bounded local scene only when a licensed/synthetic asset set is selected. Do not infer that the app is photorealistic or that its current water view comes from an external solver. Authorized municipal data, vertical datum/coordinate control, survey observations, and independent validation remain separate gates.
+
+## 27 Nov 2026 — render boundary and local GeoJSON layers
+
+### Completed and verified
+
+- Added `src/simulation-result.js`, a versioned (`urban-simulation-result` v1) adapter for the existing synthetic raster output. It declares grid geometry, row orientation, cell location, elapsed seconds, approximate horizontal reference, unknown-relative vertical datum, run/model identity, warning classification, and the maximum sampled frame depth. The adapter copies depth frames into frozen arrays and checks frame dimensions, units, time ordering, nonnegative values, and the maximum against emitted values.
+- Connected `MapScene` to the canonical result boundary. Cesium and canvas fallback water layers now read the same versioned fields instead of raw model `depths` and `metrics`. The Cesium raster footprint is computed from the canonical grid origin, cell spacing, and dimensions. This renderer currently accepts only the declared approximate Royapuram local frame.
+- Added `src/geospatial-import.js`, a bounded GeoJSON parser for supported point, line, and polygon types. It accepts RFC 7946 longitude/latitude coordinates or explicit CRS84, rejects other declared CRSs, invalid coordinates, open polygon rings, invalid dates, and excessive text/features/positions.
+- Added a top-bar local GeoJSON import dialog. User-entered source, license, attribution, and date remain labeled unverified. Imported layers display in the Cesium viewer or local fallback, can be hidden or removed, remain in memory only for the current page session, and are not passed into simulation calculations.
+- Added tests for result normalization and rejection paths, GeoJSON geometry/provenance, CRS and coordinate failures, open rings, date validation, and text size limits.
+- Updated the simulation-rendering contract, architecture, README, and added `docs/GEOSPATIAL_IMPORT.md`.
+
+### Test and benchmark results
+
+- `npm test`: **33/33 pass**.
+- `npm run benchmark`: **3/3 analytical cases pass**. The largest observed flat-grid mass-balance residual remains `1.8736e-10 m³`.
+- `node --check` passes for `app.js`, `map-scene.js`, `simulation-result.js`, and `geospatial-import.js`.
+- A local browser smoke run could not be started: the sandbox rejected the Python server's localhost bind with `PermissionError: [Errno 1] Operation not permitted`. Cesium/WebGL behavior and the CDN path therefore remain unverified in-browser.
+
+### Not completed / limits
+
+- ANUGA and EPA SWMM still have not been installed or executed. No external solver result, physical coupling, calibrated result, or real flood validation exists. The prior DNS failures to PyPI/GitHub remain the package-access blocker.
+- GeoJSON import is not reprojection, document OCR, GIS database ingestion, rights validation, or a secure access-control boundary. It is visual-only, memory-only, and limited to CRS84 geographic vectors.
+- The renderer interface covers only a 32 × 32 synthetic depth raster. It carries no velocity, stage, pipe state, exchange, mesh connectivity, or actual solver quality fields.
+- No cinematic asset reconstruction or photorealistic rendering feature was added in this milestone.
+
+### Files changed
+
+- `src/simulation-result.js`, `src/geospatial-import.js`, `src/map-scene.js`, `src/app.js`, `index.html`, and `src/styles.css`.
+- `tests/simulation-result.test.mjs`, `tests/geospatial-import.test.mjs`.
+- `docs/SIMULATION_TO_RENDERING_CONTRACT.md`, `docs/GEOSPATIAL_IMPORT.md`, `docs/ARCHITECTURE.md`, and `README.md`.
+
+### Next engineering objective
+
+First exercise the browser workflow in an environment that permits a local HTTP server, including Cesium GeoJSON display, fallback rendering, frame scrubbing, and console errors. Next pursue the solver execution gate only after package network access or an authorized local artifact mirror is available. Rendering research can proceed independently, but visual assets must be licensed and the next scene milestone should be measured against available hardware rather than making city-scale photorealism claims.

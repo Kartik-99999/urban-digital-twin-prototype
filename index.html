@@ -30,6 +30,7 @@
             <span class="live-dot"></span>
             <span>EXPERIMENTAL ENVIRONMENT</span>
           </div>
+          <button class="icon-button import-button" id="importGeoJsonButton" aria-label="Import a local GeoJSON layer" title="Import a local GeoJSON layer">＋</button>
           <button class="icon-button help-button" id="aboutButton" aria-label="About this prototype" title="About this prototype">i</button>
         </header>
 
@@ -95,6 +96,25 @@
         <canvas id="fallbackCanvas" hidden></canvas>
       </section>
     </main>
+
+    <dialog class="modal history-modal" id="geoJsonDialog">
+      <form method="dialog" class="modal-card" id="geoJsonForm">
+        <div class="modal-heading"><div><span class="eyebrow-small">LOCAL DATA · SESSION ONLY</span><h2>Import a GeoJSON layer</h2></div><button class="modal-close" aria-label="Close">×</button></div>
+        <p class="modal-intro">Load a local WGS84 longitude/latitude GeoJSON file into this browser session. The file is not uploaded or saved. Source, license, and verification details are your own claims and are not independently checked.</p>
+        <input id="geoJsonFile" type="file" accept=".geojson,.json,application/geo+json,application/json" hidden />
+        <div class="geojson-file-row"><span id="geoJsonFileName">No file selected</span><button type="button" class="history-export" id="chooseGeoJsonButton">Choose file</button></div>
+        <div class="geojson-metadata-grid">
+          <label>Layer name<input id="geoJsonLayerName" type="text" maxlength="100" placeholder="Drainage survey, land use…" /></label>
+          <label>Source<input id="geoJsonSourceName" type="text" maxlength="140" placeholder="Publisher, survey, or record" /></label>
+          <label>License<input id="geoJsonLicense" type="text" maxlength="120" placeholder="License or review required" /></label>
+          <label>Source date<input id="geoJsonSourceDate" type="date" /></label>
+          <label class="geojson-attribution">Attribution<input id="geoJsonAttribution" type="text" maxlength="180" placeholder="Required credit, if applicable" /></label>
+        </div>
+        <div class="history-status" id="geoJsonStatus" aria-live="polite">Supported CRS: OGC:CRS84 or RFC 7946 coordinates with no CRS member. Reproject other data before importing.</div>
+        <div id="geoJsonLayerList" class="geojson-layer-list"></div>
+        <div class="modal-actions"><button type="button" class="text-button" id="cancelGeoJson">Close</button><button type="button" class="modal-primary" id="addGeoJsonLayer">Add layer <span>→</span></button></div>
+      </form>
+    </dialog>
 
     <dialog class="modal" id="excavationDialog">
       <form method="dialog" class="modal-card" id="excavationForm">

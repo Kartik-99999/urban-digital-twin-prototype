@@ -1,4 +1,5 @@
 import { STUDY, SYNTHETIC_UTILITIES } from "./model.js";
+import { validateSimulationResult } from "./simulation-result.js";
 
 function radians(value) {
   return value * Math.PI / 180;
@@ -17,6 +18,51 @@ function localToDegrees(x, y) {
   const latitude = STUDY.centerLat + y / 111132;
   const longitude = STUDY.centerLon + x / (111320 * Math.cos(radians(STUDY.centerLat)));
   return [longitude, latitude];
+}
+
+function importedPaths(geometry) {
+  switch (geometry.type) {
+    case "LineString": return [geometry.coordinates];
+    case "MultiLineString": return geometry.coordinates;
+    case "Polygon": return geometry.coordinates;
+    case "MultiPolygon": return geometry.coordinates.flat();
+    default: return [];
+  }
+}
+
+function paintImportedGeometry(context, geometry, project, color) {
+  if (geometry.type === "Point" || geometry.type === "MultiPoint") {
+    const positions = geometry.type === "Point" ? [geometry.coordinates] : geometry.coordinates;
+    for (const position of positions) {
+      const local = toLocal(position[0], position[1]);
+      const point = project(local.x, local.y, 1.3);
+      context.beginPath();
+      context.arc(point[0], point[1], 3.4, 0, Math.PI * 2);
+      context.fillStyle = color;
+      context.fill();
+    }
+    return;
+  }
+  context.beginPath();
+  for (const path of importedPaths(geometry)) {
+    path.forEach((position, index) => {
+      const local = toLocal(position[0], position[1]);
+      const point = project(local.x, local.y, 1.3);
+      if (index === 0) context.moveTo(point[0], point[1]);
+      else context.lineTo(point[0], point[1]);
+    });
+    if (geometry.type === "Polygon" || geometry.type === "MultiPolygon") context.closePath();
+  }
+  context.strokeStyle = color;
+  context.lineWidth = 2.5;
+  context.shadowColor = color;
+  context.shadowBlur = 6;
+  context.stroke();
+  context.shadowBlur = 0;
+  if (geometry.type === "Polygon" || geometry.type === "MultiPolygon") {
+    context.fillStyle = color + "33";
+    context.fill("evenodd");
+  }
 }
 
 function createBuildingFootprints() {
@@ -61,6 +107,7 @@ export class MapScene {
     this.baseImageryLayer = null;
     this.utilityEntities = [];
     this.drainEntities = [];
+    this.importedLayers = [];
     this.buildingEntities = [];
     this.waterLayer = null;
     this.terrainLayer = null;
@@ -278,11 +325,11 @@ export class MapScene {
     });
   }
 
-  addRasterLayer(url, name) {
+  addRasterLayer(url, name, rectangle = this.studyRectangle) {
     const Cesium = window.Cesium;
     const generationKey = name === "synthetic-water" ? ++this.frameGeneration : null;
     return Cesium.SingleTileImageryProvider.fromUrl(url, {
-      rectangle: this.studyRectangle,
+      rectangle,
       credit: new Cesium.Credit(name === "synthetic-water" ? "Synthetic surface water model" : "Synthetic elevation grid"),
     }).then((provider) => {
       if (generationKey !== null && generationKey !== this.frameGeneration) return null;
@@ -292,6 +339,61 @@ export class MapScene {
       this.viewer.scene.requestRender();
       return layer;
     }).catch(() => null);
+  }
+
+  async addGeoJsonLayer(importRecord) {
+    const layer = {
+      id: importRecord.metadata.id,
+      metadata: importRecord.metadata,
+      geojson: importRecord.geojson,
+      dataSource: null,
+      show: true,
+    };
+    if (this.viewer && !this.fallbackVisible) {
+      const Cesium = window.Cesium;
+      const dataSource = await Cesium.GeoJsonDataSource.load(layer.geojson, {
+        clampToGround: true,
+        markerSize: 9,
+        markerColor: Cesium.Color.fromCssColorString("#78dbd0"),
+        stroke: Cesium.Color.fromCssColorString("#78dbd0"),
+        strokeWidth: 3,
+        fill: Cesium.Color.fromCssColorString("#78dbd0").withAlpha(0.22),
+        describe: () => "Imported user layer. Source and license metadata are user-entered and unverified.",
+      });
+      dataSource.name = layer.metadata.layerName;
+      await this.viewer.dataSources.add(dataSource);
+      layer.dataSource = dataSource;
+    }
+    this.importedLayers.push(layer);
+    this.drawFallback();
+    return { ...layer.metadata, featureCount: importRecord.featureCount };
+  }
+
+  setImportedLayerVisible(id, visible) {
+    const layer = this.importedLayers.find((entry) => entry.id === id);
+    if (!layer) return false;
+    layer.show = Boolean(visible);
+    if (layer.dataSource) layer.dataSource.show = layer.show;
+    this.drawFallback();
+    return true;
+  }
+
+  removeImportedLayer(id) {
+    const index = this.importedLayers.findIndex((entry) => entry.id === id);
+    if (index < 0) return false;
+    const [layer] = this.importedLayers.splice(index, 1);
+    if (layer.dataSource && this.viewer) this.viewer.dataSources.remove(layer.dataSource, true);
+    this.drawFallback();
+    return true;
+  }
+
+  getImportedLayers() {
+    return this.importedLayers.map(({ id, metadata, geojson, show }) => ({
+      id,
+      metadata,
+      featureCount: geojson.features.length,
+      show,
+    }));
   }
 
   setMode(mode) {
@@ -319,45 +421,74 @@ export class MapScene {
   }
 
   setResult(result) {
-    this.result = result;
-    this.frameIndex = result ? result.steps : 0;
+    return this.setSimulationResult(result);
+  }
+
+  setSimulationResult(result) {
+    const normalized = result ? validateSimulationResult(result) : null;
+    const horizontal = normalized?.spatialReference.horizontal;
+    const anchor = horizontal?.anchorWgs84;
+    if (normalized && (horizontal.id !== "LOCAL:APPROX-ROYAPURAM-ENU"
+      || horizontal.units !== "m"
+      || horizontal.axisOrder.join(",") !== "east,north"
+      || horizontal.transform !== "Approximate local plane using fixed metres-per-degree; not a survey CRS transform."
+      || !Number.isFinite(anchor?.longitudeDeg)
+      || !Number.isFinite(anchor?.latitudeDeg)
+      || Math.abs(anchor.longitudeDeg - STUDY.centerLon) > 1e-9
+      || Math.abs(anchor.latitudeDeg - STUDY.centerLat) > 1e-9)) {
+      throw new TypeError("This viewer currently supports the prototype's approximate Royapuram local coordinate frame only.");
+    }
+    this.result = normalized;
+    this.frameIndex = this.result ? this.result.frames.length - 1 : 0;
     this.refreshWaterLayer();
     this.drawFallback();
   }
 
   setFrame(index) {
     if (!this.result) return;
-    this.frameIndex = Math.max(0, Math.min(this.result.steps, index));
+    this.frameIndex = Math.max(0, Math.min(this.result.frames.length - 1, index));
     this.refreshWaterLayer();
     this.drawFallback();
   }
 
   makeWaterRaster() {
     const canvas = document.createElement("canvas");
-    canvas.width = STUDY.cols;
-    canvas.height = STUDY.rows;
+    canvas.width = this.result.grid.columns;
+    canvas.height = this.result.grid.rows;
     const context = canvas.getContext("2d");
     if (!this.result) return canvas.toDataURL();
     const frame = this.result.frames[this.frameIndex];
-    const peak = Math.max(this.result.metrics.peakDepthM, 0.001);
-    for (let index = 0; index < frame.depths.length; index += 1) {
-      const depthM = frame.depths[index];
+    const peak = Math.max(this.result.statistics.maximumWaterDepthM, 0.001);
+    for (let index = 0; index < frame.waterDepthM.length; index += 1) {
+      const depthM = frame.waterDepthM[index];
       if (depthM < 0.004) continue;
       const intensity = Math.min(1, depthM / peak);
       const alpha = 0.18 + 0.68 * Math.sqrt(intensity);
       const hue = 196 - intensity * 12;
       context.fillStyle = "hsla(" + hue + ", 91%, " + (58 - intensity * 14) + "%, " + alpha + ")";
-      const cell = this.grid[index];
-      context.fillRect(cell.col, STUDY.rows - cell.row - 1, 1, 1);
+      const row = Math.floor(index / this.result.grid.columns);
+      const column = index % this.result.grid.columns;
+      const rasterRow = this.result.grid.rowOrder === "south-to-north" ? this.result.grid.rows - row - 1 : row;
+      context.fillRect(column, rasterRow, 1, 1);
     }
     return canvas.toDataURL();
+  }
+
+  waterRectangle() {
+    const { grid } = this.result;
+    const southwest = localToDegrees(grid.originEastM, grid.originNorthM);
+    const northeast = localToDegrees(
+      grid.originEastM + grid.columns * grid.cellSizeM,
+      grid.originNorthM + grid.rows * grid.cellSizeM,
+    );
+    return window.Cesium.Rectangle.fromDegrees(southwest[0], southwest[1], northeast[0], northeast[1]);
   }
 
   async refreshWaterLayer() {
     if (!this.viewer || !this.result || this.fallbackVisible) return;
     const priorLayer = this.waterLayer;
     this.waterLayer = null;
-    const addPromise = this.addRasterLayer(this.makeWaterRaster(), "synthetic-water");
+    const addPromise = this.addRasterLayer(this.makeWaterRaster(), "synthetic-water", this.waterRectangle());
     if (priorLayer) this.viewer.imageryLayers.remove(priorLayer, true);
     const layer = await addPromise;
     if (!layer) return;
@@ -471,9 +602,14 @@ export class MapScene {
         context.fillStyle = "hsla(" + (24 + Math.max(0, Math.min(1, normalized)) * 105) + ", 48%, 48%, .42)";
         context.fill();
       } else if (this.mode === "rainfall" && this.result) {
-        const depth = this.result.frames[this.frameIndex].depths[cell.row * STUDY.cols + cell.col];
+        const { grid } = this.result;
+        const column = Math.floor((cell.x - grid.originEastM) / grid.cellSizeM);
+        const row = Math.floor((cell.y - grid.originNorthM) / grid.cellSizeM);
+        const depth = column >= 0 && column < grid.columns && row >= 0 && row < grid.rows
+          ? this.result.frames[this.frameIndex].waterDepthM[row * grid.columns + column]
+          : 0;
         if (depth > 0.004) {
-          context.fillStyle = "rgba(63, 190, 220, " + Math.min(0.84, 0.22 + depth / Math.max(0.06, this.result.metrics.peakDepthM) * 0.6) + ")";
+          context.fillStyle = "rgba(63, 190, 220, " + Math.min(0.84, 0.22 + depth / Math.max(0.06, this.result.statistics.maximumWaterDepthM) * 0.6) + ")";
           context.fill();
         }
       }
@@ -516,6 +652,13 @@ export class MapScene {
       context.lineWidth = 0.7;
       context.fill();
       context.stroke();
+    }
+
+    for (const layer of this.importedLayers) {
+      if (!layer.show) continue;
+      for (const feature of layer.geojson.features) {
+        paintImportedGeometry(context, feature.geometry, project, "#78dbd0");
+      }
     }
 
     if (this.mode === "underground") {

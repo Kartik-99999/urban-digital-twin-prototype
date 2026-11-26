@@ -42,6 +42,8 @@ Optional external solver smoke checks are prepared but need separately installed
 - Portable JSON scenario bundles for baseline plus optional virtual-drain branch, with input fingerprint verification and replay against the current prototype model on export/import.
 - Solver-neutral coupled-volume ledger for surface/network exchange records, checking per-step and run-level mass balance and state continuity. It accounts for supplied transfer volumes; it does not compute hydraulic exchanges or run either solver.
 - JSON screening summary with manifests, outputs, provenance, and limits.
+- Versioned synthetic simulation-to-rendering payload with explicit grid geometry, CRS/vertical-reference declarations, time axis, validation flags, and sample-based depth statistics.
+- Local, session-only GeoJSON layer import for RFC 7946/OGC CRS84 data, with geometry checks, feature/coordinate limits, user-entered source/license metadata, and an explicit unverified status.
 - Water-balance, geometry, hyetograph, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
 
 ## What the simulation means
@@ -66,6 +68,10 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/scenario-bundle.js` — bounded JSON bundle import/export, manifest checks, and deterministic model replay.
 - `src/solver-benchmarks.js` — analytical limiting cases for water accounting and hyetograph timing.
 - `src/coupling-ledger.js` — per-step surface/network volume accounting contract for future solver adapters.
+- `src/simulation-result.js` — validated synthetic raster result boundary consumed by the map renderer.
+- `src/geospatial-import.js` — bounded local GeoJSON parser and unverified provenance envelope.
+- `docs/GEOSPATIAL_IMPORT.md` — import format, licensing, provenance, and safety limits.
+- `docs/SIMULATION_TO_RENDERING_CONTRACT.md` — implemented synthetic result path and still-open solver adapter requirements.
 - `scripts/run-analytical-benchmarks.mjs` — prints the reproducible benchmark report as JSON.
 - `src/map-scene.js` — Cesium scene, raster overlays, and local fallback renderer.
 - `src/app.js` — interaction state, scenario branch, timeline, local history, and export.
