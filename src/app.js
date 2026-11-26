@@ -13,7 +13,8 @@ import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
 import { createSyntheticRenderResult } from "./simulation-result.js";
-import { parseGeoJsonImport } from "./geospatial-import.js";
+import { GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
+import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
 
 const $ = (selector) => document.querySelector(selector);
 const grid = createSyntheticGrid();
@@ -207,14 +208,21 @@ async function refreshScenarioHistory() {
 function renderImportedGeoJsonLayers() {
   const list = $("#geoJsonLayerList");
   list.replaceChildren();
-  for (const layer of scene.getImportedLayers()) {
+  const layers = scene.getImportedLayers();
+  const activeCredits = layers.filter((layer) => layer.show).map((layer) => (
+    `${layer.metadata.layerName}: ${layer.metadata.attribution} (${layer.metadata.license})`
+  ));
+  const importedAttribution = $("#importedAttribution");
+  importedAttribution.textContent = activeCredits.length ? ` · Imported: ${activeCredits.join("; ")}` : "";
+  $("#mapAttribution").title = activeCredits.join("\n") || "Base imagery is shown for geographic context only.";
+  for (const layer of layers) {
     const item = document.createElement("div");
     item.className = "geojson-layer-item";
     const details = document.createElement("div");
     const title = document.createElement("b");
     title.textContent = layer.metadata.layerName;
     const provenance = document.createElement("small");
-    provenance.textContent = `${layer.featureCount} features · ${layer.metadata.sourceName} · ${layer.metadata.license} · UNVERIFIED`;
+    provenance.textContent = `${layer.featureCount} features · ${layer.metadata.sourceName} · ${layer.metadata.license} · ${layer.metadata.attribution} · UNVERIFIED`;
     details.append(title, provenance);
 
     const toggle = document.createElement("button");
@@ -535,7 +543,31 @@ scene = new MapScene({
   errorBanner: $("#cesiumError"),
   grid,
   onPick: handleMapPick,
+  onStreetModeChange: (active, details = {}) => {
+    const button = $("#streetMode");
+    button.setAttribute("aria-pressed", String(active));
+    button.textContent = active ? "EXIT" : "1P";
+    button.setAttribute("aria-label", active ? "Exit street-level exploration" : "Enter street-level exploration");
+    button.title = active ? "Exit street-level exploration · Escape" : "Street-level exploration · W A S D · click map for mouse look";
+    button.disabled = !details.available;
+    document.body.classList.toggle("is-street-mode", active);
+    if (active) {
+      if (state.isPicking) {
+        state.isPicking = false;
+        scene.cancelPick();
+      }
+      elements.modeNote.textContent = details.reason === "pointer-lock-denied"
+        ? "Street view · mouse look unavailable; use WASD and arrow keys"
+        : "Street view · WASD move · Shift run · click for mouse look · Escape exit · synthetic ground, no collision";
+    } else if (state.mode) {
+      updateMode(state.mode, { skipDialog: true });
+    }
+  },
 });
+$("#streetMode").disabled = !scene.streetNavigationAvailable;
+$("#streetMode").title = scene.streetNavigationAvailable
+  ? "Street-level exploration · W A S D · click map for mouse look"
+  : "Street-level exploration requires the Cesium renderer";
 scene.setDrains(createSyntheticDrains(false));
 scene.setMode("surface");
 updateScenarioPanel();
@@ -556,34 +588,53 @@ $("#cancelGeoJson").addEventListener("click", () => closeDialog(dialogs.geoJson)
 $("#geoJsonFile").addEventListener("change", (event) => {
   const file = event.currentTarget.files?.[0];
   $("#geoJsonFileName").textContent = file ? file.name : "No file selected";
-  if (file) $("#geoJsonStatus").textContent = `${(file.size / 1024).toFixed(1)} KB selected · parsing and geometry limits apply`;
+  if (file) {
+    const format = /\.(?:osm|xml)$/i.test(file.name) ? "OSM XML 0.6" : "GeoJSON";
+    $("#geoJsonStatus").textContent = `${(file.size / 1024).toFixed(1)} KB · detected as ${format} · input limits apply`;
+  }
 });
 $("#addGeoJsonLayer").addEventListener("click", async () => {
   const file = $("#geoJsonFile").files?.[0];
   const button = $("#addGeoJsonLayer");
   const status = $("#geoJsonStatus");
   if (!file) {
-    status.textContent = "Choose a GeoJSON file first.";
+    status.textContent = "Choose a GeoJSON or OSM XML file first.";
     return;
   }
   button.disabled = true;
   button.textContent = "Validating…";
   status.textContent = "Checking coordinates, geometry, size, and provenance fields…";
   try {
-    const parsed = parseGeoJsonImport(await file.text(), {
-      layerName: $("#geoJsonLayerName").value || file.name,
-      sourceName: $("#geoJsonSourceName").value || file.name,
-      license: $("#geoJsonLicense").value || "Unspecified · review required",
-      attribution: $("#geoJsonAttribution").value || $("#geoJsonSourceName").value || file.name,
-      sourceDate: $("#geoJsonSourceDate").value || null,
-    }, file.name);
+    const maximumCharacters = Math.max(GEOJSON_IMPORT_LIMITS.maxCharacters, OSM_IMPORT_LIMITS.maxCharacters);
+    if (file.size > maximumCharacters) {
+      throw new RangeError(`Selected file exceeds the ${maximumCharacters} byte import limit.`);
+    }
+    const sourceText = await file.text();
+    const isOsm = /\.(?:osm|xml)$/i.test(file.name) || /^\s*(?:<\?xml[^?]*\?>\s*)?<osm\b/i.test(sourceText);
+    const parsed = isOsm
+      ? parseOsmXmlImport(sourceText, {
+        layerName: $("#geoJsonLayerName").value || file.name,
+        sourceName: $("#geoJsonSourceName").value || "OpenStreetMap",
+        license: $("#geoJsonLicense").value || "Open Database License 1.0 (ODbL)",
+        attribution: $("#geoJsonAttribution").value || "© OpenStreetMap contributors",
+        sourceDate: $("#geoJsonSourceDate").value || null,
+      }, file.name)
+      : parseGeoJsonImport(sourceText, {
+        layerName: $("#geoJsonLayerName").value || file.name,
+        sourceName: $("#geoJsonSourceName").value || file.name,
+        license: $("#geoJsonLicense").value || "Unspecified · review required",
+        attribution: $("#geoJsonAttribution").value || $("#geoJsonSourceName").value || file.name,
+        sourceDate: $("#geoJsonSourceDate").value || null,
+      }, file.name);
     const layer = await scene.addGeoJsonLayer(parsed);
     renderImportedGeoJsonLayers();
-    status.textContent = `Loaded ${layer.featureCount} features for this browser session. User-entered source and license details remain unverified.`;
+    const conversionWarnings = parsed.conversionSummary?.warnings || [];
+    const warningText = conversionWarnings.length ? ` Conversion notes: ${conversionWarnings.join(" ")}` : "";
+    status.textContent = `Loaded ${layer.featureCount} features for this browser session. Source and rights details remain unverified.${warningText}`;
     $("#geoJsonFile").value = "";
     $("#geoJsonFileName").textContent = "No file selected";
   } catch (error) {
-    status.textContent = error instanceof Error ? error.message : "Could not import this GeoJSON layer.";
+    status.textContent = error instanceof Error ? error.message : "Could not import this vector layer.";
   } finally {
     button.disabled = false;
     button.innerHTML = "Add layer <span>→</span>";
@@ -697,9 +748,15 @@ elements.playButton.addEventListener("click", () => {
 $("#zoomIn").addEventListener("click", () => scene.zoom(1));
 $("#zoomOut").addEventListener("click", () => scene.zoom(-1));
 $("#resetView").addEventListener("click", () => scene.resetView());
+$("#streetMode").addEventListener("click", () => {
+  if (!scene.toggleStreetNavigation()) {
+    elements.modeNote.textContent = "Street view requires the Cesium renderer; the local illustration is not navigable in 3D";
+  }
+});
 
 window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target.isContentEditable) return;
+  if (scene.streetMode && event.key !== "Escape") return;
   if (event.key === "1") updateMode("surface");
   if (event.key === "2") updateMode("underground");
   if (event.key === "3") updateMode("terrain");

@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseOsmXmlImport } from "../src/osm-import.js";
+
+const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="test">
+  <meta osm_base="2026-01-02T03:04:05Z"/>
+  <node id="1" lat="13.0700" lon="80.2600"/>
+  <node id="2" lat="13.0700" lon="80.2610"/>
+  <node id="3" lat="13.0710" lon="80.2610"/>
+  <node id="4" lat="13.0705" lon="80.2605"><tag k="amenity" v="clinic"/><tag k="name" v="A &amp; B"/></node>
+  <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="1"/><tag k="building" v="yes"/><tag k="height" v="12"/></way>
+  <way id="11"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
+  <relation id="20"><member type="way" ref="10" role="outer"/><tag k="type" v="multipolygon"/></relation>
+</osm>`;
+
+test("OSM XML converts tagged nodes, closed building ways, and roads with ODbL provenance", () => {
+  const imported = parseOsmXmlImport(xml, {}, "royapuram.osm");
+  assert.equal(imported.featureCount, 3);
+  assert.equal(imported.metadata.sourceName, "OpenStreetMap");
+  assert.equal(imported.metadata.license, "Open Database License 1.0 (ODbL)");
+  assert.equal(imported.metadata.attribution, "© OpenStreetMap contributors");
+  assert.equal(imported.metadata.sourceDate, "2026-01-02");
+  assert.equal(imported.metadata.verificationStatus, "unverified-user-import");
+
+  const features = imported.geojson.features;
+  const building = features.find((feature) => feature.properties.osm_id === "10");
+  const road = features.find((feature) => feature.properties.osm_id === "11");
+  const clinic = features.find((feature) => feature.properties.osm_id === "4");
+  assert.equal(building.geometry.type, "Polygon");
+  assert.equal(building.properties.tags.height, "12");
+  assert.equal(road.geometry.type, "LineString");
+  assert.equal(clinic.geometry.type, "Point");
+  assert.equal(clinic.properties.tags.name, "A & B");
+  assert.equal(imported.conversionSummary.ignoredRelations, 1);
+});
+
+test("OSM XML makes incomplete ways and relation limitations visible", () => {
+  const incomplete = `<osm version="0.6"><node id="1" lat="13" lon="80"/><node id="5" lat="13.1" lon="80.1"><tag k="amenity" v="clinic"/></node><way id="2"><nd ref="1"/><nd ref="99"/><tag k="highway" v="service"/></way><way id="3"><nd ref="1"/><nd ref="1"/><tag k="building" v="yes"/></way><relation id="4"/></osm>`;
+  const imported = parseOsmXmlImport(incomplete);
+  assert.equal(imported.conversionSummary.waysSkippedForMissingNodeReferences, 1);
+  assert.equal(imported.conversionSummary.unclosedBuildingsSkipped, 1);
+  assert.equal(imported.conversionSummary.warnings.length, 3);
+});
+
+test("OSM XML rejects unsupported versions, external entities, malformed nesting, and invalid coordinates", () => {
+  assert.throws(() => parseOsmXmlImport("<osm version=\"0.5\"></osm>"), /version 0.6/);
+  assert.throws(() => parseOsmXmlImport("<!DOCTYPE osm [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><osm version=\"0.6\"></osm>"), /declarations and custom entities/);
+  assert.throws(() => parseOsmXmlImport("<osm version=\"0.6\"><node id=\"1\" lat=\"13\" lon=\"80\"></osm>"), /mismatched closing/);
+  assert.throws(() => parseOsmXmlImport("<osm version=\"0.6\"><node id=\"1\" lat=\"130\" lon=\"80\"/></osm>"), /WGS84 bounds/);
+});
+
+test("OSM XML uses bounded input size and rejects extracts without renderable features", () => {
+  assert.throws(() => parseOsmXmlImport("x".repeat(20_000_001)), /character import limit/);
+  assert.throws(() => parseOsmXmlImport("<osm version=\"0.6\"><node id=\"1\" lat=\"13\" lon=\"80\"/></osm>"), /no tagged nodes/);
+});
+
+test("OSM tags with special object property names remain data and do not mutate prototypes", () => {
+  const specialTags = `<osm version="0.6"><node id="1" lat="13" lon="80"><tag k="__proto__" v="kept"/><tag k="constructor" v="also kept"/></node></osm>`;
+  const imported = parseOsmXmlImport(specialTags);
+  const tags = imported.geojson.features[0].properties.tags;
+  assert.equal(Object.hasOwn(tags, "__proto__"), true);
+  assert.equal(tags.__proto__, "kept");
+  assert.equal(Object.getPrototypeOf(tags), Object.prototype);
+});

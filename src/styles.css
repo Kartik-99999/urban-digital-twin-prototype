@@ -73,7 +73,7 @@ button { color: inherit; }
 .simulation-badge b, .simulation-badge small { display: block; font-family: var(--mono); letter-spacing: .1em; }.simulation-badge b { color: #ffd1a0; font-size: 8px; }.simulation-badge small { margin-top: 3px; color: #beaa96; font-size: 7px; }
 .badge-orbit { position: relative; display: block; width: 14px; height: 14px; border: 1px solid var(--warning); border-radius: 50%; }.badge-orbit:before { position: absolute; top: 5px; left: 5px; width: 2px; height: 2px; border-radius: 50%; content: ''; background: var(--warning); }.badge-orbit i { position: absolute; top: -2px; left: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--warning); }
 .scale-mark { position: absolute; z-index: 3; right: 423px; bottom: 142px; display: flex; align-items: center; gap: 7px; color: #d3dbd4; font: 8px var(--mono); text-shadow: 0 1px 4px #000; }.scale-mark i { width: 47px; height: 5px; border: 1px solid rgba(236,244,235,.8); border-top: 0; }
-.attribution { position: absolute; z-index: 3; right: 20px; bottom: 111px; color: rgba(222,232,222,.72); font: 8px var(--mono); text-shadow: 0 1px 3px #000; }.attribution a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.attribution { position: absolute; z-index: 3; right: 20px; bottom: 111px; max-width: min(54vw, 720px); overflow: hidden; color: rgba(222,232,222,.72); font: 8px var(--mono); text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; }.attribution a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .bottom-left-note { position: absolute; z-index: 4; bottom: 132px; left: 5.2%; display: flex; align-items: center; gap: 8px; color: #d4dbd4; font: 9px var(--mono); letter-spacing: .04em; text-shadow: 0 1px 4px #000; }.note-pip { width: 5px; height: 5px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px rgba(120,219,208,.7); }
 .map-crosshair { position: absolute; z-index: 2; top: 50%; left: 48%; display: flex; align-items: center; width: 16px; height: 16px; pointer-events: none; opacity: .64; transform: translate(-50%,-50%); }.map-crosshair i { width: 5px; height: 1px; background: #eff7e8; }.map-crosshair b { width: 6px; height: 6px; margin: 0 1px; border: 1px solid #eff7e8; border-radius: 50%; }
 .cesium-error { position: absolute; z-index: 6; top: 72px; left: 50%; padding: 8px 12px; transform: translateX(-50%); border: 1px solid rgba(255,188,115,.38); border-radius: 4px; color: #ffd1a0; background: rgba(20,17,13,.92); font: 10px var(--mono); }
@@ -120,6 +120,27 @@ button { color: inherit; }
 .geojson-layer-item small { margin-top: 3px; color: #96a39a; font: 7px var(--mono); }
 .geojson-layer-item button { padding: 6px 7px; border: 1px solid rgba(226,240,225,.16); border-radius: 2px; color: #a7b6ad; background: transparent; cursor: pointer; font: 7px var(--mono); }
 .geojson-layer-item button:hover { border-color: var(--cyan); color: var(--cyan); }
+.scene-controls .street-nav-button { width: 34px; min-width: 34px; height: 26px; border: 1px solid rgba(120,219,208,.35); border-radius: 3px; color: var(--cyan); font: 8px var(--mono); letter-spacing: .06em; }
+.scene-controls .street-nav-button:hover, .scene-controls .street-nav-button[aria-pressed="true"] { color: #08100f; background: var(--cyan); }
+.scene-controls .street-nav-button:disabled { opacity: .4; cursor: not-allowed; }
+body.is-street-mode .location-lockup,
+body.is-street-mode .mode-rail,
+body.is-street-mode .scenario-panel,
+body.is-street-mode .simulation-badge,
+body.is-street-mode .scale-mark,
+body.is-street-mode .bottom-dock,
+body.is-street-mode .wordmark,
+body.is-street-mode .top-status,
+body.is-street-mode .import-button,
+body.is-street-mode .help-button { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .35s ease, visibility .35s ease; }
+body.is-street-mode .topbar { border-bottom-color: transparent; background: transparent; }
+body.is-street-mode .scene-controls { right: 18px; bottom: 86px; z-index: 7; }
+body.is-street-mode .scene-controls > span,
+body.is-street-mode .scene-controls #zoomIn,
+body.is-street-mode .scene-controls #zoomOut,
+body.is-street-mode .scene-controls #resetView { display: none; }
+body.is-street-mode .scene-controls .street-nav-button { width: 48px; height: 30px; }
+body.is-street-mode .bottom-left-note { padding: 7px 9px; border: 1px solid rgba(226,240,225,.15); border-radius: 3px; background: rgba(7,14,13,.62); backdrop-filter: blur(8px); }
 
 @media (max-width: 980px) {
   .scenario-panel { top: 132px; right: 15px; width: 318px; }.scene-controls { right: 339px; }.scale-mark { right: 341px; }.location-lockup { left: 7%; }.bottom-dock { width: min(520px, 58vw); }.mode-rail { left: 13px; }

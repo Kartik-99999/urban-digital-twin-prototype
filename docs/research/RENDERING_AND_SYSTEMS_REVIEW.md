@@ -6,7 +6,7 @@
 
 Inspection of `index.html` and `src/map-scene.js` confirms a static HTML/CSS application using vanilla JavaScript modules and CesiumJS 1.147 from a CDN. It is not currently a React, TypeScript, or Vite application. The scene uses an ellipsoid terrain provider, OSM raster tiles for visual context, an approximate local longitude/latitude conversion, generated box building masses, and synthetic utility/drain features. The UI supports surface, underground, terrain, and rainfall views around one approximate pilot anchor.
 
-The source does not implement photogrammetric buildings, surveyed city terrain, moving traffic, first-person street navigation, dynamic day/night, weather cycles, or physically rendered rainfall. The water display represents the current synthetic screen-model result; it is not output from ANUGA or SWMM. This is a functioning geospatial interaction prototype, not yet a cinematic reality engine.
+The source does not implement photogrammetric buildings, surveyed city terrain, moving traffic, dynamic day/night, weather cycles, or physically rendered rainfall. A first-person camera mode has now been added: it transitions to a low ellipsoid camera, supports pointer-lock mouse look and bounded WASD/arrow movement, and hides most of the overlay UI. It has no terrain collision or building avoidance, and Cesium interaction has not been verified in a browser in this environment. The water display represents the current synthetic screen-model result; it is not output from ANUGA or SWMM. This is a functioning geospatial interaction prototype, not yet a cinematic reality engine.
 
 ## Additional adjacent systems
 
@@ -48,7 +48,7 @@ This remains a proposal under D-003/D-004, not an irreversible choice:
 5. Treat rain particles, wet-road reflections, clouds, and cinematic color treatment as decorative unless they are explicitly tied to model variables. Label the distinction.
 6. Benchmark a bounded neighborhood on representative hardware before committing to WebGPU, a second renderer, or server-side pixel streaming.
 
-No visual code was changed in this review. The next visual engineering spike should use a licensed or deliberately synthetic asset set, expose rendering-performance measurements, and preserve the current prototype as the fallback.
+The first-person camera is an interaction increment rather than a new reality renderer. No photorealistic asset pipeline or rendering-performance benchmark has been implemented. The next visual engineering spike should use a licensed or deliberately synthetic asset set, expose rendering-performance measurements, and preserve the current prototype as the fallback.
 
 ## Solver coupling discovery
 

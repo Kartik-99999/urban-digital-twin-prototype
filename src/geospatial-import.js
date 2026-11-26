@@ -117,6 +117,8 @@ function normalizeMetadata(metadata, filename) {
     attribution: String(metadata.attribution || sourceName).trim(),
     sourceDate,
     contentClass: String(metadata.contentClass || "unclassified-import"),
+    dataFormat: String(metadata.dataFormat || "GeoJSON"),
+    extractionMethod: String(metadata.extractionMethod || "direct-feature-import"),
     verificationStatus: "unverified-user-import",
     metadataClaimsVerified: false,
     coordinateReferenceSystem: "OGC:CRS84",

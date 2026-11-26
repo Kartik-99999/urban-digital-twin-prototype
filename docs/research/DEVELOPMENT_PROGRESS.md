@@ -103,3 +103,36 @@ In parallel, preserve the renderer data contract and prototype a bounded local s
 ### Next engineering objective
 
 First exercise the browser workflow in an environment that permits a local HTTP server, including Cesium GeoJSON display, fallback rendering, frame scrubbing, and console errors. Next pursue the solver execution gate only after package network access or an authorized local artifact mirror is available. Rendering research can proceed independently, but visual assets must be licensed and the next scene milestone should be measured against available hardware rather than making city-scale photorealism claims.
+
+## 27 Nov 2026 — OSM XML ingestion and bounded first-person navigation
+
+### Completed and verified in source/tests
+
+- Added a bounded OpenStreetMap XML 0.6 parser. It converts tagged nodes, `highway=*` ways, and closed `building=*`/`building:part=*` ways into GeoJSON; retains OSM IDs and tags; records extract time when available; rejects custom entities and invalid coordinate bounds; and reports unsupported relation geometry and incomplete ways. Imported vectors remain session-only, visibly unverified, and disconnected from the synthetic calculators.
+- Added a local file-size guard before reading vector files into browser memory. The UI accepts GeoJSON and `.osm`/`.xml`, includes ODbL attribution guidance, labels the combined dialog as a vector importer, and displays credits from visible imported layers in the map attribution strip.
+- Added Cesium first-person street navigation with a camera transition, pointer-lock look, WASD/arrow input, walk/run, diagonal speed normalization, pilot-extent bounds, Escape exit, and a reduced overlay. Keyboard shortcuts are suppressed while in street mode. The camera is positioned 2.5 m above the ellipsoid and has no terrain/building collision or surveyed elevation.
+- Added parser tests for XML safety, unsupported geometry warnings, ID/tag preservation, invalid coordinates, input bounds, and prototype-like tag keys; added movement tests for speed, turning, pitch, extent, diagonal normalization, and invalid input.
+
+### Verification results
+
+- `npm test`: **43/43 pass**.
+- `npm run benchmark`: **3/3 analytical flat-grid cases pass**; maximum absolute water-volume accounting residual is `1.8735590856522322e-10 m³`.
+- `node --check` passes for the changed app, scene, parsers, movement module, and tests. `git diff --check` passes.
+- Browser interaction remains **unverified**. The earlier local HTTP server bind was denied by the sandbox and cached headless Chrome aborted. In this turn, `git ls-remote` again could not resolve `github.com`; the request for unsandboxed cloning was rejected by the configured approval policy. No OSM dataset was downloaded or bundled.
+- No ANUGA or SWMM executable was run in this milestone. No external hydraulic result is claimed.
+
+### Data, security, and visual limits
+
+- OSM XML support is a user-provided local import, not a downloader. The parser does not authenticate a file's origin or rights, reconstruct multipolygon relations, process PBF, or infer missing heights. Preserved tags are source attributes, not verified engineering evidence.
+- Imported features display as visual context and do not feed simulation. The synthetic building boxes, utility lines, terrain, and rainfall grid remain the only other neighborhood geometry; first-person navigation does not make the scene photorealistic or survey accurate.
+- Provenance remains unverified. Do not load sensitive utility records into shared or recorded demonstrations.
+
+### Files changed
+
+- `src/osm-import.js`, `src/street-navigation.js`, `src/app.js`, `src/map-scene.js`, `src/geospatial-import.js`, `index.html`, and `src/styles.css`.
+- `tests/osm-import.test.mjs`, `tests/street-navigation.test.mjs`.
+- `README.md`, `docs/ARCHITECTURE.md`, `docs/GEOSPATIAL_IMPORT.md`, `docs/DATA_REGISTER.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, `docs/research/ROADMAP.md`, and this log.
+
+### Next engineering objective
+
+Exercise the import and street-navigation UI in a browser-enabled environment with a licensed small OSM extract, checking attribution, rendered geometry, pointer-lock behavior, Escape, and fallback recovery. In parallel, restore access to solver packages/source, execute the ANUGA and SWMM benchmarks, and continue the coupling audit. Next rendering work should turn source-provided building-height tags into separately labeled visual geometry only after verifying Cesium extrusion behavior and its interaction with ground-clamped road vectors.

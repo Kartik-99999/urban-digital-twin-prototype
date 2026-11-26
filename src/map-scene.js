@@ -1,5 +1,8 @@
 import { STUDY, SYNTHETIC_UTILITIES } from "./model.js";
 import { validateSimulationResult } from "./simulation-result.js";
+import { stepStreetPose } from "./street-navigation.js";
+
+const STREET_CAMERA_HEIGHT_M = 2.5;
 
 function radians(value) {
   return value * Math.PI / 180;
@@ -88,12 +91,13 @@ function createBuildingFootprints() {
 }
 
 export class MapScene {
-  constructor({ container, canvas, errorBanner, grid, onPick }) {
+  constructor({ container, canvas, errorBanner, grid, onPick, onStreetModeChange = () => {} }) {
     this.container = container;
     this.canvas = canvas;
     this.errorBanner = errorBanner;
     this.grid = grid;
     this.onPick = onPick;
+    this.onStreetModeChange = onStreetModeChange;
     this.buildings = createBuildingFootprints();
     this.mode = "surface";
     this.drains = [];
@@ -112,7 +116,27 @@ export class MapScene {
     this.waterLayer = null;
     this.terrainLayer = null;
     this.fallbackVisible = false;
+    this.streetMode = false;
+    this.streetPose = null;
+    this.streetKeys = new Set();
+    this.streetLookDeltaX = 0;
+    this.streetLookDeltaY = 0;
+    this.streetFrameHandle = null;
+    this.streetPreviousFrameTime = null;
+    this.streetPointerLocked = false;
+    this.previousCameraInputState = null;
     this.fallbackContext = canvas.getContext("2d");
+    this.handleStreetKeyDown = (event) => this.onStreetKeyDown(event);
+    this.handleStreetKeyUp = (event) => this.onStreetKeyUp(event);
+    this.handleStreetBlur = () => this.streetKeys.clear();
+    this.handleStreetMouseMove = (event) => this.onStreetMouseMove(event);
+    this.handlePointerLockChange = () => this.onPointerLockChange();
+    this.handleStreetCanvasClick = () => this.requestStreetPointerLock();
+    window.addEventListener("keydown", this.handleStreetKeyDown);
+    window.addEventListener("keyup", this.handleStreetKeyUp);
+    window.addEventListener("blur", this.handleStreetBlur);
+    window.addEventListener("mousemove", this.handleStreetMouseMove);
+    document.addEventListener("pointerlockchange", this.handlePointerLockChange);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.canvas.addEventListener("click", (event) => this.handleFallbackPick(event));
@@ -158,6 +182,7 @@ export class MapScene {
     this.viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#121c19");
     this.viewer.scene.screenSpaceCameraController.minimumZoomDistance = 130;
     this.viewer.scene.screenSpaceCameraController.maximumZoomDistance = 50000;
+    this.viewer.canvas.addEventListener("click", this.handleStreetCanvasClick);
 
     const credit = new Cesium.Credit("© <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap contributors</a>", true);
     const provider = new Cesium.UrlTemplateImageryProvider({
@@ -218,6 +243,166 @@ export class MapScene {
         clampToGround: true,
       },
     });
+  }
+
+  get streetNavigationAvailable() {
+    return Boolean(this.viewer && !this.fallbackVisible);
+  }
+
+  toggleStreetNavigation() {
+    if (this.streetMode) {
+      this.exitStreetNavigation({ reason: "user" });
+      return true;
+    }
+    if (!this.streetNavigationAvailable) return false;
+    const Cesium = window.Cesium;
+    const centerScreen = new Cesium.Cartesian2(this.viewer.canvas.clientWidth / 2, this.viewer.canvas.clientHeight / 2);
+    const centerCartesian = this.viewer.camera.pickEllipsoid(centerScreen, this.viewer.scene.globe.ellipsoid);
+    const centerCartographic = centerCartesian
+      ? Cesium.Cartographic.fromCartesian(centerCartesian)
+      : Cesium.Cartographic.fromDegrees(STUDY.centerLon, STUDY.centerLat);
+    const centerLocal = toLocal(Cesium.Math.toDegrees(centerCartographic.longitude), Cesium.Math.toDegrees(centerCartographic.latitude));
+    const halfExtent = STUDY.extentM / 2;
+    const initialLocal = {
+      x: Math.max(-halfExtent, Math.min(halfExtent, centerLocal.x)),
+      y: Math.max(-halfExtent, Math.min(halfExtent, centerLocal.y)),
+    };
+    this.streetPose = {
+      longitudeDeg: localToDegrees(initialLocal.x, initialLocal.y)[0],
+      latitudeDeg: localToDegrees(initialLocal.x, initialLocal.y)[1],
+      headingRad: this.viewer.camera.heading,
+      pitchRad: -0.08,
+    };
+    this.streetKeys.clear();
+    this.streetMode = true;
+    const controller = this.viewer.scene.screenSpaceCameraController;
+    this.previousCameraInputState = controller.enableInputs;
+    controller.enableInputs = false;
+    this.viewer.camera.cancelFlight();
+    this.viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(this.streetPose.longitudeDeg, this.streetPose.latitudeDeg, STREET_CAMERA_HEIGHT_M),
+      orientation: { heading: this.streetPose.headingRad, pitch: this.streetPose.pitchRad, roll: 0 },
+      duration: 1.3,
+      complete: () => {
+        if (this.streetMode) this.startStreetNavigationLoop();
+      },
+    });
+    this.onStreetModeChange(true, { available: true, reason: "entered" });
+    return true;
+  }
+
+  exitStreetNavigation({ reason = "user", animate = true } = {}) {
+    if (!this.streetMode) return;
+    this.streetMode = false;
+    this.streetPose = null;
+    this.streetKeys.clear();
+    this.streetLookDeltaX = 0;
+    this.streetLookDeltaY = 0;
+    if (this.streetFrameHandle !== null) cancelAnimationFrame(this.streetFrameHandle);
+    this.streetFrameHandle = null;
+    this.streetPreviousFrameTime = null;
+    if (document.pointerLockElement === this.viewer?.canvas) document.exitPointerLock();
+    if (this.viewer) {
+      this.viewer.camera.cancelFlight();
+      if (this.previousCameraInputState !== null) {
+        this.viewer.scene.screenSpaceCameraController.enableInputs = this.previousCameraInputState;
+      }
+      if (animate && !this.fallbackVisible) {
+        const cartographic = this.viewer.camera.positionCartographic;
+        this.viewer.camera.flyTo({
+          destination: window.Cesium.Cartesian3.fromRadians(cartographic.longitude, cartographic.latitude, 150),
+          orientation: { heading: this.viewer.camera.heading, pitch: radians(-48), roll: 0 },
+          duration: 1,
+        });
+      }
+      this.viewer.scene.requestRender();
+    }
+    this.previousCameraInputState = null;
+    this.onStreetModeChange(false, { available: this.streetNavigationAvailable, reason });
+  }
+
+  onStreetKeyDown(event) {
+    if (!this.streetMode || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+      || event.target?.isContentEditable || event.target?.closest?.("dialog[open]")) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.exitStreetNavigation({ reason: "escape" });
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (!["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright", "shift"].includes(key)) return;
+    event.preventDefault();
+    this.streetKeys.add(key);
+  }
+
+  onStreetKeyUp(event) {
+    this.streetKeys.delete(event.key.toLowerCase());
+  }
+
+  onStreetMouseMove(event) {
+    if (!this.streetMode || document.pointerLockElement !== this.viewer?.canvas) return;
+    this.streetLookDeltaX += event.movementX;
+    this.streetLookDeltaY += event.movementY;
+  }
+
+  requestStreetPointerLock() {
+    if (!this.streetMode || document.pointerLockElement === this.viewer?.canvas) return;
+    try {
+      const request = this.viewer?.canvas.requestPointerLock?.();
+      if (request && typeof request.catch === "function") {
+        request.catch(() => this.onStreetModeChange(true, { available: true, reason: "pointer-lock-denied" }));
+      } else if (!request) {
+        this.onStreetModeChange(true, { available: true, reason: "pointer-lock-denied" });
+      }
+    } catch {
+      this.onStreetModeChange(true, { available: true, reason: "pointer-lock-denied" });
+    }
+  }
+
+  onPointerLockChange() {
+    const locked = document.pointerLockElement === this.viewer?.canvas;
+    const wasLocked = this.streetPointerLocked;
+    this.streetPointerLocked = locked;
+    if (this.streetMode && wasLocked && !locked) this.exitStreetNavigation({ reason: "pointer-lock-ended" });
+  }
+
+  startStreetNavigationLoop() {
+    if (!this.streetMode || this.streetFrameHandle !== null) return;
+    this.streetPreviousFrameTime = performance.now();
+    const tick = (time) => {
+      if (!this.streetMode || !this.viewer || !this.streetPose) {
+        this.streetFrameHandle = null;
+        return;
+      }
+      const elapsed = Math.max(0, (time - this.streetPreviousFrameTime) / 1000);
+      this.streetPreviousFrameTime = time;
+      const pressed = this.streetKeys;
+      const input = {
+        forward: pressed.has("w") || pressed.has("arrowup"),
+        backward: pressed.has("s") || pressed.has("arrowdown"),
+        left: pressed.has("a"),
+        right: pressed.has("d"),
+        turnLeft: pressed.has("arrowleft"),
+        turnRight: pressed.has("arrowright"),
+        run: pressed.has("shift"),
+        lookDeltaX: this.streetLookDeltaX,
+        lookDeltaY: this.streetLookDeltaY,
+      };
+      this.streetLookDeltaX = 0;
+      this.streetLookDeltaY = 0;
+      const moved = Object.values(input).some((value) => value === true || (typeof value === "number" && value !== 0));
+      if (moved) {
+        this.streetPose = stepStreetPose(this.streetPose, input, elapsed);
+        const Cesium = window.Cesium;
+        this.viewer.camera.setView({
+          destination: Cesium.Cartesian3.fromDegrees(this.streetPose.longitudeDeg, this.streetPose.latitudeDeg, STREET_CAMERA_HEIGHT_M),
+          orientation: { heading: this.streetPose.headingRad, pitch: this.streetPose.pitchRad, roll: 0 },
+        });
+        this.viewer.scene.requestRender();
+      }
+      this.streetFrameHandle = requestAnimationFrame(tick);
+    };
+    this.streetFrameHandle = requestAnimationFrame(tick);
   }
 
   addSyntheticBuildings() {
@@ -544,6 +729,8 @@ export class MapScene {
 
   showFallback() {
     this.fallbackVisible = true;
+    if (this.streetMode) this.exitStreetNavigation({ reason: "fallback", animate: false });
+    else if (this.viewer) queueMicrotask(() => this.onStreetModeChange(false, { available: false, reason: "fallback" }));
     this.container.style.visibility = "hidden";
     this.canvas.hidden = false;
     this.drawFallback();
@@ -724,6 +911,7 @@ export class MapScene {
   }
 
   resetView() {
+    if (this.streetMode) this.exitStreetNavigation({ reason: "reset", animate: false });
     if (this.viewer && !this.fallbackVisible) {
       this.viewer.camera.flyTo({
         destination: window.Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat, 440),
@@ -741,7 +929,14 @@ export class MapScene {
   }
 
   destroy() {
+    if (this.streetMode) this.exitStreetNavigation({ reason: "destroy", animate: false });
     this.resizeObserver.disconnect();
+    window.removeEventListener("keydown", this.handleStreetKeyDown);
+    window.removeEventListener("keyup", this.handleStreetKeyUp);
+    window.removeEventListener("blur", this.handleStreetBlur);
+    window.removeEventListener("mousemove", this.handleStreetMouseMove);
+    document.removeEventListener("pointerlockchange", this.handlePointerLockChange);
+    if (this.viewer) this.viewer.canvas.removeEventListener("click", this.handleStreetCanvasClick);
     if (this.pickHandler) this.pickHandler.destroy();
     if (this.viewer) this.viewer.destroy();
   }
