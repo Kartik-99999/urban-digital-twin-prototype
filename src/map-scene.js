@@ -2,26 +2,40 @@ import { STUDY, SYNTHETIC_UTILITIES } from "./model.js";
 import { validateSimulationResult } from "./simulation-result.js";
 import { stepStreetPose } from "./street-navigation.js";
 import { createExcavationAssetTraces, createExcavationCutaway } from "./excavation-geometry.js";
+import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
+const STUDY_FRAME = createWgs84EnuFrame({
+  longitudeDeg: STUDY.centerLon,
+  latitudeDeg: STUDY.centerLat,
+  ellipsoidHeightM: 0,
+});
 
 function radians(value) {
   return value * Math.PI / 180;
 }
 
 function toLocal(longitude, latitude) {
-  const metersPerDegreeLat = 111132;
-  const metersPerDegreeLon = 111320 * Math.cos(radians(STUDY.centerLat));
-  return {
-    x: (longitude - STUDY.centerLon) * metersPerDegreeLon,
-    y: (latitude - STUDY.centerLat) * metersPerDegreeLat,
-  };
+  const local = STUDY_FRAME.geographicToEnu(longitude, latitude);
+  return { x: local.eastM, y: local.northM };
 }
 
 function localToDegrees(x, y) {
-  const latitude = STUDY.centerLat + y / 111132;
-  const longitude = STUDY.centerLon + x / (111320 * Math.cos(radians(STUDY.centerLat)));
-  return [longitude, latitude];
+  const geographic = STUDY_FRAME.groundToGeographic(x, y);
+  return [geographic.longitudeDeg, geographic.latitudeDeg];
+}
+
+function localRectangleToCesiumRectangle(westM, southM, eastM, northM) {
+  const corners = [
+    localToDegrees(westM, southM), localToDegrees(eastM, southM),
+    localToDegrees(eastM, northM), localToDegrees(westM, northM),
+  ];
+  const longitudes = corners.map(([longitude]) => longitude);
+  const latitudes = corners.map(([, latitude]) => latitude);
+  return window.Cesium.Rectangle.fromDegrees(
+    Math.min(...longitudes), Math.min(...latitudes),
+    Math.max(...longitudes), Math.max(...latitudes),
+  );
 }
 
 function importedPaths(geometry) {
@@ -271,10 +285,7 @@ export class MapScene {
   addStudyExtent() {
     const Cesium = window.Cesium;
     const half = STUDY.extentM / 2;
-    const southwest = localToDegrees(-half, -half);
-    const northeast = localToDegrees(half, half);
-    const rectangle = Cesium.Rectangle.fromDegrees(southwest[0], southwest[1], northeast[0], northeast[1]);
-    this.studyRectangle = rectangle;
+    this.studyRectangle = localRectangleToCesiumRectangle(-half, -half, half, half);
     const outline = [
       localToDegrees(-half, -half), localToDegrees(half, -half),
       localToDegrees(half, half), localToDegrees(-half, half), localToDegrees(-half, -half),
@@ -702,15 +713,16 @@ export class MapScene {
     const normalized = result ? validateSimulationResult(result) : null;
     const horizontal = normalized?.spatialReference.horizontal;
     const anchor = horizontal?.anchorWgs84;
-    if (normalized && (horizontal.id !== "LOCAL:APPROX-ROYAPURAM-ENU"
+    if (normalized && (horizontal.id !== WGS84_LOCAL_FRAME_ID
       || horizontal.units !== "m"
       || horizontal.axisOrder.join(",") !== "east,north"
-      || horizontal.transform !== "Approximate local plane using fixed metres-per-degree; not a survey CRS transform."
+      || horizontal.transform !== WGS84_LOCAL_FRAME_TRANSFORM
       || !Number.isFinite(anchor?.longitudeDeg)
       || !Number.isFinite(anchor?.latitudeDeg)
+      || anchor.ellipsoidHeightM !== 0
       || Math.abs(anchor.longitudeDeg - STUDY.centerLon) > 1e-9
       || Math.abs(anchor.latitudeDeg - STUDY.centerLat) > 1e-9)) {
-      throw new TypeError("This viewer currently supports the prototype's approximate Royapuram local coordinate frame only.");
+      throw new TypeError("This viewer currently supports the prototype's WGS 84 local ENU frame at the Royapuram study anchor only.");
     }
     this.result = normalized;
     this.frameIndex = this.result ? this.result.frames.length - 1 : 0;
@@ -750,12 +762,12 @@ export class MapScene {
 
   waterRectangle() {
     const { grid } = this.result;
-    const southwest = localToDegrees(grid.originEastM, grid.originNorthM);
-    const northeast = localToDegrees(
+    return localRectangleToCesiumRectangle(
+      grid.originEastM,
+      grid.originNorthM,
       grid.originEastM + grid.columns * grid.cellSizeM,
       grid.originNorthM + grid.rows * grid.cellSizeM,
     );
-    return window.Cesium.Rectangle.fromDegrees(southwest[0], southwest[1], northeast[0], northeast[1]);
   }
 
   async refreshWaterLayer() {

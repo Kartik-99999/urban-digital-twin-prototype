@@ -1,7 +1,11 @@
 import { STUDY } from "./model.js";
+import { createWgs84EnuFrame } from "./geodesy.js";
 
-const METERS_PER_DEGREE_LAT = 111_132;
-const METERS_PER_DEGREE_LON = 111_320 * Math.cos(STUDY.centerLat * Math.PI / 180);
+const STUDY_FRAME = createWgs84EnuFrame({
+  longitudeDeg: STUDY.centerLon,
+  latitudeDeg: STUDY.centerLat,
+  ellipsoidHeightM: 0,
+});
 const WALK_SPEED_MPS = 5;
 const RUN_SPEED_MPS = 14;
 const TURN_RATE_RADPS = 1.35;
@@ -48,15 +52,17 @@ export function stepStreetPose(pose, input, deltaSeconds) {
   const eastM = forward * Math.sin(heading) * distance + right * Math.cos(heading) * distance;
   const northM = forward * Math.cos(heading) * distance - right * Math.sin(heading) * distance;
 
-  const localEast = (longitudeDeg - STUDY.centerLon) * METERS_PER_DEGREE_LON + eastM;
-  const localNorth = (latitudeDeg - STUDY.centerLat) * METERS_PER_DEGREE_LAT + northM;
+  const currentLocal = STUDY_FRAME.geographicToEnu(longitudeDeg, latitudeDeg);
+  const localEast = currentLocal.eastM + eastM;
+  const localNorth = currentLocal.northM + northM;
   const extent = STUDY.extentM / 2;
   const boundedEast = Math.max(-extent, Math.min(extent, localEast));
   const boundedNorth = Math.max(-extent, Math.min(extent, localNorth));
+  const geographic = STUDY_FRAME.groundToGeographic(boundedEast, boundedNorth);
 
   return Object.freeze({
-    longitudeDeg: STUDY.centerLon + boundedEast / METERS_PER_DEGREE_LON,
-    latitudeDeg: STUDY.centerLat + boundedNorth / METERS_PER_DEGREE_LAT,
+    longitudeDeg: geographic.longitudeDeg,
+    latitudeDeg: geographic.latitudeDeg,
     headingRad: heading,
     pitchRad: pitch,
   });

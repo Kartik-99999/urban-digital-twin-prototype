@@ -233,3 +233,36 @@ Create a browser acceptance route and inspect the Cesium cutaway with the pinned
 ### Next engineering objective
 
 Browser-test the end-to-end excavation preview with a screenshot and inspect cutaway clipping, utility line depth visibility, and fallback behavior. Continue improving the real-data workflow only with authorized data; no synthetic trace should be labeled as a real municipal asset. Revisit solver installation if package-network access changes.
+
+## 27 Nov 2026 — WGS 84 local coordinate frame
+
+### Completed and verified
+
+- Added `src/geodesy.js`, a dependency-free WGS 84 geodetic ↔ ellipsoid ECEF ↔ local ENU transform. The surface inverse solves for the ellipsoid intersection so local east/north locations map back to the globe at ellipsoid height zero.
+- Replaced fixed metres-per-degree projection in Cesium feature rendering and first-person street movement with the shared ENU transform. Study and water-raster bounds now transform all four local rectangle corners.
+- Versioned the simulation-to-rendering payload as version 2 and declared its WGS 84 ENU ID, transformation description, anchor coordinates, and ellipsoid height. The map renderer rejects the old approximate version-1 frame instead of silently treating it as the new transform.
+- Kept the study anchor approximate and synthetic model elevations explicitly unknown-relative. No solver input or rainfall calculation changed. Scenario bundle schemas and run fingerprints remain unchanged.
+- Added geodesy tests for anchor, local ground round trips, full 3D round trips at a separate high-latitude anchor, bounds, and invalid inputs; updated street navigation and renderer-contract tests.
+- `npm test`: **55/55 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass**. Largest absolute mass-balance residual: `1.8735590856522322e-10 m³`.
+- `node --check` passes for all changed JavaScript files and tests; `git diff --check` passes.
+
+### Implemented but not browser-verified
+
+- Cesium feature placement, ground clamping, water-raster alignment, and camera movement have not been inspected in a running browser. The current raster overlay uses a longitude/latitude extent rectangle derived from four ENU corners; this is a display approximation for the small pilot extent, not a change to numeric simulation data.
+
+### Not completed / limits
+
+- A mathematically defined ellipsoid transform does not make the Royapuram anchor, buildings, roads, utilities, elevations, or water model surveyed or accurate. The vertical datum remains unknown-relative synthetic.
+- The render-result format changed from v1 to v2; old v1 payloads are rejected. Scenario bundle formats and deterministic model run hashes were not changed.
+- No external ANUGA or EPA SWMM solver was installed or executed, and physical hydraulic coupling remains unverified. In this execution environment GitHub cannot resolve (`curl` reports `Could not resolve host: github.com`; macOS `scutil --dns` reports no DNS configuration). Bun is unavailable and absent from the local Homebrew package cache.
+
+### Files changed
+
+- Added `src/geodesy.js` and `tests/geodesy.test.mjs`.
+- Updated `src/map-scene.js`, `src/street-navigation.js`, `src/simulation-result.js`, `tests/street-navigation.test.mjs`, and `tests/simulation-result.test.mjs`.
+- Updated `docs/SIMULATION_TO_RENDERING_CONTRACT.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, this progress log, and `docs/research/DECISION_LOG.md` (D-027).
+
+### Next engineering objective
+
+Exercise the v2 result renderer and revised Cesium coordinate placement in a browser when a browser runtime is available. In parallel, continue authorized geodata ingestion and the synthetic document provenance workflow. Resume external solver installation only when a supported network or offline package source becomes available; do not treat the accounting benchmarks as hydraulic validation.

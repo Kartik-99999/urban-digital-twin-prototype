@@ -1,7 +1,8 @@
 import { STUDY } from "./model.js";
+import { WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
 
 export const SIMULATION_RESULT_FORMAT = "urban-simulation-result";
-export const SIMULATION_RESULT_VERSION = 1;
+export const SIMULATION_RESULT_VERSION = 2;
 
 function assertObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -85,11 +86,11 @@ export function createSyntheticRenderResult(output, manifest) {
     },
     spatialReference: {
       horizontal: {
-        id: "LOCAL:APPROX-ROYAPURAM-ENU",
+        id: WGS84_LOCAL_FRAME_ID,
         axisOrder: ["east", "north"],
         units: "m",
-        anchorWgs84: { longitudeDeg: STUDY.centerLon, latitudeDeg: STUDY.centerLat },
-        transform: "Approximate local plane using fixed metres-per-degree; not a survey CRS transform.",
+        anchorWgs84: { longitudeDeg: STUDY.centerLon, latitudeDeg: STUDY.centerLat, ellipsoidHeightM: 0 },
+        transform: WGS84_LOCAL_FRAME_TRANSFORM,
       },
       vertical: {
         datum: "unknown-relative-synthetic",
@@ -126,7 +127,7 @@ export function createSyntheticRenderResult(output, manifest) {
       validationStatus: "not-calibrated-or-field-validated",
       uncertainty: "Not quantified; all geometry and parameter inputs are synthetic.",
       warnings: [
-        "The local coordinate frame and vertical reference are approximate and synthetic.",
+        "Horizontal coordinates use a WGS 84 local ENU transform; the pilot geometry and vertical reference remain synthetic and unsurveyed.",
         "Water depth is a coarse screening-model output, not a calibrated flood prediction.",
         "No flow velocity or direction field is emitted by this model.",
       ],
