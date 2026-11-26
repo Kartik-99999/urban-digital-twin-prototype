@@ -400,3 +400,16 @@ Run browser acceptance of the fingerprint-matched PDF review flow and inspect PD
 ### Next engineering objective
 
 Run browser acceptance of both local document review and the evidence-trace report when a working browser runtime is available. In parallel, reproduce an external solver environment from a supported network or offline package source, then execute the existing ANUGA and SWMM benchmarks before implementing hydraulic coupling. Keep the new evidence graph limited to metrics actually produced until solver outputs and validated cross-system datasets are available.
+
+## 27 Nov 2026 — external solver installation follow-up
+
+### Research completed
+
+- Rechecked official ANUGA 4.2 installation documentation: it lists Python 3.10–3.14 and supports both pip and conda-forge; the guide recommends Miniforge/conda-forge when compiled GDAL/NetCDF/MPI dependencies are difficult to resolve with pip. The host's Python 3.14 version is within the documented range, but no local installation path has been validated.
+- Rechecked EPA's official download page and the tagged SWMM source. EPA lists the SWMM 5.2.4 computational-engine source. The `v5.2.4` tag's root CMake project declares version 5.2.4 and a CMake 3.13 minimum; this host has CMake 4.3.3. The tagged `Readme.txt` still contains copied 5.2.2 wording, so version identification should rely on the tagged CMake project and EPA's release listing, not that stale sentence.
+- Updated `docs/SOLVER_FEASIBILITY.md` with the preferred isolated ANUGA conda-forge command, an out-of-tree SWMM CMake build command, and links to the official versioned sources.
+
+### Still blocked
+
+- The local Python pip cache, Homebrew cache, and `/private/tmp` contain no matching ANUGA/SWMM artifacts. Shell DNS still prevents retrieving package/source files; neither solver was installed or executed. No new solver result is claimed.
+- Once access is available, run the benchmark inputs, inspect full reports and numerical warnings, and preserve exact environment/version outputs before writing adapters or coupling code.
