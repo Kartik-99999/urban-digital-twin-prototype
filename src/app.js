@@ -630,7 +630,10 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
     renderImportedGeoJsonLayers();
     const conversionWarnings = parsed.conversionSummary?.warnings || [];
     const warningText = conversionWarnings.length ? ` Conversion notes: ${conversionWarnings.join(" ")}` : "";
-    status.textContent = `Loaded ${layer.featureCount} features for this browser session. Source and rights details remain unverified.${warningText}`;
+    const heightSummary = parsed.conversionSummary
+      ? ` ${parsed.conversionSummary.heightTaggedBuildings} building footprints use explicit OSM height tags; ${parsed.conversionSummary.buildingFootprintsWithoutHeight} have no tagged height and remain flat. No heights are inferred.`
+      : "";
+    status.textContent = `Loaded ${layer.featureCount} features for this browser session. Source and rights details remain unverified.${heightSummary}${warningText}`;
     $("#geoJsonFile").value = "";
     $("#geoJsonFileName").textContent = "No file selected";
   } catch (error) {

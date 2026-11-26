@@ -136,3 +136,37 @@ First exercise the browser workflow in an environment that permits a local HTTP 
 ### Next engineering objective
 
 Exercise the import and street-navigation UI in a browser-enabled environment with a licensed small OSM extract, checking attribution, rendered geometry, pointer-lock behavior, Escape, and fallback recovery. In parallel, restore access to solver packages/source, execute the ANUGA and SWMM benchmarks, and continue the coupling audit. Next rendering work should turn source-provided building-height tags into separately labeled visual geometry only after verifying Cesium extrusion behavior and its interaction with ground-clamped road vectors.
+
+## 27 Nov 2026 — explicit OSM building-height visualization
+
+### Completed and verified
+
+- The bounded OSM XML importer now parses a limited, explicit subset of `height` and `min_height` values into meter-based display attributes. It accepts numeric meters (including supported meter spellings) and numeric feet/inches notation, caps visualization heights at 1,000 m, rejects incomplete or malformed vertical ranges, and does not infer height from floors or footprint geometry.
+- Cesium rendering separates height-tagged building features from ground-clamped context and assigns polygon base/extrusion heights from those parsed attributes. The local canvas fallback draws simple extruded masses from the same values. These imported shapes remain visual-only and do not affect excavation or rainfall calculations.
+- The import status reports how many footprints have explicit supported heights and how many remain flat. Unsupported height tags produce conversion warnings. Partial Cesium layer additions are removed if a later data-source addition fails.
+- Updated the importer documentation, data register, architecture description, rendering review, README, and proposed decision D-024.
+- `npm test`: **44/44 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid analytical accounting cases pass**. Largest observed absolute residual: `1.8735590856522322e-10 m³`.
+- `node --check` passes for the changed JavaScript modules and tests; `git diff --check` passes.
+
+### Implemented but not browser-verified
+
+- The Cesium extrusion and canvas fallback have not been visually exercised in a browser in this environment. The Cesium API path, terrain-relative base behavior, and appearance therefore remain unverified. No licensed OSM extract was loaded as a live visual acceptance case.
+- OSM tag accuracy, footprint positional accuracy, terrain-relative height correctness, source rights, and currentness remain unverified. These shapes are not suitable for engineering measurements.
+
+### Not completed / limits
+
+- No external solver was installed or run in this milestone. ANUGA/SWMM execution and physical coupling remain blocked by the previously recorded package/source network-access failure.
+- The OSM parser still omits relation-based multipolygons and is not a PBF importer, reprojection pipeline, or document-ingestion workflow. Imported geometry remains session-only, visual-only, and disconnected from the scientific model.
+- No cinematic asset pipeline, surveyed terrain, photorealistic scene, government infrastructure data, or real-world flood validation was added.
+
+### Files changed
+
+- `src/osm-import.js`, `src/map-scene.js`, `src/app.js`.
+- `tests/osm-import.test.mjs`.
+- `README.md`, `docs/ARCHITECTURE.md`, `docs/DATA_REGISTER.md`, `docs/GEOSPATIAL_IMPORT.md`.
+- `docs/research/DECISION_LOG.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, and this progress log.
+
+### Next engineering objective
+
+The next visual increment should establish an actual browser acceptance path for the Cesium height-tagged feature grouping and check terrain-relative extrusion with an authorized small OSM extract. In parallel, continue solver environment investigation only if package access conditions change; otherwise provide the user with the exact offline dependency requirements and keep advancing independent renderer/data-import work.

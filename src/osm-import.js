@@ -6,6 +6,36 @@ const MAX_WAYS = 10_000;
 const MAX_NODE_REFERENCES = 250_000;
 const MAX_TAGS_PER_ELEMENT = 256;
 const MAX_FEATURES = 10_000;
+const MAX_VISUAL_BUILDING_HEIGHT_M = 1_000;
+
+/** Parse the supported numeric subset of OSM height tags without estimating. */
+export function parseOsmHeightMeters(value, { allowZero = false } = {}) {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text) return null;
+  const metres = /^(\d+(?:\.\d+)?|\.\d+)\s*(?:m|met(?:er|re)s?)?$/i.exec(text);
+  const feetAndInches = /^(\d+(?:\.\d+)?)'\s*(\d+(?:\.\d+)?)?"?$/.exec(text);
+  let result = null;
+  if (metres) result = Number(metres[1]);
+  else if (feetAndInches) {
+    const feet = Number(feetAndInches[1]);
+    const inches = feetAndInches[2] === undefined ? 0 : Number(feetAndInches[2]);
+    if (inches < 12) result = feet * 0.3048 + inches * 0.0254;
+  }
+  if (!Number.isFinite(result) || result > MAX_VISUAL_BUILDING_HEIGHT_M || (allowZero ? result < 0 : result <= 0)) return null;
+  return result;
+}
+
+function visualBuildingHeight(tags) {
+  if (!Object.hasOwn(tags, "height")) return { baseHeightM: null, topHeightM: null };
+  const topHeightM = parseOsmHeightMeters(tags.height);
+  const minHeightTagPresent = Object.hasOwn(tags, "min_height");
+  const baseHeightM = minHeightTagPresent ? parseOsmHeightMeters(tags.min_height, { allowZero: true }) : 0;
+  if (topHeightM === null || baseHeightM === null || baseHeightM >= topHeightM) {
+    return { baseHeightM: null, topHeightM: null };
+  }
+  return { baseHeightM, topHeightM };
+}
 
 function decodeXmlAttribute(value, label) {
   if (value.includes("<") || /&(?!amp;|lt;|gt;|quot;|apos;|#(?:x[\da-f]+|\d+);)/i.test(value)) {
@@ -153,14 +183,23 @@ function addTag(element, attributes) {
 
 function addFeature(features, osmType, id, tags, geometryType, coordinates) {
   if (features.length >= MAX_FEATURES) throw new RangeError(`OSM import exceeds the ${MAX_FEATURES} rendered feature limit.`);
+  const featureClass = osmType === "way" && geometryType === "Polygon"
+    ? "building-footprint"
+    : osmType === "way" ? "road-or-way" : "tagged-node";
+  const visualHeight = featureClass === "building-footprint"
+    ? visualBuildingHeight(tags)
+    : { baseHeightM: null, topHeightM: null };
   features.push({
     type: "Feature",
     id: `osm-${osmType}-${id}`,
     properties: {
       osm_type: osmType,
       osm_id: String(id),
-      feature_class: osmType === "way" && geometryType === "Polygon" ? "building-footprint" : osmType === "way" ? "road-or-way" : "tagged-node",
+      feature_class: featureClass,
       tags,
+      visual_base_height_m: visualHeight.baseHeightM,
+      visual_top_height_m: visualHeight.topHeightM,
+      visual_height_source: visualHeight.topHeightM === null ? null : "OSM height/min_height tags; unverified visual geometry",
     },
     geometry: { type: geometryType, coordinates },
   });
@@ -279,6 +318,13 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
   }
 
   if (!features.length) throw new TypeError("OSM extract contains no tagged nodes, road ways, or closed building ways to display.");
+  const buildingFeatures = features.filter((feature) => feature.properties.feature_class === "building-footprint");
+  const heightTaggedBuildings = buildingFeatures.filter((feature) => feature.properties.visual_top_height_m !== null).length;
+  const unsupportedHeightTags = buildingFeatures.filter((feature) => (
+    (feature.properties.tags.height !== undefined || feature.properties.tags.min_height !== undefined)
+    && feature.properties.visual_top_height_m === null
+  )).length;
+  const buildingFootprintsWithoutHeight = buildingFeatures.length - heightTaggedBuildings - unsupportedHeightTags;
   const sourceDate = extractTimestamp ? new Date(extractTimestamp).toISOString().slice(0, 10) : null;
   const collection = { type: "FeatureCollection", features };
   const parsed = parseGeoJsonImport(JSON.stringify(collection), {
@@ -301,11 +347,15 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
       waysSkippedForMissingNodeReferences: missingNodeReferences,
       unclosedBuildingsSkipped: skippedUnclosedBuildings,
       shortWaysSkipped: skippedShortWays,
+      heightTaggedBuildings,
+      unsupportedHeightTags,
+      buildingFootprintsWithoutHeight,
       warnings: Object.freeze([
         ...(relationCount ? [`${relationCount} relations were not converted; relation-based multipolygon geometry is unsupported.`] : []),
         ...(missingNodeReferences ? [`${missingNodeReferences} selected ways were skipped because one or more referenced nodes were absent.`] : []),
         ...(skippedUnclosedBuildings ? [`${skippedUnclosedBuildings} building ways were skipped because their footprint rings were not closed.`] : []),
         ...(skippedShortWays ? [`${skippedShortWays} road ways were skipped because fewer than two node references were present.`] : []),
+        ...(unsupportedHeightTags ? [`${unsupportedHeightTags} building height tag(s) could not be represented; unsupported values remain unextruded.`] : []),
       ]),
     }),
   });
@@ -318,4 +368,5 @@ export const OSM_IMPORT_LIMITS = Object.freeze({
   maxNodeReferences: MAX_NODE_REFERENCES,
   maxTagsPerElement: MAX_TAGS_PER_ELEMENT,
   maxFeatures: MAX_FEATURES,
+  maxVisualBuildingHeightM: MAX_VISUAL_BUILDING_HEIGHT_M,
 });

@@ -44,7 +44,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - Solver-neutral coupled-volume ledger for surface/network exchange records, checking per-step and run-level mass balance and state continuity. It accounts for supplied transfer volumes; it does not compute hydraulic exchanges or run either solver.
 - JSON screening summary with manifests, outputs, provenance, and limits.
 - Versioned synthetic simulation-to-rendering payload with explicit grid geometry, CRS/vertical-reference declarations, time axis, validation flags, and sample-based depth statistics.
-- Local, session-only GeoJSON and OpenStreetMap XML 0.6 vector import, with geometry/coordinate checks, resource limits, preserved OSM tags and IDs, ODbL attribution defaults, conversion warnings, and explicit unverified source status.
+- Local, session-only GeoJSON and OpenStreetMap XML 0.6 vector import, with geometry/coordinate checks, resource limits, preserved OSM tags and IDs, ODbL attribution defaults, conversion warnings, and explicit unverified source status. Closed OSM building ways use explicit supported `height`/`min_height` tags for display-only extrusion; no floor-based heights are inferred.
 - Water-balance, geometry, hyetograph, OSM/GeoJSON import, street-camera movement, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
 
 ## What the simulation means
@@ -71,7 +71,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/coupling-ledger.js` — per-step surface/network volume accounting contract for future solver adapters.
 - `src/simulation-result.js` — validated synthetic raster result boundary consumed by the map renderer.
 - `src/geospatial-import.js` — bounded local GeoJSON parser and unverified provenance envelope.
-- `src/osm-import.js` — bounded OSM XML 0.6 node/way parser that produces visual-only GeoJSON features.
+- `src/osm-import.js` — bounded OSM XML 0.6 node/way parser that produces visual-only GeoJSON and explicit-tag building height metadata.
 - `src/street-navigation.js` — deterministic local east/north first-person camera movement with pilot-area bounds.
 - `docs/GEOSPATIAL_IMPORT.md` — import format, licensing, provenance, and safety limits.
 - `docs/SIMULATION_TO_RENDERING_CONTRACT.md` — implemented synthetic result path and still-open solver adapter requirements.
