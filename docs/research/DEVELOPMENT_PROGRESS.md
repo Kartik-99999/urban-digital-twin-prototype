@@ -266,3 +266,38 @@ Browser-test the end-to-end excavation preview with a screenshot and inspect cut
 ### Next engineering objective
 
 Exercise the v2 result renderer and revised Cesium coordinate placement in a browser when a browser runtime is available. In parallel, continue authorized geodata ingestion and the synthetic document provenance workflow. Resume external solver installation only when a supported network or offline package source becomes available; do not treat the accounting benchmarks as hydraulic validation.
+
+## 27 Nov 2026 — reviewed, provenance-first vector intake
+
+### Completed and verified
+
+- Changed GeoJSON/OSM import from immediate display to a two-step validate-and-review flow. Before adding a layer, the app computes SHA-256 over the original file bytes, validates geometry and WGS 84 coordinates, derives geometry types and spatial bounds, and presents source, date, license, attribution, location, category, declared positional accuracy/basis, extraction method, CRS, and file fingerprint.
+- Added a required user attestation for authorization to use and display the file in the local session. The resulting record says `user-attested-for-session-display`; source and asset claims remain `unverified-user-import` and `metadataClaimsVerified: false`.
+- Added a defensive gate in `MapScene.addGeoJsonLayer` so unreviewed records or records without a SHA-256 fingerprint cannot be rendered through the layer API.
+- Imported layers remain session-only visual context. They do not enter the excavation or rainfall models. The scene list exposes the key provenance fields; full source/license/accuracy/hash details are available from the layer record's title.
+- GeoJSON provenance now carries source document name, optional source location, asset category, optional declared positional accuracy and basis, extraction method, raw-file SHA-256, geometry types, and computed WGS 84 bounds. OSM records the parser method and relation-conversion limitation.
+- Updated import documentation, architecture, roadmap, data register, and README.
+- `npm test`: **58/58 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass**; maximum absolute mass-balance residual remains `1.8735590856522322e-10 m³`.
+- JavaScript syntax checks, HTML ID uniqueness/control checks, and `git diff --check` pass.
+
+### Implemented but not browser-verified
+
+- The browser sequence (validate → inspect bounds → attest → add → toggle/remove) has not been exercised in an actual browser. The layer API's review gate is covered by unit tests, but the file picker, Web Crypto, DOM state invalidation, and Cesium/fallback presentation still require browser interaction testing.
+
+### Not completed / limits
+
+- The attestation records the user's claim; it does not verify legal rights, source origin, license, accuracy, feature ownership, or asset correctness. It is not a security boundary against local browser inspection or screen capture.
+- This accepts already-georeferenced GeoJSON and bounded OSM XML only. PDF/scanned drawing intake, OCR, table extraction, map vectorization, coordinate control points, raster/CAD/shapefile import, and source verification remain unimplemented.
+- Imported data remains disconnected from simulations. No authorized government dataset was added; the Ward 58 restricted drawing remains excluded.
+- External solver installation and browser runtime verification remain unavailable in the current environment; no ANUGA/SWMM result is claimed.
+
+### Files changed
+
+- Updated `src/geospatial-import.js`, `src/osm-import.js`, `src/map-scene.js`, `src/app.js`, `index.html`, and `src/styles.css`.
+- Updated `tests/geospatial-import.test.mjs` and `tests/osm-import.test.mjs`.
+- Updated `README.md`, `docs/GEOSPATIAL_IMPORT.md`, `docs/ARCHITECTURE.md`, `docs/DATA_REGISTER.md`, `docs/research/ROADMAP.md`, and this progress log.
+
+### Next engineering objective
+
+Run browser interaction acceptance for the new import review gate when a functioning local browser environment is available. Continue document intelligence only with a legally reusable sample; build the first PDF source-record and human-review step without implying OCR or georeferencing support. In parallel, advance the city-first rendering interaction and keep the external-solver gate open for a network/offline environment change.

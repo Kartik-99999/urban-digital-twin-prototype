@@ -22,6 +22,10 @@ test("OSM XML converts tagged nodes, closed building ways, and roads with ODbL p
   assert.equal(imported.metadata.attribution, "© OpenStreetMap contributors");
   assert.equal(imported.metadata.sourceDate, "2026-01-02");
   assert.equal(imported.metadata.verificationStatus, "unverified-user-import");
+  assert.equal(imported.metadata.extractionMethod, "osm-extract");
+  assert.equal(imported.metadata.processingMethod, "osm-xml-0.6-parser");
+  assert.match(imported.metadata.processingNote, /relation geometry not reconstructed/);
+  assert.deepEqual(imported.metadata.geometryTypes, ["LineString", "Point", "Polygon"]);
 
   const features = imported.geojson.features;
   const building = features.find((feature) => feature.properties.osm_id === "10");

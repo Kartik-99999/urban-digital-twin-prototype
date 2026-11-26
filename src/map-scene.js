@@ -3,6 +3,7 @@ import { validateSimulationResult } from "./simulation-result.js";
 import { stepStreetPose } from "./street-navigation.js";
 import { createExcavationAssetTraces, createExcavationCutaway } from "./excavation-geometry.js";
 import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
+import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
 const STUDY_FRAME = createWgs84EnuFrame({
@@ -584,9 +585,11 @@ export class MapScene {
   }
 
   async addGeoJsonLayer(importRecord) {
+    assertReviewedGeoJsonImport(importRecord);
+    const { metadata } = importRecord;
     const layer = {
-      id: importRecord.metadata.id,
-      metadata: importRecord.metadata,
+      id: metadata.id,
+      metadata,
       geojson: importRecord.geojson,
       dataSources: [],
       show: true,
@@ -614,7 +617,7 @@ export class MapScene {
           stroke: Cesium.Color.fromCssColorString("#78dbd0"),
           strokeWidth: 3,
           fill: Cesium.Color.fromCssColorString("#78dbd0").withAlpha(group.label === "height-tagged buildings" ? 0.78 : 0.22),
-          describe: () => "Imported user layer. Source and license metadata are unverified.",
+          describe: () => "Imported visual context. User-attested for this browser session; source, license, accuracy, and asset claims remain unverified. Not used by simulation.",
         });
         dataSource.name = `${layer.metadata.layerName} · ${group.label}`;
         if (group.label === "height-tagged buildings") {

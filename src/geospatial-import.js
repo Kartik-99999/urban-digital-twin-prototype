@@ -1,6 +1,16 @@
 const MAX_TEXT_LENGTH = 20_000_000;
 const MAX_FEATURES = 10_000;
 const MAX_POSITIONS = 250_000;
+const MAX_DECLARED_POSITIONAL_ACCURACY_M = 1_000_000;
+const ASSET_CATEGORIES = new Set([
+  "unclassified", "buildings", "roads", "drainage", "sewer", "water-supply",
+  "electricity", "telecommunications", "land-use", "terrain", "other",
+]);
+const EXTRACTION_METHODS = new Set([
+  "unknown", "survey-export", "direct-gis-export", "manual-digitization",
+  "ocr-vectorization", "remote-sensing", "osm-extract",
+]);
+const PROCESSING_METHODS = new Set(["geojson-parser", "osm-xml-0.6-parser"]);
 let importSequence = 0;
 
 function object(value, label) {
@@ -109,6 +119,27 @@ function normalizeMetadata(metadata, filename) {
       || new Date(`${sourceDate}T00:00:00Z`).toISOString().slice(0, 10) !== sourceDate)) {
     throw new TypeError("Source date must be a real calendar date in YYYY-MM-DD format.");
   }
+  const assetCategory = String(metadata.assetCategory || "unclassified").trim();
+  if (!ASSET_CATEGORIES.has(assetCategory)) throw new TypeError("Asset category is unsupported.");
+  const extractionMethod = String(metadata.extractionMethod || "unknown").trim();
+  if (!EXTRACTION_METHODS.has(extractionMethod)) throw new TypeError("Extraction method is unsupported.");
+  const processingMethod = String(metadata.processingMethod || "geojson-parser").trim();
+  if (!PROCESSING_METHODS.has(processingMethod)) throw new TypeError("Import processing method is unsupported.");
+  const rawAccuracy = metadata.positionalAccuracyM;
+  const positionalAccuracyM = rawAccuracy === undefined || rawAccuracy === null || rawAccuracy === ""
+    ? null
+    : Number(rawAccuracy);
+  if (positionalAccuracyM !== null
+      && (!Number.isFinite(positionalAccuracyM) || positionalAccuracyM < 0
+        || positionalAccuracyM > MAX_DECLARED_POSITIONAL_ACCURACY_M)) {
+    throw new RangeError(`Declared positional accuracy must be between 0 and ${MAX_DECLARED_POSITIONAL_ACCURACY_M} metres.`);
+  }
+  const sourceContentSha256 = metadata.sourceContentSha256 === undefined || metadata.sourceContentSha256 === null
+    ? null
+    : String(metadata.sourceContentSha256).trim();
+  if (sourceContentSha256 !== null && !/^sha256:[a-f0-9]{64}$/.test(sourceContentSha256)) {
+    throw new TypeError("Source content fingerprint must be a lowercase SHA-256 digest.");
+  }
   return Object.freeze({
     id: `import-${Date.now()}-${++importSequence}`,
     layerName,
@@ -116,14 +147,52 @@ function normalizeMetadata(metadata, filename) {
     license: String(metadata.license || "Unspecified").trim() || "Unspecified",
     attribution: String(metadata.attribution || sourceName).trim(),
     sourceDate,
+    sourceLocation: String(metadata.sourceLocation || "").trim() || null,
+    assetCategory,
+    positionalAccuracyM,
+    positionalAccuracyBasis: String(metadata.positionalAccuracyBasis || "").trim() || null,
+    sourceContentSha256,
+    processingNote: String(metadata.processingNote || "").trim() || null,
     contentClass: String(metadata.contentClass || "unclassified-import"),
     dataFormat: String(metadata.dataFormat || "GeoJSON"),
-    extractionMethod: String(metadata.extractionMethod || "direct-feature-import"),
+    extractionMethod,
+    processingMethod,
+    sourceDocument: String(filename || "import file").trim(),
     verificationStatus: "unverified-user-import",
     metadataClaimsVerified: false,
+    accessReviewStatus: "pending-human-review",
+    humanReviewedAt: null,
+    userAttestedAuthorized: false,
     coordinateReferenceSystem: "OGC:CRS84",
     importedAt: new Date().toISOString(),
     storageScope: "current browser session only; file is not uploaded or added to the repository",
+  });
+}
+
+function visitPositions(coordinates, visit) {
+  if (!Array.isArray(coordinates)) return;
+  if (coordinates.length >= 2 && typeof coordinates[0] === "number" && typeof coordinates[1] === "number") {
+    visit(coordinates);
+    return;
+  }
+  coordinates.forEach((child) => visitPositions(child, visit));
+}
+
+function summarizeFeatures(features) {
+  const geometryTypes = new Set();
+  const extent = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const feature of features) {
+    geometryTypes.add(feature.geometry.type);
+    visitPositions(feature.geometry.coordinates, ([longitude, latitude]) => {
+      extent[0] = Math.min(extent[0], longitude);
+      extent[1] = Math.min(extent[1], latitude);
+      extent[2] = Math.max(extent[2], longitude);
+      extent[3] = Math.max(extent[3], latitude);
+    });
+  }
+  return Object.freeze({
+    geometryTypes: Object.freeze([...geometryTypes].sort()),
+    spatialExtentWgs84: Object.freeze(extent),
   });
 }
 
@@ -151,12 +220,72 @@ export function parseGeoJsonImport(text, metadata = {}, filename = "import.geojs
     validateGeometry(feature.geometry, `features[${index}].geometry`, budget);
     if (feature.properties !== null && feature.properties !== undefined) object(feature.properties, `features[${index}].properties`);
   });
+  const summary = summarizeFeatures(collection.features);
   return Object.freeze({
-    metadata: normalizeMetadata({ ...metadata, coordinateReferenceSystem: crs }, filename),
+    metadata: Object.freeze({
+      ...normalizeMetadata({ ...metadata, coordinateReferenceSystem: crs }, filename),
+      geometryTypes: summary.geometryTypes,
+      spatialExtentWgs84: summary.spatialExtentWgs84,
+    }),
     geojson: collection,
     featureCount: collection.features.length,
     coordinateCount: budget.count,
   });
 }
 
-export const GEOJSON_IMPORT_LIMITS = Object.freeze({ maxCharacters: MAX_TEXT_LENGTH, maxFeatures: MAX_FEATURES, maxPositions: MAX_POSITIONS });
+/** Record a user's local-display rights and metadata review without verifying those claims. */
+export function attestGeoJsonImportForSession(parsed, { authorized = false, reviewedAt = new Date().toISOString() } = {}) {
+  object(parsed, "parsed import");
+  object(parsed.metadata, "parsed import.metadata");
+  if (!Array.isArray(parsed.geojson?.features) || parsed.geojson.features.length !== parsed.featureCount) {
+    throw new TypeError("Parsed import geometry is missing or inconsistent.");
+  }
+  if (authorized !== true) throw new Error("Confirm authorization to use and display this local file before adding it.");
+  if (!/^sha256:[a-f0-9]{64}$/.test(parsed.metadata.sourceContentSha256 || "")) {
+    throw new TypeError("A source-file SHA-256 fingerprint is required before adding this layer.");
+  }
+  if (typeof reviewedAt !== "string" || Number.isNaN(Date.parse(reviewedAt))
+      || new Date(reviewedAt).toISOString() !== reviewedAt) {
+    throw new TypeError("Human review time must be an ISO 8601 timestamp.");
+  }
+  return Object.freeze({
+    ...parsed,
+    metadata: Object.freeze({
+      ...parsed.metadata,
+      accessReviewStatus: "user-attested-for-session-display",
+      humanReviewedAt: reviewedAt,
+      userAttestedAuthorized: true,
+      verificationStatus: "unverified-user-import",
+      metadataClaimsVerified: false,
+    }),
+  });
+}
+
+/** Enforce the review gate at the layer-rendering boundary. */
+export function assertReviewedGeoJsonImport(importRecord) {
+  object(importRecord, "import record");
+  object(importRecord.metadata, "import record.metadata");
+  if (!Array.isArray(importRecord.geojson?.features)
+      || importRecord.geojson.features.length !== importRecord.featureCount) {
+    throw new TypeError("Import record geometry is missing or inconsistent.");
+  }
+  const metadata = importRecord.metadata;
+  if (metadata.userAttestedAuthorized !== true
+      || metadata.accessReviewStatus !== "user-attested-for-session-display"
+      || typeof metadata.humanReviewedAt !== "string"
+      || Number.isNaN(Date.parse(metadata.humanReviewedAt))
+      || new Date(metadata.humanReviewedAt).toISOString() !== metadata.humanReviewedAt
+      || metadata.verificationStatus !== "unverified-user-import"
+      || metadata.metadataClaimsVerified !== false
+      || !/^sha256:[a-f0-9]{64}$/.test(metadata.sourceContentSha256 || "")) {
+    throw new TypeError("Review the file provenance and attest local display authorization before adding this visual layer.");
+  }
+  return importRecord;
+}
+
+export const GEOJSON_IMPORT_LIMITS = Object.freeze({
+  maxCharacters: MAX_TEXT_LENGTH,
+  maxFeatures: MAX_FEATURES,
+  maxPositions: MAX_POSITIONS,
+  maxDeclaredPositionalAccuracyM: MAX_DECLARED_POSITIONAL_ACCURACY_M,
+});

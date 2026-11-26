@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseGeoJsonImport } from "../src/geospatial-import.js";
+import { createHash } from "node:crypto";
+import {
+  assertReviewedGeoJsonImport,
+  attestGeoJsonImportForSession,
+  parseGeoJsonImport,
+} from "../src/geospatial-import.js";
 
 const collection = (features) => JSON.stringify({ type: "FeatureCollection", features });
 const lineFeature = {
@@ -21,6 +26,57 @@ test("GeoJSON import preserves geometry while clearly marking provenance as unve
   assert.equal(parsed.metadata.verificationStatus, "unverified-user-import");
   assert.equal(parsed.metadata.metadataClaimsVerified, false);
   assert.equal(parsed.metadata.coordinateReferenceSystem, "OGC:CRS84");
+  assert.deepEqual(parsed.metadata.geometryTypes, ["LineString"]);
+  assert.deepEqual(parsed.metadata.spatialExtentWgs84, [80.26, 13.07, 80.27, 13.08]);
+  assert.equal(parsed.metadata.accessReviewStatus, "pending-human-review");
+  assert.equal(parsed.metadata.userAttestedAuthorized, false);
+});
+
+test("provenance review records user authorization without verifying source claims", () => {
+  const source = collection([lineFeature]);
+  const digest = createHash("sha256").update(source).digest("hex");
+  const parsed = parseGeoJsonImport(source, {
+    sourceName: "Municipal GIS export",
+    sourceLocation: "Pilot ward · user supplied label",
+    assetCategory: "drainage",
+    positionalAccuracyM: "2.4",
+    positionalAccuracyBasis: "Accuracy field in supplied metadata; unverified",
+    extractionMethod: "direct-gis-export",
+    sourceContentSha256: `sha256:${digest}`,
+  }, "drainage.geojson");
+  const reviewed = attestGeoJsonImportForSession(parsed, {
+    authorized: true,
+    reviewedAt: "2026-11-27T12:00:00.000Z",
+  });
+
+  assert.equal(reviewed.metadata.sourceDocument, "drainage.geojson");
+  assert.equal(reviewed.metadata.assetCategory, "drainage");
+  assert.equal(reviewed.metadata.positionalAccuracyM, 2.4);
+  assert.equal(reviewed.metadata.userAttestedAuthorized, true);
+  assert.equal(reviewed.metadata.accessReviewStatus, "user-attested-for-session-display");
+  assert.equal(reviewed.metadata.humanReviewedAt, "2026-11-27T12:00:00.000Z");
+  assert.equal(reviewed.metadata.verificationStatus, "unverified-user-import");
+  assert.equal(reviewed.metadata.metadataClaimsVerified, false);
+  assert.equal(parsed.metadata.userAttestedAuthorized, false);
+  assert.equal(assertReviewedGeoJsonImport(reviewed), reviewed);
+  assert.throws(() => assertReviewedGeoJsonImport(parsed), /attest local display authorization/);
+  assert.throws(() => assertReviewedGeoJsonImport({
+    ...reviewed,
+    metadata: { ...reviewed.metadata, humanReviewedAt: "not-a-date" },
+  }), /attest local display authorization/);
+  assert.throws(() => attestGeoJsonImportForSession(parsed, { authorized: false }), /Confirm authorization/);
+});
+
+test("provenance import rejects invalid asset category, uncertainty, and content hashes", () => {
+  const source = collection([lineFeature]);
+  assert.throws(() => parseGeoJsonImport(source, { assetCategory: "unknown-network" }), /Asset category is unsupported/);
+  assert.throws(() => parseGeoJsonImport(source, { positionalAccuracyM: -1 }), /positional accuracy/);
+  assert.throws(() => parseGeoJsonImport(source, { sourceContentSha256: "sha256:BAD" }), /lowercase SHA-256/);
+});
+
+test("a layer cannot pass human review without an actual source fingerprint", () => {
+  const parsed = parseGeoJsonImport(collection([lineFeature]));
+  assert.throws(() => attestGeoJsonImportForSession(parsed, { authorized: true }), /SHA-256 fingerprint is required/);
 });
 
 test("GeoJSON import accepts supported geometries and no-CRS RFC 7946 coordinates", () => {

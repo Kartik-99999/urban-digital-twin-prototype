@@ -334,7 +334,9 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
     attribution: metadata.attribution || "© OpenStreetMap contributors",
     sourceDate: metadata.sourceDate || sourceDate,
     contentClass: "openstreetmap-vector",
-    extractionMethod: "OSM XML 0.6 node and way conversion; relation geometry not reconstructed",
+    extractionMethod: "osm-extract",
+    processingMethod: "osm-xml-0.6-parser",
+    processingNote: "OSM XML 0.6 nodes and supported ways converted; relation geometry not reconstructed.",
     dataFormat: "OpenStreetMap XML 0.6",
   }, filename);
   return Object.freeze({

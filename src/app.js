@@ -13,7 +13,7 @@ import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
 import { createSyntheticRenderResult } from "./simulation-result.js";
-import { GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
+import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -67,6 +67,7 @@ const dialogs = {
 };
 
 let scene;
+let pendingGeoJsonImport = null;
 
 function openDialog(dialog) {
   if (!dialog.open) dialog.showModal();
@@ -74,6 +75,58 @@ function openDialog(dialog) {
 
 function closeDialog(dialog) {
   if (dialog.open) dialog.close();
+}
+
+async function fingerprintFile(file) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("This browser cannot compute a source-file SHA-256 fingerprint. Open the prototype from localhost in a current browser.");
+  }
+  const bytes = await file.arrayBuffer();
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { bytes, sha256: `sha256:${hex}` };
+}
+
+function clearPendingGeoJsonImport(message = null) {
+  pendingGeoJsonImport = null;
+  $("#geoJsonReview").hidden = true;
+  $("#geoJsonReviewSummary").replaceChildren();
+  $("#geoJsonRightsConfirmed").checked = false;
+  $("#addGeoJsonLayer").disabled = true;
+  if (message) $("#geoJsonStatus").textContent = message;
+}
+
+function renderGeoJsonReview(parsed) {
+  const summary = $("#geoJsonReviewSummary");
+  summary.replaceChildren();
+  const metadata = parsed.metadata;
+  const [west, south, east, north] = metadata.spatialExtentWgs84;
+  const accuracy = metadata.positionalAccuracyM === null
+    ? "Unknown; none supplied"
+    : `${metadata.positionalAccuracyM} m${metadata.positionalAccuracyBasis ? ` · ${metadata.positionalAccuracyBasis}` : ""}`;
+  const rows = [
+    ["Layer / file", `${metadata.layerName} · ${metadata.sourceDocument}`],
+    ["Source / published", `${metadata.sourceName} · ${metadata.sourceDate || "date unknown"}`],
+    ["License / attribution", `${metadata.license} · ${metadata.attribution || "not supplied"}`],
+    ["Location / category", `${metadata.sourceLocation || "location label not supplied"} · ${metadata.assetCategory}`],
+    ["Features / geometry", `${parsed.featureCount} · ${metadata.geometryTypes.join(", ")}`],
+    ["Computed WGS 84 bounds", `${west.toFixed(6)}, ${south.toFixed(6)} to ${east.toFixed(6)}, ${north.toFixed(6)}`],
+    ["Declared positional accuracy", accuracy],
+    ["Source extraction method", metadata.extractionMethod],
+    ["Import processing", `${metadata.processingMethod}${metadata.processingNote ? ` · ${metadata.processingNote}` : ""}`],
+    ["Coordinate reference", metadata.coordinateReferenceSystem],
+    ["Source file SHA-256", metadata.sourceContentSha256],
+  ];
+  for (const [label, value] of rows) {
+    const item = document.createElement("div");
+    const heading = document.createElement("b");
+    heading.textContent = label;
+    const text = document.createElement("span");
+    text.textContent = value;
+    item.append(heading, text);
+    summary.append(item);
+  }
+  $("#geoJsonReview").hidden = false;
 }
 
 function downloadText(filename, content, mimeType = "application/json") {
@@ -222,7 +275,26 @@ function renderImportedGeoJsonLayers() {
     const title = document.createElement("b");
     title.textContent = layer.metadata.layerName;
     const provenance = document.createElement("small");
-    provenance.textContent = `${layer.featureCount} features · ${layer.metadata.sourceName} · ${layer.metadata.license} · ${layer.metadata.attribution} · UNVERIFIED`;
+    const reviewStatus = layer.metadata.userAttestedAuthorized
+      ? "USER-ATTESTED FOR LOCAL DISPLAY · DATA UNVERIFIED"
+      : "UNREVIEWED";
+    const accuracyLabel = layer.metadata.positionalAccuracyM === null
+      ? "accuracy unknown"
+      : `declared ${layer.metadata.positionalAccuracyM} m`;
+    const digestLabel = layer.metadata.sourceContentSha256?.slice(0, 19) || "hash unavailable";
+    provenance.textContent = `${layer.featureCount} ${layer.metadata.assetCategory} · ${layer.metadata.sourceName} · ${layer.metadata.sourceDate || "date unknown"} · ${layer.metadata.sourceLocation || "location unspecified"} · ${accuracyLabel} · ${reviewStatus} · ${digestLabel}`;
+    provenance.title = [
+      `Document: ${layer.metadata.sourceDocument}`,
+      `License: ${layer.metadata.license}`,
+      `Attribution: ${layer.metadata.attribution}`,
+      `CRS: ${layer.metadata.coordinateReferenceSystem}`,
+      `Accuracy basis: ${layer.metadata.positionalAccuracyBasis || "not supplied"}`,
+      `Extraction: ${layer.metadata.extractionMethod}`,
+      `Import processing: ${layer.metadata.processingMethod}${layer.metadata.processingNote ? ` · ${layer.metadata.processingNote}` : ""}`,
+      `Human review: ${layer.metadata.humanReviewedAt || "not reviewed"}`,
+      `SHA-256: ${layer.metadata.sourceContentSha256 || "not available"}`,
+      "Verification: unverified user import; not used by simulation.",
+    ].join("\n");
     details.append(title, provenance);
 
     const toggle = document.createElement("button");
@@ -586,6 +658,7 @@ $("#importGeoJsonButton").addEventListener("click", () => openDialog(dialogs.geo
 $("#chooseGeoJsonButton").addEventListener("click", () => $("#geoJsonFile").click());
 $("#cancelGeoJson").addEventListener("click", () => closeDialog(dialogs.geoJson));
 $("#geoJsonFile").addEventListener("change", (event) => {
+  clearPendingGeoJsonImport("Selected file changed. Validate and review it before adding the visual layer.");
   const file = event.currentTarget.files?.[0];
   $("#geoJsonFileName").textContent = file ? file.name : "No file selected";
   if (file) {
@@ -593,54 +666,104 @@ $("#geoJsonFile").addEventListener("change", (event) => {
     $("#geoJsonStatus").textContent = `${(file.size / 1024).toFixed(1)} KB · detected as ${format} · input limits apply`;
   }
 });
-$("#addGeoJsonLayer").addEventListener("click", async () => {
+const geoJsonProvenanceFields = [
+  "#geoJsonLayerName", "#geoJsonSourceName", "#geoJsonLicense", "#geoJsonSourceDate",
+  "#geoJsonSourceLocation", "#geoJsonAssetCategory", "#geoJsonAccuracy",
+  "#geoJsonAccuracyBasis", "#geoJsonExtractionMethod", "#geoJsonAttribution",
+];
+for (const selector of geoJsonProvenanceFields) {
+  $(selector).addEventListener("input", () => {
+    if (pendingGeoJsonImport) clearPendingGeoJsonImport("Provenance changed. Validate and review the file again.");
+  });
+  $(selector).addEventListener("change", () => {
+    if (pendingGeoJsonImport) clearPendingGeoJsonImport("Provenance changed. Validate and review the file again.");
+  });
+}
+$("#reviewGeoJsonButton").addEventListener("click", async () => {
   const file = $("#geoJsonFile").files?.[0];
-  const button = $("#addGeoJsonLayer");
+  const button = $("#reviewGeoJsonButton");
   const status = $("#geoJsonStatus");
   if (!file) {
     status.textContent = "Choose a GeoJSON or OSM XML file first.";
     return;
   }
   button.disabled = true;
-  button.textContent = "Validating…";
-  status.textContent = "Checking coordinates, geometry, size, and provenance fields…";
+  button.textContent = "Checking…";
+  clearPendingGeoJsonImport();
+  status.textContent = "Validating coordinates and geometry, computing file fingerprint and geographic bounds…";
   try {
     const maximumCharacters = Math.max(GEOJSON_IMPORT_LIMITS.maxCharacters, OSM_IMPORT_LIMITS.maxCharacters);
     if (file.size > maximumCharacters) {
       throw new RangeError(`Selected file exceeds the ${maximumCharacters} byte import limit.`);
     }
-    const sourceText = await file.text();
+    const { bytes, sha256 } = await fingerprintFile(file);
+    const sourceText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const isOsm = /\.(?:osm|xml)$/i.test(file.name) || /^\s*(?:<\?xml[^?]*\?>\s*)?<osm\b/i.test(sourceText);
+    const metadata = {
+      layerName: $("#geoJsonLayerName").value || file.name,
+      sourceName: $("#geoJsonSourceName").value || (isOsm ? "OpenStreetMap" : file.name),
+      license: $("#geoJsonLicense").value || (isOsm ? "Open Database License 1.0 (ODbL)" : "Unspecified · review required"),
+      attribution: $("#geoJsonAttribution").value || (isOsm ? "© OpenStreetMap contributors" : $("#geoJsonSourceName").value || file.name),
+      sourceDate: $("#geoJsonSourceDate").value || null,
+      sourceLocation: $("#geoJsonSourceLocation").value,
+      assetCategory: $("#geoJsonAssetCategory").value,
+      positionalAccuracyM: $("#geoJsonAccuracy").value,
+      positionalAccuracyBasis: $("#geoJsonAccuracyBasis").value,
+      extractionMethod: $("#geoJsonExtractionMethod").value,
+      sourceContentSha256: sha256,
+    };
     const parsed = isOsm
-      ? parseOsmXmlImport(sourceText, {
-        layerName: $("#geoJsonLayerName").value || file.name,
-        sourceName: $("#geoJsonSourceName").value || "OpenStreetMap",
-        license: $("#geoJsonLicense").value || "Open Database License 1.0 (ODbL)",
-        attribution: $("#geoJsonAttribution").value || "© OpenStreetMap contributors",
-        sourceDate: $("#geoJsonSourceDate").value || null,
-      }, file.name)
-      : parseGeoJsonImport(sourceText, {
-        layerName: $("#geoJsonLayerName").value || file.name,
-        sourceName: $("#geoJsonSourceName").value || file.name,
-        license: $("#geoJsonLicense").value || "Unspecified · review required",
-        attribution: $("#geoJsonAttribution").value || $("#geoJsonSourceName").value || file.name,
-        sourceDate: $("#geoJsonSourceDate").value || null,
-      }, file.name);
-    const layer = await scene.addGeoJsonLayer(parsed);
-    renderImportedGeoJsonLayers();
+      ? parseOsmXmlImport(sourceText, metadata, file.name)
+      : parseGeoJsonImport(sourceText, metadata, file.name);
+    pendingGeoJsonImport = parsed;
+    renderGeoJsonReview(parsed);
+    $("#addGeoJsonLayer").disabled = !$("#geoJsonRightsConfirmed").checked;
     const conversionWarnings = parsed.conversionSummary?.warnings || [];
     const warningText = conversionWarnings.length ? ` Conversion notes: ${conversionWarnings.join(" ")}` : "";
-    const heightSummary = parsed.conversionSummary
-      ? ` ${parsed.conversionSummary.heightTaggedBuildings} building footprints use explicit OSM height tags; ${parsed.conversionSummary.buildingFootprintsWithoutHeight} have no tagged height and remain flat. No heights are inferred.`
-      : "";
-    status.textContent = `Loaded ${layer.featureCount} features for this browser session. Source and rights details remain unverified.${heightSummary}${warningText}`;
-    $("#geoJsonFile").value = "";
-    $("#geoJsonFileName").textContent = "No file selected";
+    status.textContent = `Validated ${parsed.featureCount} features. Nothing has been added to the scene; source and data claims remain unverified.${warningText}`;
   } catch (error) {
     status.textContent = error instanceof Error ? error.message : "Could not import this vector layer.";
   } finally {
     button.disabled = false;
-    button.innerHTML = "Add layer <span>→</span>";
+    button.textContent = "Validate & review";
+  }
+});
+$("#geoJsonRightsConfirmed").addEventListener("change", (event) => {
+  $("#addGeoJsonLayer").disabled = !pendingGeoJsonImport || !event.currentTarget.checked;
+});
+$("#addGeoJsonLayer").addEventListener("click", async () => {
+  const status = $("#geoJsonStatus");
+  const button = $("#addGeoJsonLayer");
+  if (!pendingGeoJsonImport || !$("#geoJsonRightsConfirmed").checked) {
+    status.textContent = "Validate the file and confirm local display authorization before adding it.";
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Adding…";
+  status.textContent = "Adding this user-attested, unverified layer to the current browser session…";
+  try {
+    const reviewed = attestGeoJsonImportForSession(pendingGeoJsonImport, {
+      authorized: true,
+      reviewedAt: new Date().toISOString(),
+    });
+    const layer = await scene.addGeoJsonLayer(reviewed);
+    const conversionWarnings = reviewed.conversionSummary?.warnings || [];
+    const heightSummary = reviewed.conversionSummary
+      ? ` ${reviewed.conversionSummary.heightTaggedBuildings} OSM footprints use explicit height tags; ${reviewed.conversionSummary.buildingFootprintsWithoutHeight} have no supported height. No heights are inferred.`
+      : "";
+    const warningText = conversionWarnings.length ? ` Conversion notes: ${conversionWarnings.join(" ")}` : "";
+    renderImportedGeoJsonLayers();
+    status.textContent = `Added ${layer.featureCount} visual features to this session. The source is user-attested for local display; data claims remain unverified.${heightSummary}${warningText}`;
+    $("#geoJsonFile").value = "";
+    $("#geoJsonFileName").textContent = "No file selected";
+    clearPendingGeoJsonImport();
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : "Could not add this visual layer.";
+  } finally {
+    if (pendingGeoJsonImport) {
+      button.disabled = !$("#geoJsonRightsConfirmed").checked;
+      button.innerHTML = "Add visual layer <span>→</span>";
+    }
   }
 });
 $("#runRain").addEventListener("click", runRainfallScenario);
