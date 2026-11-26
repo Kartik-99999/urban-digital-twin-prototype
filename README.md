@@ -35,7 +35,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - Surface, synthetic underground, synthetic terrain, and surface-water modes.
 - Cesium first-person street mode with mouse look, WASD/arrow movement, walk/run pace, bounded pilot-area navigation, and a reduced overlay HUD. It uses the ellipsoid surface with no collision or surveyed ground elevation.
 - Deterministic 32 × 32 synthetic elevation and land-cover grid at 8 m cell spacing.
-- Excavation footprint editor with orientation and geometric intersection checks against synthetic utility records.
+- Depth-aware excavation editor with a dimensioned Cesium ellipsoid cutaway where supported, a schematic canvas cutaway, and geometric intersection checks against synthetic utility records. Neither preview models soil or certifies safety.
 - Rainfall input with duration and four six-interval temporal profiles (uniform, early burst, mid-event peak, late burst), per-cell infiltration, synthetic inlet capacity, and coarse terrain-directed surface routing.
 - Five-minute result timeline and playback, plus a virtual two-drain branch that can be compared with baseline.
 - Deterministic SHA-256 run manifests containing synthetic provenance, model version, parameters, and parent-run links.
@@ -72,6 +72,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/simulation-result.js` — validated synthetic raster result boundary consumed by the map renderer.
 - `src/geospatial-import.js` — bounded local GeoJSON parser and unverified provenance envelope.
 - `src/osm-import.js` — bounded OSM XML 0.6 node/way parser that produces visual-only GeoJSON and explicit-tag building height metadata.
+- `src/excavation-geometry.js` — shared local-metre excavation footprint and cutaway geometry used by conflict screening and rendering.
 - `src/street-navigation.js` — deterministic local east/north first-person camera movement with pilot-area bounds.
 - `docs/GEOSPATIAL_IMPORT.md` — import format, licensing, provenance, and safety limits.
 - `docs/SIMULATION_TO_RENDERING_CONTRACT.md` — implemented synthetic result path and still-open solver adapter requirements.

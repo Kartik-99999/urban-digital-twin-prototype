@@ -1,5 +1,6 @@
 // A deterministic, coarse screening model. All inputs are synthetic and must
 // never be presented as calibrated hydrology or a survey of Chennai utilities.
+import { orientedExcavationFootprint } from "./excavation-geometry.js";
 
 export const STUDY = Object.freeze({
   centerLat: 13.075,
@@ -180,21 +181,9 @@ function segmentIntersectsPolygon(a, b, polygon) {
   return false;
 }
 
-function makeExcavationFootprint(x, y, widthM, lengthM, angleDeg) {
-  const angle = angleDeg * Math.PI / 180;
-  const along = [Math.cos(angle) * lengthM / 2, Math.sin(angle) * lengthM / 2];
-  const across = [-Math.sin(angle) * widthM / 2, Math.cos(angle) * widthM / 2];
-  return [
-    [x - along[0] - across[0], y - along[1] - across[1]],
-    [x + along[0] - across[0], y + along[1] - across[1]],
-    [x + along[0] + across[0], y + along[1] + across[1]],
-    [x - along[0] + across[0], y - along[1] + across[1]],
-  ];
-}
-
 export function checkExcavation({ x, y, widthM, lengthM, depthM, angleDeg = 0 }, assets = SYNTHETIC_UTILITIES) {
-  const corners = makeExcavationFootprint(x, y, widthM, lengthM, angleDeg);
-  const expandedFootprint = makeExcavationFootprint(x, y, widthM + 4, lengthM + 4, angleDeg);
+  const corners = orientedExcavationFootprint({ x, y, widthM, lengthM, angleDeg });
+  const expandedFootprint = orientedExcavationFootprint({ x, y, widthM: widthM + 4, lengthM: lengthM + 4, angleDeg });
   const direct = [];
   const nearby = [];
 

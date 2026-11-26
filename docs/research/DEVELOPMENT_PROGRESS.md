@@ -170,3 +170,35 @@ Exercise the import and street-navigation UI in a browser-enabled environment wi
 ### Next engineering objective
 
 The next visual increment should establish an actual browser acceptance path for the Cesium height-tagged feature grouping and check terrain-relative extrusion with an authorized small OSM extract. In parallel, continue solver environment investigation only if package access conditions change; otherwise provide the user with the exact offline dependency requirements and keep advancing independent renderer/data-import work.
+
+## 27 Nov 2026 — depth-aware excavation cutaway
+
+### Completed and verified
+
+- Added `src/excavation-geometry.js` as the shared, validated local-east/north footprint and depth-envelope builder. The synthetic intersection checker now uses the same oriented footprint calculation as the renderer, reducing the risk that the displayed cut and checked shape disagree.
+- The Cesium scene now attempts a display cutaway for the entered rectangle: it clips the ellipsoid inside the footprint, draws four depth walls and a floor, and restores any prior globe clipping collection when the cutaway is replaced or the scene falls back. If clipping polygons are unsupported, Cesium shows a surface outline.
+- The local canvas fallback draws a schematic open cutaway with walls and a floor. The excavation dialog states that the display uses an ellipsoid and synthetic utility lines, not terrain or soil physics, and cannot establish safety.
+- Added five geometry tests covering dimensions, rotation, depth closure, immutability, invalid inputs, and exact agreement between the screening and display footprints. Updated README, architecture, decision log, and this progress log.
+- `npm test`: **49/49 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass**. Largest absolute balance residual: `1.8735590856522322e-10 m³`.
+- JavaScript syntax checks and `git diff --check` pass.
+
+### Implemented but not browser-verified
+
+- Cesium clipping support, wall polygon winding, floor visibility, cutaway replacement/cleanup, and the local canvas presentation have not been exercised in a browser. Cesium documents clipping polygons as WebGL 2-only; the implementation checks that capability and degrades to an outline when unavailable.
+
+### Not completed / limits
+
+- The cutaway is a visualization envelope built from entered dimensions over the current ellipsoid provider. It does not alter a DEM, represent strata, compute excavation stability, simulate groundwater, or change the synthetic utility-intersection result.
+- Utility locations and depths remain synthetic and unverified. No real underground asset record is evaluated.
+- External solvers, physical hydraulic coupling, authorized municipal data, surveyed terrain, and real-world validation remain outstanding.
+
+### Files changed
+
+- `src/excavation-geometry.js`, `src/model.js`, `src/map-scene.js`, `index.html`.
+- `tests/excavation-geometry.test.mjs`.
+- `README.md`, `docs/ARCHITECTURE.md`, `docs/research/DECISION_LOG.md`, and this progress log.
+
+### Next engineering objective
+
+Create a browser acceptance route and inspect the Cesium cutaway with the pinned 1.147 runtime, including WebGL 2 supported and fallback cases. Keep the solver gate active when dependency access changes; meanwhile continue independently advancing the editable geospatial/scene pipeline without representing synthetic geometry as surveyed city data.

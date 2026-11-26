@@ -1,6 +1,7 @@
 import { STUDY, SYNTHETIC_UTILITIES } from "./model.js";
 import { validateSimulationResult } from "./simulation-result.js";
 import { stepStreetPose } from "./street-navigation.js";
+import { createExcavationCutaway } from "./excavation-geometry.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
 
@@ -144,7 +145,11 @@ export class MapScene {
     this.result = null;
     this.frameIndex = 0;
     this.frameGeneration = 0;
-    this.excavationEntity = null;
+    this.excavationEntities = [];
+    this.excavationClippingPolygons = null;
+    this.previousClippingPolygons = null;
+    this.currentExcavation = null;
+    this.fallbackExcavation = null;
     this.pickArmed = false;
     this.zoomScale = 1;
     this.viewer = null;
@@ -766,40 +771,107 @@ export class MapScene {
     this.viewer.scene.requestRender();
   }
 
-  showExcavation({ x, y, widthM, lengthM, angleDeg = 0, status = "no-recorded-conflict" }) {
-    if (!this.viewer || this.fallbackVisible) {
-      this.fallbackExcavation = { x, y, widthM, lengthM, angleDeg, status };
-      this.drawFallback();
-      return;
+  clearExcavationVisuals() {
+    if (this.viewer) {
+      for (const entity of this.excavationEntities) this.viewer.entities.remove(entity);
+      const globe = this.viewer.scene.globe;
+      if (this.excavationClippingPolygons) {
+        if (globe.clippingPolygons === this.excavationClippingPolygons) {
+          globe.clippingPolygons = this.previousClippingPolygons;
+        }
+        this.excavationClippingPolygons.removeAll();
+      }
     }
-    if (this.excavationEntity) this.viewer.entities.remove(this.excavationEntity);
-    const angle = radians(angleDeg);
-    const along = [Math.cos(angle) * lengthM / 2, Math.sin(angle) * lengthM / 2];
-    const across = [-Math.sin(angle) * widthM / 2, Math.cos(angle) * widthM / 2];
-    const corners = [
-      [x - along[0] - across[0], y - along[1] - across[1]],
-      [x + along[0] - across[0], y + along[1] - across[1]],
-      [x + along[0] + across[0], y + along[1] + across[1]],
-      [x - along[0] + across[0], y - along[1] + across[1]],
-    ];
+    this.excavationEntities = [];
+    this.excavationClippingPolygons = null;
+    this.previousClippingPolygons = null;
+    this.currentExcavation = null;
+    this.fallbackExcavation = null;
+  }
+
+  showExcavation({ x, y, widthM, lengthM, depthM, angleDeg = 0, status = "no-recorded-conflict" }) {
+    this.clearExcavationVisuals();
+    const excavation = { x, y, widthM, lengthM, depthM, angleDeg, status };
+    this.currentExcavation = excavation;
+    if (!this.viewer || this.fallbackVisible) {
+      this.fallbackExcavation = excavation;
+      this.drawFallback();
+      return "schematic-cutaway";
+    }
+
+    const geometry = createExcavationCutaway(excavation);
     const Cesium = window.Cesium;
-    const points = corners.map((point) => {
-      const [longitude, latitude] = localToDegrees(point[0], point[1]);
-      return Cesium.Cartesian3.fromDegrees(longitude, latitude, 2.5);
-    });
     const color = status === "potential-conflict" ? "#ff896e" : status === "nearby" ? "#ffc274" : "#c9f06c";
-    this.excavationEntity = this.viewer.entities.add({
-      id: "proposed-excavation-footprint",
-      polygon: {
-        hierarchy: new Cesium.PolygonHierarchy(points),
-        perPositionHeight: true,
-        material: Cesium.Color.fromCssColorString(color).withAlpha(0.26),
-        outline: true,
-        outlineColor: Cesium.Color.fromCssColorString(color),
-        outlineWidth: 2,
-      },
+    const surface = geometry.footprint.map(([east, north]) => {
+      const [longitude, latitude] = localToDegrees(east, north);
+      return Cesium.Cartesian3.fromDegrees(longitude, latitude, 0);
     });
+    const supportsCutaway = Cesium.ClippingPolygonCollection.isSupported(this.viewer.scene);
+    if (supportsCutaway) {
+      const clippingPolygons = new Cesium.ClippingPolygonCollection();
+      clippingPolygons.add(new Cesium.ClippingPolygon({ positions: surface }));
+      this.previousClippingPolygons = this.viewer.scene.globe.clippingPolygons;
+      this.excavationClippingPolygons = clippingPolygons;
+      this.viewer.scene.globe.clippingPolygons = clippingPolygons;
+
+      geometry.walls.forEach((wall, index) => {
+        const positions = wall.map(([east, north, height]) => {
+          const [longitude, latitude] = localToDegrees(east, north);
+          return Cesium.Cartesian3.fromDegrees(longitude, latitude, height);
+        });
+        this.excavationEntities.push(this.viewer.entities.add({
+          id: `proposed-excavation-wall-${index}`,
+          polygon: {
+            hierarchy: new Cesium.PolygonHierarchy(positions),
+            perPositionHeight: true,
+            material: Cesium.Color.fromCssColorString(color).withAlpha(index % 2 ? 0.62 : 0.78),
+            outline: false,
+          },
+        }));
+      });
+      const floor = geometry.floor.map(([east, north, height]) => {
+        const [longitude, latitude] = localToDegrees(east, north);
+        return Cesium.Cartesian3.fromDegrees(longitude, latitude, height);
+      });
+      this.excavationEntities.push(this.viewer.entities.add({
+        id: "proposed-excavation-floor",
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(floor),
+          perPositionHeight: true,
+          material: Cesium.Color.fromCssColorString("#17201c").withAlpha(0.96),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString(color),
+        },
+      }));
+    }
+
+    const rim = surface.map((point) => {
+      const cartographic = Cesium.Cartographic.fromCartesian(point);
+      return Cesium.Cartesian3.fromRadians(cartographic.longitude, cartographic.latitude, 0.12);
+    });
+    this.excavationEntities.push(this.viewer.entities.add({
+      id: "proposed-excavation-rim",
+      polyline: {
+        positions: [...rim, rim[0]],
+        width: 3,
+        material: Cesium.Color.fromCssColorString(color),
+        clampToGround: false,
+      },
+    }));
+    if (!supportsCutaway) {
+      this.excavationEntities.push(this.viewer.entities.add({
+        id: "proposed-excavation-footprint",
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(surface),
+          height: 0.1,
+          material: Cesium.Color.fromCssColorString(color).withAlpha(0.18),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString(color),
+        },
+      }));
+    }
     this.viewer.scene.requestRender();
+    return supportsCutaway ? "ellipsoid-cutaway" : "outline-only";
   }
 
   armPick() {
@@ -811,6 +883,10 @@ export class MapScene {
   }
 
   showFallback() {
+    const activeExcavation = this.currentExcavation || this.fallbackExcavation;
+    this.clearExcavationVisuals();
+    this.currentExcavation = activeExcavation;
+    this.fallbackExcavation = activeExcavation;
     this.fallbackVisible = true;
     if (this.streetMode) this.exitStreetNavigation({ reason: "fallback", animate: false });
     else if (this.viewer) queueMicrotask(() => this.onStreetModeChange(false, { available: false, reason: "fallback" }));
@@ -965,22 +1041,37 @@ export class MapScene {
 
     if (this.fallbackExcavation) {
       const item = this.fallbackExcavation;
-      const angle = item.angleDeg * Math.PI / 180;
-      const along = [Math.cos(angle) * item.lengthM / 2, Math.sin(angle) * item.lengthM / 2];
-      const across = [-Math.sin(angle) * item.widthM / 2, Math.cos(angle) * item.widthM / 2];
-      const corners = [
-        [item.x - along[0] - across[0], item.y - along[1] - across[1]],
-        [item.x + along[0] - across[0], item.y + along[1] - across[1]],
-        [item.x + along[0] + across[0], item.y + along[1] + across[1]],
-        [item.x - along[0] + across[0], item.y - along[1] + across[1]],
-      ].map((point) => project(point[0], point[1], 2));
+      const geometry = createExcavationCutaway(item);
+      const projectRing = (ring) => ring.map(([east, north, height = 0]) => project(east, north, height));
+      const top = projectRing(geometry.footprint);
+      const floor = projectRing(geometry.floor);
+      const color = item.status === "potential-conflict" ? "#ff896e" : item.status === "nearby" ? "#ffc274" : "#c9f06c";
+      geometry.walls.forEach((wall, index) => {
+        const points = projectRing(wall);
+        context.beginPath();
+        points.forEach((point, pointIndex) => pointIndex ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+        context.closePath();
+        context.fillStyle = index % 2 ? "rgba(24, 38, 32, .88)" : color;
+        context.globalAlpha = index % 2 ? 0.92 : 0.54;
+        context.fill();
+        context.globalAlpha = 1;
+        context.strokeStyle = color;
+        context.lineWidth = 1;
+        context.stroke();
+      });
       context.beginPath();
-      corners.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+      floor.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
       context.closePath();
-      context.fillStyle = item.status === "potential-conflict" ? "rgba(255,137,110,.32)" : "rgba(201,240,108,.28)";
-      context.strokeStyle = item.status === "potential-conflict" ? "#ff896e" : "#c9f06c";
-      context.lineWidth = 2;
+      context.fillStyle = "rgba(12, 18, 16, .96)";
       context.fill();
+      context.strokeStyle = color;
+      context.lineWidth = 1.2;
+      context.stroke();
+      context.beginPath();
+      top.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+      context.closePath();
+      context.strokeStyle = color;
+      context.lineWidth = 2.2;
       context.stroke();
     }
 
