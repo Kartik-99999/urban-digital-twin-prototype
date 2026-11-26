@@ -1,7 +1,7 @@
 import { STUDY, SYNTHETIC_UTILITIES } from "./model.js";
 import { validateSimulationResult } from "./simulation-result.js";
 import { stepStreetPose } from "./street-navigation.js";
-import { createExcavationCutaway } from "./excavation-geometry.js";
+import { createExcavationAssetTraces, createExcavationCutaway } from "./excavation-geometry.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
 
@@ -474,7 +474,8 @@ export class MapScene {
     for (const asset of SYNTHETIC_UTILITIES) {
       const positions = asset.coordinates.map((point) => {
         const [longitude, latitude] = localToDegrees(point[0], point[1]);
-        return Cesium.Cartesian3.fromDegrees(longitude, latitude, 1.6);
+        const depthM = (asset.depthTopM + asset.depthBottomM) / 2;
+        return Cesium.Cartesian3.fromDegrees(longitude, latitude, -depthM);
       });
       const line = this.viewer.entities.add({
         id: "utility-" + asset.id,
@@ -789,9 +790,9 @@ export class MapScene {
     this.fallbackExcavation = null;
   }
 
-  showExcavation({ x, y, widthM, lengthM, depthM, angleDeg = 0, status = "no-recorded-conflict" }) {
+  showExcavation({ x, y, widthM, lengthM, depthM, angleDeg = 0, status = "no-recorded-conflict", directAssets = [] }) {
     this.clearExcavationVisuals();
-    const excavation = { x, y, widthM, lengthM, depthM, angleDeg, status };
+    const excavation = { x, y, widthM, lengthM, depthM, angleDeg, status, directAssets };
     this.currentExcavation = excavation;
     if (!this.viewer || this.fallbackVisible) {
       this.fallbackExcavation = excavation;
@@ -800,6 +801,7 @@ export class MapScene {
     }
 
     const geometry = createExcavationCutaway(excavation);
+    const assetTraces = createExcavationAssetTraces(directAssets, excavation);
     const Cesium = window.Cesium;
     const color = status === "potential-conflict" ? "#ff896e" : status === "nearby" ? "#ffc274" : "#c9f06c";
     const surface = geometry.footprint.map(([east, north]) => {
@@ -843,6 +845,39 @@ export class MapScene {
           outlineColor: Cesium.Color.fromCssColorString(color),
         },
       }));
+      for (const [index, trace] of assetTraces.entries()) {
+        const positions = trace.coordinates.map(([east, north]) => {
+          const [longitude, latitude] = localToDegrees(east, north);
+          return Cesium.Cartesian3.fromDegrees(longitude, latitude, -trace.depthM);
+        });
+        if (positions.length === 1) {
+          this.excavationEntities.push(this.viewer.entities.add({
+            id: `excavation-conflict-${trace.assetId}-${index}`,
+            position: positions[0],
+            point: {
+              pixelSize: 10,
+              color: Cesium.Color.fromCssColorString(trace.color),
+              outlineColor: Cesium.Color.fromCssColorString("#ff896e"),
+              outlineWidth: 3,
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            },
+          }));
+        } else {
+          this.excavationEntities.push(this.viewer.entities.add({
+            id: `excavation-conflict-${trace.assetId}-${index}`,
+            polyline: {
+              positions,
+              width: 6,
+              material: new Cesium.PolylineOutlineMaterialProperty({
+                color: Cesium.Color.fromCssColorString(trace.color),
+                outlineColor: Cesium.Color.fromCssColorString("#ff896e"),
+                outlineWidth: 2,
+              }),
+              clampToGround: false,
+            },
+          }));
+        }
+      }
     }
 
     const rim = surface.map((point) => {
@@ -1018,9 +1053,10 @@ export class MapScene {
 
     if (this.mode === "underground") {
       for (const asset of SYNTHETIC_UTILITIES) {
+        const depthM = (asset.depthTopM + asset.depthBottomM) / 2;
         context.beginPath();
         asset.coordinates.forEach((point, index) => {
-          const projected = project(point[0], point[1], 1.5);
+          const projected = project(point[0], point[1], -depthM);
           if (index) context.lineTo(projected[0], projected[1]); else context.moveTo(projected[0], projected[1]);
         });
         context.strokeStyle = asset.color;
@@ -1067,6 +1103,29 @@ export class MapScene {
       context.strokeStyle = color;
       context.lineWidth = 1.2;
       context.stroke();
+      for (const trace of createExcavationAssetTraces(item.directAssets || [], item)) {
+        const points = trace.coordinates.map(([east, north]) => project(east, north, -trace.depthM));
+        context.beginPath();
+        if (points.length === 1) {
+          context.arc(points[0][0], points[0][1], 4, 0, Math.PI * 2);
+          context.fillStyle = trace.color;
+          context.fill();
+          context.strokeStyle = "#ff896e";
+          context.lineWidth = 2;
+          context.stroke();
+        } else {
+          points.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+          context.strokeStyle = "#ff896e";
+          context.lineWidth = 4;
+          context.shadowBlur = 6;
+          context.shadowColor = trace.color;
+          context.stroke();
+          context.shadowBlur = 0;
+          context.lineWidth = 1.5;
+          context.strokeStyle = trace.color;
+          context.stroke();
+        }
+      }
       context.beginPath();
       top.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
       context.closePath();

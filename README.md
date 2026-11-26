@@ -35,7 +35,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - Surface, synthetic underground, synthetic terrain, and surface-water modes.
 - Cesium first-person street mode with mouse look, WASD/arrow movement, walk/run pace, bounded pilot-area navigation, and a reduced overlay HUD. It uses the ellipsoid surface with no collision or surveyed ground elevation.
 - Deterministic 32 × 32 synthetic elevation and land-cover grid at 8 m cell spacing.
-- Depth-aware excavation editor with a dimensioned Cesium ellipsoid cutaway where supported, a schematic canvas cutaway, and geometric intersection checks against synthetic utility records. Neither preview models soil or certifies safety.
+- Depth-aware excavation editor with a dimensioned Cesium ellipsoid cutaway where supported, a schematic canvas cutaway, and depth-positioned traces of the synthetic utility segments that intersect the cut. Geometry checks use the same rotated footprint as the display. Neither preview models soil or certifies safety.
 - Rainfall input with duration and four six-interval temporal profiles (uniform, early burst, mid-event peak, late burst), per-cell infiltration, synthetic inlet capacity, and coarse terrain-directed surface routing.
 - Five-minute result timeline and playback, plus a virtual two-drain branch that can be compared with baseline.
 - Deterministic SHA-256 run manifests containing synthetic provenance, model version, parameters, and parent-run links.

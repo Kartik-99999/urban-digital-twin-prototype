@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createExcavationCutaway, orientedExcavationFootprint } from "../src/excavation-geometry.js";
+import {
+  clipSegmentToExcavationFootprint,
+  createExcavationAssetTraces,
+  createExcavationCutaway,
+  orientedExcavationFootprint,
+} from "../src/excavation-geometry.js";
 import { checkExcavation } from "../src/model.js";
 
 test("excavation footprint uses the requested local dimensions and center", () => {
@@ -33,6 +38,46 @@ test("synthetic conflict screening and display cutaway use the identical footpri
   const cutaway = createExcavationCutaway(intervention);
   const screening = checkExcavation(intervention, []);
   assert.deepEqual(screening.footprint, cutaway.footprint);
+});
+
+test("utility traces are clipped to the rotated footprint at their declared depth overlap", () => {
+  const intervention = { x: 0, y: 0, widthM: 2, lengthM: 4, depthM: 1.2 };
+  const asset = {
+    id: "test-main",
+    name: "Test main",
+    type: "water",
+    color: "#65c9ee",
+    depthTopM: 0.8,
+    depthBottomM: 1.6,
+    coordinates: [[-3, 0], [3, 0]],
+  };
+  const traces = createExcavationAssetTraces([asset], intervention);
+  assert.equal(traces.length, 1);
+  assert.deepEqual(traces[0].coordinates, [[-2, 0], [2, 0]]);
+  assert.equal(traces[0].depthM, 1);
+  assert.deepEqual(clipSegmentToExcavationFootprint([-3, 0], [3, 0], { ...intervention, angleDeg: 90 }), [[-1, 0], [1, 0]]);
+});
+
+test("utility trace omits non-overlapping depth and preserves a point-touch conflict marker", () => {
+  const intervention = { x: 0, y: 0, widthM: 2, lengthM: 4, depthM: 1.2 };
+  const tooDeep = {
+    id: "deep",
+    name: "Deep main",
+    type: "water",
+    color: "#65c9ee",
+    depthTopM: 1.3,
+    depthBottomM: 1.8,
+    coordinates: [[-3, 0], [3, 0]],
+  };
+  const floorTouching = { ...tooDeep, id: "floor-touching", depthTopM: 1.2, depthBottomM: 1.8 };
+  const touching = { ...tooDeep, id: "touching", depthTopM: 0.5, depthBottomM: 0.8, coordinates: [[-3, 0], [-1, 2]] };
+  const traces = createExcavationAssetTraces([tooDeep, floorTouching, touching], intervention);
+  assert.equal(traces.length, 2);
+  assert.deepEqual(traces[0].coordinates, [[-2, 0], [2, 0]]);
+  assert.equal(traces[0].depthM, 1.2);
+  assert.deepEqual(traces[1].coordinates, [[-2, 1]]);
+  assert.deepEqual(checkExcavation(intervention, [tooDeep, floorTouching, touching]).direct.map((asset) => asset.id), ["floor-touching", "touching"]);
+  assert.equal(clipSegmentToExcavationFootprint([4, 4], [5, 5], intervention), null);
 });
 
 test("cutaway geometry rejects invalid coordinates, dimensions, and depth", () => {

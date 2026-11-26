@@ -469,7 +469,7 @@ function runExcavationCheck() {
     box.classList.add("is-clear");
     box.innerHTML = "<span class=\"result-glyph\">✓</span><span>No crossing found in the synthetic lines checked. This does not establish that excavation is safe.</span>";
   }
-  scene.showExcavation({ ...dimensions, status: result.status });
+  scene.showExcavation({ ...dimensions, status: result.status, directAssets: result.direct });
 }
 
 function exportSummary() {

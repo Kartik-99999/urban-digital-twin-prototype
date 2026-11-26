@@ -202,3 +202,34 @@ The next visual increment should establish an actual browser acceptance path for
 ### Next engineering objective
 
 Create a browser acceptance route and inspect the Cesium cutaway with the pinned 1.147 runtime, including WebGL 2 supported and fallback cases. Keep the solver gate active when dependency access changes; meanwhile continue independently advancing the editable geospatial/scene pipeline without representing synthetic geometry as surveyed city data.
+
+## 27 Nov 2026 — depth-positioned excavation conflict traces
+
+### Completed and verified
+
+- Added Liang–Barsky segment clipping against the same oriented local-metre trench footprint used by conflict screening. Direct synthetic utility conflicts are clipped to the trench, placed at the midpoint of their nominal overlap depth, and drawn in the cutaway; point-only touches get a point marker. Assets whose tops are deeper than the proposed excavation are omitted from the trace geometry.
+- The underground view now places each synthetic centerline at the midpoint of its declared depth interval rather than lifting every line to a fixed above-ground height. These remain illustrative x-ray overlays, not measured subsurface positions.
+- The application passes only `checkExcavation` direct-conflict records into the visualization. Imported vectors and unverified user files do not become utility assets.
+- Added unit tests for rotated clipping, depth-overlap filtering, out-of-footprint rejection, tangential markers, and consistency with the synthetic checker. Updated README, architecture, decision log, rendering review, and this progress log.
+- `npm test`: **51/51 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass**; largest absolute residual remains `1.8735590856522322e-10 m³`.
+- JavaScript syntax checks and `git diff --check` pass.
+
+### Implemented but not browser-verified
+
+- Cesium polyline/point rendering inside the clipped opening, x-ray visibility of below-ellipsoid centerlines, and canvas draw order have not been inspected in a browser. Depth geometry remains synthetic and has no authoritative vertical datum.
+
+### Not completed / limits
+
+- The conflict traces visualize the synthetic model's reported direct overlaps only. They do not estimate failure likelihood, damage, or safety and do not include real utility records.
+- Excavation mechanics, soil or foundation response, groundwater effects, surveyed terrain, external hydraulic solvers, and field validation remain unimplemented.
+
+### Files changed
+
+- `src/excavation-geometry.js`, `src/map-scene.js`, `src/app.js`.
+- `tests/excavation-geometry.test.mjs`.
+- `README.md`, `docs/ARCHITECTURE.md`, `docs/research/DECISION_LOG.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, and this log.
+
+### Next engineering objective
+
+Browser-test the end-to-end excavation preview with a screenshot and inspect cutaway clipping, utility line depth visibility, and fallback behavior. Continue improving the real-data workflow only with authorized data; no synthetic trace should be labeled as a real municipal asset. Revisit solver installation if package-network access changes.
