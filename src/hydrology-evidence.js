@@ -92,6 +92,9 @@ function validateRun(run, label) {
   const reconciledResidualM3 = scalarMetrics.rainfallVolumeM3 - scalarMetrics.infiltrationVolumeM3 -
     scalarMetrics.drainedVolumeM3 - scalarMetrics.storedVolumeM3;
   const balanceToleranceM3 = Math.max(1e-7, scalarMetrics.rainfallVolumeM3 * 1e-10);
+  if (reconciledResidualM3 < -balanceToleranceM3) {
+    throw new RangeError(`${label} reported water-balance terms exceed gross rainfall input.`);
+  }
   if (Math.abs(scalarMetrics.massBalanceErrorM3 - reconciledResidualM3) > balanceToleranceM3) {
     throw new RangeError(`${label} water balance residual does not match the reported terms.`);
   }

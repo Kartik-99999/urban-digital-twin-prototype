@@ -370,7 +370,7 @@ Run browser acceptance of the fingerprint-matched PDF review flow and inspect PD
 ### Completed and verified
 
 - Replaced the report's static `RAIN → RUNOFF → SURFACE STORAGE` strip with an evidence-linked trace of the actual synthetic run inputs, model identity, volume-balance terms, and spatial summary metrics. The graph deliberately has no generic runoff node because the model does not emit a separate runoff quantity.
-- The graph builder checks gross rainfall volume against the declared rainfall depth and synthetic grid area, checks the reported residual against the water-balance terms, limits affected area to the grid, and verifies branch-to-baseline lineage before comparing outputs.
+- The graph builder checks gross rainfall volume against the declared rainfall depth and synthetic grid area, rejects water-balance overdraw, checks the reported residual against the terms, limits affected area to the grid, and verifies branch-to-baseline lineage before comparing outputs.
 - Baseline and trial branch are separately identified. Branch comparisons contain exact output differences and both run IDs and metric paths. They are described as differences between synthetic simulations, not real-world causal effects.
 - The report and downloadable JSON summary share the same graph. Each evidence node exposes its source path and source classification. Pipe performance, road access, traffic, groundwater/soil response, and downstream services are explicitly shown as not modeled.
 - Added a versioned graph contract, schema, documentation, and unit coverage for valid evidence paths, exact deltas, residual checks, rainfall-volume checks, and invalid branch lineage.
@@ -388,6 +388,7 @@ Run browser acceptance of the fingerprint-matched PDF review flow and inspect PD
 
 - The evidence graph is a trace of a synthetic screening model, not a calibrated hydrology solver, physical consequence graph, or real neighborhood impact assessment. No road, pipe-network, groundwater, emergency-access, or cross-system effect is calculated.
 - ANUGA and SWMM are still not installed or executed because package/source downloads were previously blocked by shell DNS resolution. The available local Bun cache does not resolve that solver dependency issue.
+- An offline cache audit checked the Python 3.14 pip cache, Homebrew cache, and `/private/tmp` for ANUGA/SWMM packages or source archives; no matching artifacts were found. No solver installation or execution was attempted during this cache audit.
 - Vision OCR remains unverified; this environment denies access to the OS-managed model cache. No OCR recognition result is claimed.
 - The restricted Ward 58 drawing and other government infrastructure records remain unused.
 

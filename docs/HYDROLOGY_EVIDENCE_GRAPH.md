@@ -2,7 +2,7 @@
 
 **Status:** implemented for the browser prototype's synthetic rainfall runs; not a general urban consequence engine.
 
-`src/hydrology-evidence.js` creates a versioned evidence graph from a run manifest and its model output. The report UI and exported screening summary use the same graph object. Every displayed value points to a run ID and a manifest or output path; scenario branches retain separate baseline and branch references.
+`src/hydrology-evidence.js` creates a versioned evidence graph from a run manifest and its model output. It rejects gross rainfall/input mismatches, balance-term overdraw, inconsistent residuals, out-of-grid affected area, and invalid branch lineage. The report UI and exported screening summary use the same graph object. Every displayed value points to a run ID and a manifest or output path; scenario branches retain separate baseline and branch references.
 
 ## Included trace
 

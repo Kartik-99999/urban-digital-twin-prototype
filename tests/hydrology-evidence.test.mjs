@@ -66,6 +66,21 @@ test('evidence graph rejects mismatched rainfall volumes, balance terms, and bra
   };
   assert.throws(() => createHydrologyEvidenceGraph({ baseline: residualMismatch }), /residual does not match/);
 
+  const overdraw = {
+    ...baseline,
+    output: {
+      ...baseline.output,
+      metrics: {
+        ...baseline.output.metrics,
+        infiltrationVolumeM3: baseline.output.metrics.rainfallVolumeM3 + 1,
+        drainedVolumeM3: 0,
+        storedVolumeM3: 0,
+        massBalanceErrorM3: -1,
+      },
+    },
+  };
+  assert.throws(() => createHydrologyEvidenceGraph({ baseline: overdraw }), /exceed gross rainfall input/);
+
   const orphanBranch = {
     ...branch,
     manifest: { ...branch.manifest, parentRunId: 'run-unrelated' },
