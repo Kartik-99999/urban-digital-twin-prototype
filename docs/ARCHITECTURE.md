@@ -1,0 +1,53 @@
+# Prototype architecture and boundaries
+
+## Current vertical slice
+
+The browser hosts the interface and the prototype calculation. The renderer receives model output and displays it; the map imagery is context only.
+
+```text
+User intervention
+       │
+       ▼
+UI state and scenario branch ───────► immutable input manifest
+       │
+       ├── excavation geometry check ─► synthetic asset intersections
+       │
+       └── rainfall parameters ───────► SHA-256 run ID
+                                             │
+                                             ▼
+                                      coarse grid runoff
+                                             │
+                                             ▼
+                                    time frames + metrics ─► JSON summary
+                                             │
+                              ┌──────────────┴─────────────┐
+                              ▼                            ▼
+                     Cesium raster overlay      browser IndexedDB history
+```
+
+`model.js` is independent of the DOM and Cesium. It can be imported in Node for deterministic checks. The event total is apportioned across six equal time intervals using one of four explicit temporal profiles; rainfall remains spatially uniform. `scenario.js` canonicalizes inputs and hashes the model version, rainfall profile and weights, grid description, and drain inputs; it excludes the wall-clock run time from the fingerprint. A virtual-drain branch records its baseline run ID as its parent. The run ID is a content identifier, not a signature or proof that an output is scientifically valid. `scenario-store.js` saves full synthetic result sets in browser IndexedDB, keyed by baseline run ID. `scenario-bundle.js` exports those sets to a versioned JSON file and imports only bundles whose input fingerprints match and whose outputs exactly replay under the current model version. That replay is a consistency check, not a digital signature or independent scientific validation. Browser storage is device-local persistence, not a backup or shared project store. `map-scene.js` owns the Cesium viewer, georeferenced raster overlays, and a local canvas fallback. `app.js` coordinates the UI but does not calculate hydrology itself.
+
+## Coordinate model
+
+The synthetic 256 m × 256 m square is centered on the approximate coordinate in `STUDY`. The local grid uses east/north offsets in metres; map rendering converts those offsets to longitude and latitude with a local planar approximation. It is adequate for this small interaction demo, not a survey or engineering coordinate transform. There is no authoritative vertical datum or terrain elevation in the prototype.
+
+The map uses an ellipsoid terrain provider. The OSM raster layer gives geographic context, but the 3D building masses are deterministic illustrative objects and do not claim to align with recorded footprints. Utility lines are drawn above the surface for visibility; underground depths are used in the excavation check and are not visually to scale.
+
+## Calculation scope
+
+The rainfall method uses 8 m square cells, spatially uniform event rainfall distributed across six time intervals by the selected hyetograph, fixed synthetic infiltration rates, capacity sinks at synthetic drains, and an explicit downhill surface-routing approximation with a Manning-style velocity term. The model currently has a closed boundary, no pipe hydraulics, no surface barriers or curb geometry, no dynamic soil saturation, and no coupling to a validated 1D/2D solver. Water-balance closure is tested; that check establishes numerical accounting only, not physical validity.
+
+Excavation intersects a rotated rectangular footprint with synthetic line segments and checks nominal asset depth intervals. It does not model foundations, excavation support, soil movement, tree roots, groundwater, horizontal location uncertainty, or unknown services. The UI reports unknowns and does not provide a safe/unsafe verdict.
+
+## Intended next architecture steps
+
+1. Move from static browser modules to a supported TypeScript build after dependencies can be installed and lockfile/security review is possible.
+2. Establish a geospatial asset schema with CRS, vertical datum, source license, source date, extraction method, accuracy, confidence/status, sensitivity, and review history.
+3. Store immutable source records separately from scenario change sets; move beyond browser-local IndexedDB and portable local files to an appropriate database or object store only when project sharing, retention, and access-control requirements are defined.
+4. Use PostGIS and object storage for approved datasets, with role-based access for sensitive infrastructure layers.
+5. Run engineering solvers in isolated asynchronous backend jobs. The current feasibility candidate is EPA SWMM for network hydraulics and ANUGA for surface flow; see `docs/SOLVER_FEASIBILITY.md`. `src/coupling-ledger.js` defines a solver-neutral volume-accounting contract for future exchanges. It does not compute the hydraulic exchange law; connect it to both solvers only after they run independently and the exchange behavior is validated.
+6. Add model cards, parameter provenance, uncertainty bounds, benchmark cases, event calibration and independent validation before operational claims.
+
+## Data access gate
+
+The research workspace found a Ward 58 drainage drawing that warns against copying, reproduction, publication, and unauthorized handling. It was not used to build the prototype. Use it only after written permission explicitly covers digitization, derived data, display, report/export, and public release. Until then, underground assets remain synthetic.

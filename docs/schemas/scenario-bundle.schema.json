@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urban-scenario-bundle:1.0",
+  "title": "Urban digital twin portable scenario bundle",
+  "description": "Portable synthetic baseline and optional virtual-drain branch. Passing this schema does not certify the model or its results; the application also verifies input fingerprints and replays the current model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "bundleVersion", "exportedAt", "baselineRunId", "activeScenario", "baseline", "branch", "notice"],
+  "properties": {
+    "format": { "const": "urban-digital-twin-scenario-bundle" },
+    "bundleVersion": { "const": 1 },
+    "exportedAt": { "type": "string", "format": "date-time" },
+    "baselineRunId": { "type": "string", "pattern": "^run-[a-f0-9]{20}$" },
+    "activeScenario": { "enum": ["baseline", "branch"] },
+    "baseline": { "$ref": "#/$defs/run" },
+    "branch": { "anyOf": [{ "$ref": "#/$defs/run" }, { "type": "null" }] },
+    "notice": { "type": "string" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "branch": { "type": "null" } }, "required": ["branch"] },
+      "then": { "properties": { "activeScenario": { "const": "baseline" } } }
+    }
+  ],
+  "$defs": {
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest", "output"],
+      "properties": {
+        "manifest": { "$ref": "run-manifest.schema.json" },
+        "output": { "$ref": "#/$defs/output" }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rainfallMm", "intensityMmHr", "rainfallPattern", "hyetographWeights", "durationHours", "timeStepMinutes", "steps", "frames", "final", "metrics", "model"],
+      "properties": {
+        "rainfallMm": { "type": "number", "minimum": 0, "maximum": 500 },
+        "intensityMmHr": { "type": "number", "minimum": 0 },
+        "rainfallPattern": { "enum": ["uniform", "earlyBurst", "midEventPeak", "lateBurst"] },
+        "hyetographWeights": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": { "type": "number", "minimum": 0, "maximum": 3 }
+        },
+        "durationHours": { "type": "number", "exclusiveMinimum": 0, "maximum": 24 },
+        "timeStepMinutes": { "const": 5 },
+        "steps": { "type": "integer", "minimum": 1, "maximum": 1440 },
+        "frames": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 1441,
+          "items": { "$ref": "#/$defs/frame" }
+        },
+        "final": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maxDepthM", "affectedAreaM2", "storedVolumeM3"],
+          "properties": {
+            "maxDepthM": { "type": "number", "minimum": 0, "maximum": 20 },
+            "affectedAreaM2": { "type": "number", "minimum": 0, "maximum": 65536 },
+            "storedVolumeM3": { "type": "number", "minimum": 0, "maximum": 1310720 }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["peakDepthM", "peakAffectedAreaM2", "rainfallVolumeM3", "infiltrationVolumeM3", "drainedVolumeM3", "storedVolumeM3", "massBalanceErrorM3", "drainCount", "thresholdDepthM"],
+          "properties": {
+            "peakDepthM": { "type": "number", "minimum": 0 },
+            "peakAffectedAreaM2": { "type": "number", "minimum": 0 },
+            "rainfallVolumeM3": { "type": "number", "minimum": 0 },
+            "infiltrationVolumeM3": { "type": "number", "minimum": 0 },
+            "drainedVolumeM3": { "type": "number", "minimum": 0 },
+            "storedVolumeM3": { "type": "number", "minimum": 0 },
+            "massBalanceErrorM3": { "type": "number" },
+            "drainCount": { "type": "integer", "minimum": 0 },
+            "thresholdDepthM": { "type": "number", "minimum": 0 }
+          }
+        },
+        "model": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "resolutionM", "boundaryCondition", "rainfallDistribution", "infiltration", "drainage", "flow"],
+          "properties": {
+            "name": { "type": "string" },
+            "resolutionM": { "type": "number", "exclusiveMinimum": 0 },
+            "boundaryCondition": { "type": "string" },
+            "rainfallDistribution": { "type": "string" },
+            "infiltration": { "type": "string" },
+            "drainage": { "type": "string" },
+            "flow": { "type": "string" }
+          }
+        }
+      }
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minute", "depths"],
+      "properties": {
+        "minute": { "type": "number", "minimum": 0 },
+        "depths": {
+          "type": "array",
+          "minItems": 1024,
+          "maxItems": 1024,
+          "items": { "type": "number", "minimum": 0, "maximum": 20 }
+        }
+      }
+    }
+  }
+}

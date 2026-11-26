@@ -1,0 +1,79 @@
+[TITLE]
+;; Synthetic 1 ha all-impervious subcatchment, junction, conduit and outfall.
+;; Smoke-test fixture only; not a calibrated or engineering model.
+
+[OPTIONS]
+FLOW_UNITS           CMS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+START_DATE           01/01/2020
+START_TIME           00:00:00
+REPORT_START_DATE    01/01/2020
+REPORT_START_TIME    00:00:00
+END_DATE             01/01/2020
+END_TIME             01:00:00
+DRY_DAYS             0
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         00:00:30
+REPORT_STEP          00:05:00
+ALLOW_PONDING        NO
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  SLOPE
+
+[EVAPORATION]
+CONSTANT  0
+
+[RAINGAGES]
+;;Name  Format    Interval  SCF  Source      Series
+G1      INTENSITY 0:05      1.0  TIMESERIES RAIN
+
+[TIMESERIES]
+;;Name  Date        Time     Intensity_mm_per_hr
+RAIN    01/01/2020  00:00    30
+RAIN    01/01/2020  00:05    30
+RAIN    01/01/2020  00:10    30
+RAIN    01/01/2020  00:15    30
+RAIN    01/01/2020  00:20    30
+RAIN    01/01/2020  00:25    30
+RAIN    01/01/2020  00:30    0
+RAIN    01/01/2020  01:00    0
+
+[SUBCATCHMENTS]
+;;Name  Gage  Outlet  Area_ha  Imperv_pct  Width_m  Slope_pct  CurbLength
+S1      G1    J1      1.0      100         100      0.5        0
+
+[SUBAREAS]
+;;Name  N-Imperv  N-Perv  S-Imperv_mm  S-Perv_mm  PctZero  RouteTo  PctRouted
+S1      0.013     0.1     0            0          100      OUTLET   100
+
+[INFILTRATION]
+;;Name  MaxRate_mm_hr  MinRate_mm_hr  Decay_1_hr  DryTime_days  MaxInfil_mm
+S1      76.2           3.81           4.14        7             0
+
+[JUNCTIONS]
+;;Name  Invert_m  MaxDepth_m  InitDepth_m  SurchargeDepth_m  PondedArea_m2
+J1      10.0      1.0         0            0                 0
+
+[OUTFALLS]
+;;Name  Invert_m  Type  Gated
+O1      9.8       FREE  NO
+
+[CONDUITS]
+;;Name  From  To  Length_m  ManningN  InOffset_m  OutOffset_m  InitFlow_cms
+C1      J1    O1  100       0.013     0           0            0
+
+[XSECTIONS]
+;;Link  Shape     Geom1_diameter_m  Geom2  Geom3  Geom4
+C1      CIRCULAR  1.0               0      0      0
+
+[REPORT]
+INPUT         YES
+CONTINUITY    YES
+FLOWSTATS     YES
+SUBCATCHMENTS ALL
+NODES         ALL
+LINKS         ALL
+
+[END]

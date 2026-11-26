@@ -1,0 +1,605 @@
+import { STUDY, SYNTHETIC_UTILITIES } from "./model.js";
+
+function radians(value) {
+  return value * Math.PI / 180;
+}
+
+function toLocal(longitude, latitude) {
+  const metersPerDegreeLat = 111132;
+  const metersPerDegreeLon = 111320 * Math.cos(radians(STUDY.centerLat));
+  return {
+    x: (longitude - STUDY.centerLon) * metersPerDegreeLon,
+    y: (latitude - STUDY.centerLat) * metersPerDegreeLat,
+  };
+}
+
+function localToDegrees(x, y) {
+  const latitude = STUDY.centerLat + y / 111132;
+  const longitude = STUDY.centerLon + x / (111320 * Math.cos(radians(STUDY.centerLat)));
+  return [longitude, latitude];
+}
+
+function createBuildingFootprints() {
+  const palette = ["#526c62", "#60766c", "#7c8072", "#59665f"];
+  const result = [];
+  for (let row = 0; row < 6; row += 1) {
+    for (let col = 0; col < 7; col += 1) {
+      const x = -112 + col * 37 + (row % 2) * 5;
+      const y = -111 + row * 43;
+      if (Math.abs(x + 80) < 13 || Math.abs(y + 42) < 12 || Math.abs(y - 18) < 11) continue;
+      const seed = (row * 37 + col * 19 + 17) % 97;
+      result.push({
+        x,
+        y,
+        widthM: 15 + seed % 12,
+        lengthM: 13 + (seed * 3) % 15,
+        heightM: 6 + (seed * 7) % 30,
+        color: palette[seed % palette.length],
+      });
+    }
+  }
+  return result;
+}
+
+export class MapScene {
+  constructor({ container, canvas, errorBanner, grid, onPick }) {
+    this.container = container;
+    this.canvas = canvas;
+    this.errorBanner = errorBanner;
+    this.grid = grid;
+    this.onPick = onPick;
+    this.buildings = createBuildingFootprints();
+    this.mode = "surface";
+    this.drains = [];
+    this.result = null;
+    this.frameIndex = 0;
+    this.frameGeneration = 0;
+    this.excavationEntity = null;
+    this.pickArmed = false;
+    this.zoomScale = 1;
+    this.viewer = null;
+    this.baseImageryLayer = null;
+    this.utilityEntities = [];
+    this.drainEntities = [];
+    this.buildingEntities = [];
+    this.waterLayer = null;
+    this.terrainLayer = null;
+    this.fallbackVisible = false;
+    this.fallbackContext = canvas.getContext("2d");
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.canvas.addEventListener("click", (event) => this.handleFallbackPick(event));
+    this.initialize();
+  }
+
+  initialize() {
+    try {
+      if (!window.Cesium) throw new Error("Cesium library did not load");
+      this.initializeCesium();
+    } catch (error) {
+      this.showFallback();
+      this.errorBanner.hidden = false;
+      this.errorBanner.textContent = "3D map service unavailable. Showing a local synthetic scene.";
+    }
+    this.resize();
+  }
+
+  initializeCesium() {
+    const Cesium = window.Cesium;
+    this.viewer = new Cesium.Viewer(this.container, {
+      animation: false,
+      baseLayer: false,
+      baseLayerPicker: false,
+      geocoder: false,
+      homeButton: false,
+      sceneModePicker: false,
+      navigationHelpButton: false,
+      fullscreenButton: false,
+      infoBox: false,
+      selectionIndicator: false,
+      timeline: false,
+      vrButton: false,
+      shouldAnimate: false,
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      requestRenderMode: true,
+      maximumRenderTimeChange: Number.POSITIVE_INFINITY,
+      sceneMode: Cesium.SceneMode.SCENE3D,
+    });
+    this.viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#66726c");
+    this.viewer.scene.globe.enableLighting = false;
+    this.viewer.scene.globe.showGroundAtmosphere = false;
+    this.viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#121c19");
+    this.viewer.scene.screenSpaceCameraController.minimumZoomDistance = 130;
+    this.viewer.scene.screenSpaceCameraController.maximumZoomDistance = 50000;
+
+    const credit = new Cesium.Credit("© <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap contributors</a>", true);
+    const provider = new Cesium.UrlTemplateImageryProvider({
+      url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      credit,
+      minimumLevel: 0,
+      maximumLevel: 19,
+    });
+    this.baseImageryLayer = this.viewer.imageryLayers.addImageryProvider(provider);
+    this.baseImageryLayer.brightness = 0.57;
+    this.baseImageryLayer.contrast = 1.08;
+    this.baseImageryLayer.saturation = 0.48;
+    this.baseImageryLayer.gamma = 0.9;
+    let imageryErrors = 0;
+    provider.errorEvent.addEventListener(() => {
+      imageryErrors += 1;
+      if (imageryErrors >= 4 && !this.fallbackVisible) {
+        this.showFallback();
+        this.errorBanner.hidden = false;
+        this.errorBanner.textContent = "Map tiles are unavailable. Showing a local synthetic scene.";
+      }
+    });
+
+    this.addSyntheticBuildings();
+    this.addSyntheticUtilities();
+    this.addSyntheticDrains(this.drains);
+    this.addStudyExtent();
+    this.installPickHandler();
+    this.renderTerrainLayer();
+    this.viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat, 440),
+      orientation: {
+        heading: radians(18),
+        pitch: radians(-56),
+        roll: 0,
+      },
+      duration: 2.2,
+    });
+  }
+
+  addStudyExtent() {
+    const Cesium = window.Cesium;
+    const half = STUDY.extentM / 2;
+    const southwest = localToDegrees(-half, -half);
+    const northeast = localToDegrees(half, half);
+    const rectangle = Cesium.Rectangle.fromDegrees(southwest[0], southwest[1], northeast[0], northeast[1]);
+    this.studyRectangle = rectangle;
+    const outline = [
+      localToDegrees(-half, -half), localToDegrees(half, -half),
+      localToDegrees(half, half), localToDegrees(-half, half), localToDegrees(-half, -half),
+    ];
+    this.viewer.entities.add({
+      id: "synthetic-study-boundary",
+      polyline: {
+        positions: Cesium.Cartesian3.fromDegreesArray(outline.flat()),
+        width: 1.5,
+        material: Cesium.Color.fromCssColorString("#c9f06c").withAlpha(0.68),
+        clampToGround: true,
+      },
+    });
+  }
+
+  addSyntheticBuildings() {
+    const Cesium = window.Cesium;
+    for (let index = 0; index < this.buildings.length; index += 1) {
+      const building = this.buildings[index];
+      const [longitude, latitude] = localToDegrees(building.x, building.y);
+      const entity = this.viewer.entities.add({
+        id: "synthetic-building-" + index,
+        position: Cesium.Cartesian3.fromDegrees(longitude, latitude, building.heightM / 2),
+        box: {
+          dimensions: new Cesium.Cartesian3(building.widthM, building.lengthM, building.heightM),
+          material: Cesium.Color.fromCssColorString(building.color).withAlpha(0.7),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString("#d0dfcf").withAlpha(0.24),
+        },
+      });
+      this.buildingEntities.push(entity);
+    }
+  }
+
+  addSyntheticUtilities() {
+    const Cesium = window.Cesium;
+    for (const asset of SYNTHETIC_UTILITIES) {
+      const positions = asset.coordinates.map((point) => {
+        const [longitude, latitude] = localToDegrees(point[0], point[1]);
+        return Cesium.Cartesian3.fromDegrees(longitude, latitude, 1.6);
+      });
+      const line = this.viewer.entities.add({
+        id: "utility-" + asset.id,
+        polyline: {
+          positions,
+          width: 3,
+          material: Cesium.Color.fromCssColorString(asset.color).withAlpha(0.95),
+          clampToGround: false,
+        },
+      });
+      line.show = false;
+      this.utilityEntities.push(line);
+    }
+  }
+
+  addSyntheticDrains(drains) {
+    const Cesium = window.Cesium;
+    for (const entity of this.drainEntities) this.viewer.entities.remove(entity);
+    this.drainEntities = [];
+    for (const drain of drains) {
+      const [longitude, latitude] = localToDegrees(drain.x, drain.y);
+      const entity = this.viewer.entities.add({
+        id: "drain-" + drain.id,
+        position: Cesium.Cartesian3.fromDegrees(longitude, latitude, 2.2),
+        point: {
+          pixelSize: drain.kind === "virtual scenario inlet" ? 10 : 7,
+          color: drain.kind === "virtual scenario inlet"
+            ? Cesium.Color.fromCssColorString("#78dbd0")
+            : Cesium.Color.fromCssColorString("#c9f06c"),
+          outlineColor: Cesium.Color.fromCssColorString("#07100f"),
+          outlineWidth: 1,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+      entity.show = this.mode === "underground";
+      this.drainEntities.push(entity);
+    }
+    this.viewer.scene.requestRender();
+  }
+
+  installPickHandler() {
+    const Cesium = window.Cesium;
+    const handler = new Cesium.ScreenSpaceEventHandler(this.viewer.canvas);
+    handler.setInputAction((movement) => {
+      if (!this.pickArmed) return;
+      const point = this.viewer.camera.pickEllipsoid(movement.position, this.viewer.scene.globe.ellipsoid);
+      if (!point) return;
+      const cartographic = Cesium.Cartographic.fromCartesian(point);
+      const local = toLocal(Cesium.Math.toDegrees(cartographic.longitude), Cesium.Math.toDegrees(cartographic.latitude));
+      if (Math.abs(local.x) > STUDY.extentM / 2 || Math.abs(local.y) > STUDY.extentM / 2) return;
+      this.pickArmed = false;
+      this.onPick(local);
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    this.pickHandler = handler;
+  }
+
+  renderTerrainLayer() {
+    if (!this.viewer) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = STUDY.cols;
+    canvas.height = STUDY.rows;
+    const context = canvas.getContext("2d");
+    const elevations = this.grid.map((cell) => cell.elevationM);
+    const min = Math.min(...elevations);
+    const max = Math.max(...elevations);
+    for (const cell of this.grid) {
+      const normalized = (cell.elevationM - min) / (max - min || 1);
+      const hue = 18 + normalized * 105;
+      const light = 34 + normalized * 20;
+      context.fillStyle = "hsla(" + hue + ", 47%, " + light + "%, 0.84)";
+      context.fillRect(cell.col, STUDY.rows - cell.row - 1, 1, 1);
+    }
+    this.addRasterLayer(canvas.toDataURL(), "synthetic-terrain").then((layer) => {
+      if (!layer) return;
+      this.terrainLayer = layer;
+      layer.alpha = 0.68;
+      layer.show = this.mode === "terrain";
+    });
+  }
+
+  addRasterLayer(url, name) {
+    const Cesium = window.Cesium;
+    const generationKey = name === "synthetic-water" ? ++this.frameGeneration : null;
+    return Cesium.SingleTileImageryProvider.fromUrl(url, {
+      rectangle: this.studyRectangle,
+      credit: new Cesium.Credit(name === "synthetic-water" ? "Synthetic surface water model" : "Synthetic elevation grid"),
+    }).then((provider) => {
+      if (generationKey !== null && generationKey !== this.frameGeneration) return null;
+      if (!this.viewer || this.fallbackVisible) return null;
+      const layer = this.viewer.imageryLayers.addImageryProvider(provider);
+      layer.alpha = 0.7;
+      this.viewer.scene.requestRender();
+      return layer;
+    }).catch(() => null);
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    if (this.fallbackVisible) this.drawFallback();
+    if (!this.viewer || this.fallbackVisible || !this.baseImageryLayer) return;
+    const underground = mode === "underground";
+    this.baseImageryLayer.alpha = underground ? 0.32 : 0.78;
+    for (const entity of this.utilityEntities) entity.show = underground;
+    for (const entity of this.drainEntities) entity.show = underground;
+    for (let index = 0; index < this.buildingEntities.length; index += 1) {
+      const building = this.buildings[index];
+      this.buildingEntities[index].box.material = window.Cesium.Color.fromCssColorString(building.color)
+        .withAlpha(underground ? 0.18 : mode === "terrain" ? 0.26 : 0.68);
+    }
+    if (this.waterLayer) this.waterLayer.show = mode === "rainfall";
+    if (this.terrainLayer) this.terrainLayer.show = mode === "terrain";
+    this.viewer.scene.requestRender();
+  }
+
+  setDrains(drains) {
+    this.drains = drains;
+    if (this.viewer && !this.fallbackVisible) this.addSyntheticDrains(drains);
+    if (this.fallbackVisible) this.drawFallback();
+  }
+
+  setResult(result) {
+    this.result = result;
+    this.frameIndex = result ? result.steps : 0;
+    this.refreshWaterLayer();
+    this.drawFallback();
+  }
+
+  setFrame(index) {
+    if (!this.result) return;
+    this.frameIndex = Math.max(0, Math.min(this.result.steps, index));
+    this.refreshWaterLayer();
+    this.drawFallback();
+  }
+
+  makeWaterRaster() {
+    const canvas = document.createElement("canvas");
+    canvas.width = STUDY.cols;
+    canvas.height = STUDY.rows;
+    const context = canvas.getContext("2d");
+    if (!this.result) return canvas.toDataURL();
+    const frame = this.result.frames[this.frameIndex];
+    const peak = Math.max(this.result.metrics.peakDepthM, 0.001);
+    for (let index = 0; index < frame.depths.length; index += 1) {
+      const depthM = frame.depths[index];
+      if (depthM < 0.004) continue;
+      const intensity = Math.min(1, depthM / peak);
+      const alpha = 0.18 + 0.68 * Math.sqrt(intensity);
+      const hue = 196 - intensity * 12;
+      context.fillStyle = "hsla(" + hue + ", 91%, " + (58 - intensity * 14) + "%, " + alpha + ")";
+      const cell = this.grid[index];
+      context.fillRect(cell.col, STUDY.rows - cell.row - 1, 1, 1);
+    }
+    return canvas.toDataURL();
+  }
+
+  async refreshWaterLayer() {
+    if (!this.viewer || !this.result || this.fallbackVisible) return;
+    const priorLayer = this.waterLayer;
+    this.waterLayer = null;
+    const addPromise = this.addRasterLayer(this.makeWaterRaster(), "synthetic-water");
+    if (priorLayer) this.viewer.imageryLayers.remove(priorLayer, true);
+    const layer = await addPromise;
+    if (!layer) return;
+    this.waterLayer = layer;
+    layer.alpha = 0.72;
+    layer.show = this.mode === "rainfall";
+    this.viewer.scene.requestRender();
+  }
+
+  showExcavation({ x, y, widthM, lengthM, angleDeg = 0, status = "no-recorded-conflict" }) {
+    if (!this.viewer || this.fallbackVisible) {
+      this.fallbackExcavation = { x, y, widthM, lengthM, angleDeg, status };
+      this.drawFallback();
+      return;
+    }
+    if (this.excavationEntity) this.viewer.entities.remove(this.excavationEntity);
+    const angle = radians(angleDeg);
+    const along = [Math.cos(angle) * lengthM / 2, Math.sin(angle) * lengthM / 2];
+    const across = [-Math.sin(angle) * widthM / 2, Math.cos(angle) * widthM / 2];
+    const corners = [
+      [x - along[0] - across[0], y - along[1] - across[1]],
+      [x + along[0] - across[0], y + along[1] - across[1]],
+      [x + along[0] + across[0], y + along[1] + across[1]],
+      [x - along[0] + across[0], y - along[1] + across[1]],
+    ];
+    const Cesium = window.Cesium;
+    const points = corners.map((point) => {
+      const [longitude, latitude] = localToDegrees(point[0], point[1]);
+      return Cesium.Cartesian3.fromDegrees(longitude, latitude, 2.5);
+    });
+    const color = status === "potential-conflict" ? "#ff896e" : status === "nearby" ? "#ffc274" : "#c9f06c";
+    this.excavationEntity = this.viewer.entities.add({
+      id: "proposed-excavation-footprint",
+      polygon: {
+        hierarchy: new Cesium.PolygonHierarchy(points),
+        perPositionHeight: true,
+        material: Cesium.Color.fromCssColorString(color).withAlpha(0.26),
+        outline: true,
+        outlineColor: Cesium.Color.fromCssColorString(color),
+        outlineWidth: 2,
+      },
+    });
+    this.viewer.scene.requestRender();
+  }
+
+  armPick() {
+    this.pickArmed = true;
+  }
+
+  cancelPick() {
+    this.pickArmed = false;
+  }
+
+  showFallback() {
+    this.fallbackVisible = true;
+    this.container.style.visibility = "hidden";
+    this.canvas.hidden = false;
+    this.drawFallback();
+  }
+
+  handleFallbackPick(event) {
+    if (!this.fallbackVisible || !this.pickArmed) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width - 0.5) * STUDY.extentM;
+    const y = (0.5 - (event.clientY - rect.top) / rect.height) * STUDY.extentM;
+    this.pickArmed = false;
+    this.onPick({ x, y });
+  }
+
+  drawFallback() {
+    if (!this.fallbackVisible || !this.canvas || this.canvas.hidden) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = this.canvas.clientWidth || this.container.clientWidth;
+    const height = this.canvas.clientHeight || this.container.clientHeight;
+    if (!width || !height) return;
+    this.canvas.width = Math.round(width * ratio);
+    this.canvas.height = Math.round(height * ratio);
+    const context = this.fallbackContext;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const gradient = context.createLinearGradient(0, 0, width, height);
+    gradient.addColorStop(0, "#13211c");
+    gradient.addColorStop(0.55, "#28352f");
+    gradient.addColorStop(1, "#101a17");
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, width, height);
+
+    const scale = Math.min(width / 575, height / 335) * 0.92 * this.zoomScale;
+    const centerX = width * 0.49;
+    const centerY = height * 0.54;
+    const project = (x, y, z = 0) => [centerX + (x - y) * scale * 1.12, centerY + (x + y) * scale * 0.43 - z * scale * 1.4];
+    const ground = [[-128, -128], [128, -128], [128, 128], [-128, 128]].map((point) => project(point[0], point[1]));
+    context.beginPath();
+    ground.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+    context.closePath();
+    context.fillStyle = "rgba(111, 125, 108, .25)";
+    context.fill();
+    context.strokeStyle = "rgba(201,240,108,.6)";
+    context.lineWidth = 1;
+    context.stroke();
+
+    for (const cell of this.grid) {
+      const cellCorners = [
+        [cell.x - 4, cell.y - 4], [cell.x + 4, cell.y - 4],
+        [cell.x + 4, cell.y + 4], [cell.x - 4, cell.y + 4],
+      ].map((point) => project(point[0], point[1]));
+      context.beginPath();
+      cellCorners.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+      context.closePath();
+      if (this.mode === "terrain") {
+        const normalized = (cell.elevationM - 7.8) / 2.8;
+        context.fillStyle = "hsla(" + (24 + Math.max(0, Math.min(1, normalized)) * 105) + ", 48%, 48%, .42)";
+        context.fill();
+      } else if (this.mode === "rainfall" && this.result) {
+        const depth = this.result.frames[this.frameIndex].depths[cell.row * STUDY.cols + cell.col];
+        if (depth > 0.004) {
+          context.fillStyle = "rgba(63, 190, 220, " + Math.min(0.84, 0.22 + depth / Math.max(0.06, this.result.metrics.peakDepthM) * 0.6) + ")";
+          context.fill();
+        }
+      }
+    }
+
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.strokeStyle = "rgba(197, 208, 193, .38)";
+    context.lineWidth = 7;
+    for (const line of [[[-128, -42], [128, -42]], [[-80, -128], [-80, 128]], [[-128, 18], [128, 18]]]) {
+      const points = line.map((point) => project(point[0], point[1], 0.25));
+      context.beginPath();
+      context.moveTo(points[0][0], points[0][1]);
+      context.lineTo(points[1][0], points[1][1]);
+      context.stroke();
+    }
+
+    for (const building of this.buildings) {
+      const x = building.x;
+      const y = building.y;
+      const w = building.widthM / 2;
+      const l = building.lengthM / 2;
+      const base = [[x - w, y - l], [x + w, y - l], [x + w, y + l], [x - w, y + l]].map((point) => project(point[0], point[1]));
+      const top = [[x - w, y - l], [x + w, y - l], [x + w, y + l], [x - w, y + l]].map((point) => project(point[0], point[1], building.heightM));
+      context.beginPath();
+      context.moveTo(top[1][0], top[1][1]); context.lineTo(base[1][0], base[1][1]);
+      context.lineTo(base[2][0], base[2][1]); context.lineTo(top[2][0], top[2][1]); context.closePath();
+      context.fillStyle = "rgba(27, 39, 33, .94)";
+      context.fill();
+      context.beginPath();
+      context.moveTo(top[2][0], top[2][1]); context.lineTo(base[2][0], base[2][1]);
+      context.lineTo(base[3][0], base[3][1]); context.lineTo(top[3][0], top[3][1]); context.closePath();
+      context.fillStyle = "rgba(47, 63, 53, .94)";
+      context.fill();
+      context.beginPath();
+      top.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+      context.closePath();
+      context.fillStyle = this.mode === "underground" ? "rgba(120, 143, 128, .25)" : building.color;
+      context.strokeStyle = "rgba(212, 228, 204, .22)";
+      context.lineWidth = 0.7;
+      context.fill();
+      context.stroke();
+    }
+
+    if (this.mode === "underground") {
+      for (const asset of SYNTHETIC_UTILITIES) {
+        context.beginPath();
+        asset.coordinates.forEach((point, index) => {
+          const projected = project(point[0], point[1], 1.5);
+          if (index) context.lineTo(projected[0], projected[1]); else context.moveTo(projected[0], projected[1]);
+        });
+        context.strokeStyle = asset.color;
+        context.lineWidth = 2.3;
+        context.shadowBlur = 8;
+        context.shadowColor = asset.color;
+        context.stroke();
+        context.shadowBlur = 0;
+      }
+      for (const drain of this.drains) {
+        const point = project(drain.x, drain.y, 2);
+        context.beginPath();
+        context.arc(point[0], point[1], drain.kind === "virtual scenario inlet" ? 5 : 3.5, 0, Math.PI * 2);
+        context.fillStyle = drain.kind === "virtual scenario inlet" ? "#78dbd0" : "#c9f06c";
+        context.fill();
+      }
+    }
+
+    if (this.fallbackExcavation) {
+      const item = this.fallbackExcavation;
+      const angle = item.angleDeg * Math.PI / 180;
+      const along = [Math.cos(angle) * item.lengthM / 2, Math.sin(angle) * item.lengthM / 2];
+      const across = [-Math.sin(angle) * item.widthM / 2, Math.cos(angle) * item.widthM / 2];
+      const corners = [
+        [item.x - along[0] - across[0], item.y - along[1] - across[1]],
+        [item.x + along[0] - across[0], item.y + along[1] - across[1]],
+        [item.x + along[0] + across[0], item.y + along[1] + across[1]],
+        [item.x - along[0] + across[0], item.y - along[1] + across[1]],
+      ].map((point) => project(point[0], point[1], 2));
+      context.beginPath();
+      corners.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+      context.closePath();
+      context.fillStyle = item.status === "potential-conflict" ? "rgba(255,137,110,.32)" : "rgba(201,240,108,.28)";
+      context.strokeStyle = item.status === "potential-conflict" ? "#ff896e" : "#c9f06c";
+      context.lineWidth = 2;
+      context.fill();
+      context.stroke();
+    }
+
+    const vignette = context.createRadialGradient(width * 0.5, height * 0.5, Math.min(width, height) * 0.22, width * 0.5, height * 0.5, Math.max(width, height) * 0.72);
+    vignette.addColorStop(0, "rgba(0,0,0,0)");
+    vignette.addColorStop(1, "rgba(2,7,6,.54)");
+    context.fillStyle = vignette;
+    context.fillRect(0, 0, width, height);
+  }
+
+  zoom(direction) {
+    if (this.viewer && !this.fallbackVisible) {
+      const factor = direction > 0 ? 0.72 : 1.38;
+      this.viewer.camera.zoomIn(this.viewer.camera.positionCartographic.height * (1 - factor));
+      this.viewer.scene.requestRender();
+    } else {
+      this.zoomScale = Math.max(0.65, Math.min(2.2, this.zoomScale * (direction > 0 ? 1.16 : 0.86)));
+      this.drawFallback();
+    }
+  }
+
+  resetView() {
+    if (this.viewer && !this.fallbackVisible) {
+      this.viewer.camera.flyTo({
+        destination: window.Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat, 440),
+        orientation: { heading: radians(18), pitch: radians(-56), roll: 0 },
+        duration: 1.2,
+      });
+    }
+    this.zoomScale = 1;
+    this.drawFallback();
+  }
+
+  resize() {
+    if (this.viewer) this.viewer.resize();
+    this.drawFallback();
+  }
+
+  destroy() {
+    this.resizeObserver.disconnect();
+    if (this.pickHandler) this.pickHandler.destroy();
+    if (this.viewer) this.viewer.destroy();
+  }
+}

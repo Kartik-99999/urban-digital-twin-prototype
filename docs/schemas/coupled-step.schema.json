@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urban-coupled-step:1",
+  "title": "Coupled surface and network accounting step",
+  "description": "Volume-ledger input contract only. It does not define or validate a hydraulic exchange law.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["time", "surface", "network", "exchanges"],
+  "properties": {
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startSeconds", "endSeconds"],
+      "properties": {
+        "startSeconds": { "type": "number", "minimum": 0 },
+        "endSeconds": { "type": "number", "minimum": 0 }
+      }
+    },
+    "surface": { "$ref": "#/$defs/component" },
+    "network": { "$ref": "#/$defs/component" },
+    "exchanges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/exchange" }
+    }
+  },
+  "$defs": {
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["storageStartM3", "storageEndM3", "externalInM3", "externalOutM3"],
+      "properties": {
+        "storageStartM3": { "type": "number", "minimum": 0 },
+        "storageEndM3": { "type": "number", "minimum": 0 },
+        "externalInM3": { "type": "number", "minimum": 0 },
+        "externalOutM3": { "type": "number", "minimum": 0 }
+      }
+    },
+    "exchange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "from", "to", "volumeM3"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "from": { "enum": ["surface", "network"] },
+        "to": { "enum": ["surface", "network"] },
+        "volumeM3": { "type": "number", "minimum": 0 }
+      },
+      "oneOf": [
+        { "properties": { "from": { "const": "surface" }, "to": { "const": "network" } } },
+        { "properties": { "from": { "const": "network" }, "to": { "const": "surface" } } }
+      ]
+    }
+  }
+}

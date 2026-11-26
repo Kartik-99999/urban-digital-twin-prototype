@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urban-scenario-run-manifest:1.0",
+  "title": "Urban scenario run manifest",
+  "description": "Prototype schema for reproducible inputs. It does not certify model validity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifestVersion",
+    "scenarioId",
+    "runId",
+    "inputFingerprint",
+    "parentRunId",
+    "scenarioName",
+    "createdAt",
+    "scenarioDefinition",
+    "inputs",
+    "model"
+  ],
+  "properties": {
+    "manifestVersion": { "const": "urban-run-manifest-1.0" },
+    "scenarioId": { "type": "string", "pattern": "^scenario-[a-f0-9]{16}$" },
+    "runId": { "type": "string", "pattern": "^run-[a-f0-9]{20}$" },
+    "inputFingerprint": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "parentRunId": { "type": ["string", "null"] },
+    "scenarioName": { "type": "string", "minLength": 1 },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "scenarioDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "parentRunId", "changes"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "parentRunId": { "type": ["string", "null"] },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "type": "string", "minLength": 1 },
+              "count": { "type": "integer", "minimum": 0 },
+              "provenance_status": { "enum": ["synthetic", "source_verified", "field_verified"] }
+            }
+          }
+        }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rainfall", "grid", "drainage"],
+      "properties": {
+        "rainfall": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["total_mm", "duration_hours", "temporal_pattern", "hyetograph_interval_weights", "spatial_distribution", "temporal_distribution", "provenance_status"],
+          "properties": {
+            "total_mm": { "type": "number", "minimum": 0, "maximum": 500 },
+            "duration_hours": { "type": "number", "exclusiveMinimum": 0, "maximum": 24 },
+            "temporal_pattern": { "enum": ["uniform", "earlyBurst", "midEventPeak", "lateBurst"] },
+            "hyetograph_interval_weights": {
+              "type": "array",
+              "minItems": 6,
+              "maxItems": 6,
+              "items": { "type": "number", "minimum": 0, "maximum": 3 }
+            },
+            "spatial_distribution": { "type": "string" },
+            "temporal_distribution": { "type": "string" },
+            "provenance_status": { "const": "user_entered_scenario_input" }
+          }
+        },
+        "grid": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["generator", "provenance_status", "center_approximate", "cols", "rows", "cell_size_m", "local_extent_m", "coordinate_units"],
+          "properties": {
+            "generator": { "type": "string" },
+            "provenance_status": { "const": "synthetic" },
+            "center_approximate": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["latitude", "longitude"],
+              "properties": {
+                "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+                "longitude": { "type": "number", "minimum": -180, "maximum": 180 }
+              }
+            },
+            "cols": { "type": "integer", "minimum": 1 },
+            "rows": { "type": "integer", "minimum": 1 },
+            "cell_size_m": { "type": "number", "exclusiveMinimum": 0 },
+            "local_extent_m": { "type": "number", "exclusiveMinimum": 0 },
+            "coordinate_units": { "type": "string" }
+          }
+        },
+        "drainage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["network_model", "provenance_status", "inlets"],
+          "properties": {
+            "network_model": { "type": "string" },
+            "provenance_status": { "const": "synthetic" },
+            "inlets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "kind", "local_position_m", "capacity_m3_per_s", "provenance"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "kind": { "type": "string" },
+                  "local_position_m": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["east", "north"],
+                    "properties": {
+                      "east": { "type": "number" },
+                      "north": { "type": "number" }
+                    }
+                  },
+                  "capacity_m3_per_s": { "type": "number", "minimum": 0 },
+                  "provenance": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["status", "source", "accuracy", "verified"],
+                    "properties": {
+                      "status": { "const": "synthetic" },
+                      "source": { "type": "string" },
+                      "accuracy": { "type": "string" },
+                      "verified": { "const": false }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "manifest_version", "time_step_minutes", "flow_method", "infiltration_method", "boundary_condition", "validation_status"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "string" },
+        "manifest_version": { "const": "urban-run-manifest-1.0" },
+        "time_step_minutes": { "type": "number", "exclusiveMinimum": 0 },
+        "flow_method": { "type": "string" },
+        "infiltration_method": { "type": "string" },
+        "boundary_condition": { "type": "string" },
+        "validation_status": { "type": "string" }
+      }
+    }
+  }
+}
