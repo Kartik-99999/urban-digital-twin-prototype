@@ -85,7 +85,7 @@ In parallel, preserve the renderer data contract and prototype a bounded local s
 - `npm test`: **33/33 pass**.
 - `npm run benchmark`: **3/3 analytical cases pass**. The largest observed flat-grid mass-balance residual remains `1.8736e-10 m³`.
 - `node --check` passes for `app.js`, `map-scene.js`, `simulation-result.js`, and `geospatial-import.js`.
-- A local browser smoke run could not be started: the sandbox rejected the Python server's localhost bind with `PermissionError: [Errno 1] Operation not permitted`. Cesium/WebGL behavior and the CDN path therefore remain unverified in-browser.
+- A browser smoke run could not be completed: the sandbox rejected the Python server's localhost bind with `PermissionError: [Errno 1] Operation not permitted`; a cached headless Chrome attempt against `file://` aborted with exit code 134 and no diagnostic output. Cesium/WebGL behavior, UI interaction, and the CDN path therefore remain unverified in-browser.
 
 ### Not completed / limits
 
