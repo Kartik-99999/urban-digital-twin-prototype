@@ -1,0 +1,89 @@
+# Simulation-to-rendering data contract
+
+**Status:** proposed interface, not implemented or connected to a solver. This document prevents the 3D renderer from becoming a source of calculated results.
+
+## Boundary and authority
+
+The solver owns the numbers. The renderer consumes immutable, versioned outputs and may change their visual encoding, but must not change the underlying wet/dry state, depth, velocity, exchange volume, or affected-asset result. Decorative rain particles, reflections, foam, color grading, and interpolation between saved frames are presentation effects; they are not model output.
+
+Keep three records linked by a content hash:
+
+1. **Native solver artifacts:** original ANUGA/SWW files, SWMM `.rpt`/`.out` artifacts, input files, and coupling audit, retained under the source data policy.
+2. **Normalized result manifest:** solver and version, scenario/run IDs, simulation clock, units, coordinate systems, vertical datum, mesh/grid definition, source dataset IDs and checksums, boundary/forcing assumptions, numerical quality flags, and artifact hashes.
+3. **Render payload:** geometry once plus time-indexed fields. It is a derived view of the native result and retains a link back to the source artifacts and manifest.
+
+The render payload does not replace or become the authoritative scientific record.
+
+## Coordinate and time rules
+
+- Every spatial result declares its horizontal CRS, axis order, coordinate units, and any local-to-world transform. Geographic coordinates must not be treated as planar metres.
+- Elevation and water-surface height declare a vertical datum and units. If no datum is known, state `unknown`; do not silently compare depths to terrain in another datum.
+- Local scene coordinates are derived from a documented CRS transform. Do not use an approximate degrees-to-metres transform for surveyed or solver coordinates.
+- Time is represented as elapsed SI seconds from a declared simulation epoch. Retain source timestamps and solver timestep/report interval. Preserve irregular timestamps; do not relabel report intervals as solver routing steps.
+- Surface and network records at a coupled timestep must use the coupling library's documented before/after ordering. A timestep mismatch or gap fails normalization; no implicit frame pairing.
+
+## Canonical data concepts
+
+### Surface domain
+
+Store a mesh/raster definition once, then arrays per output time. The normalized field set may include:
+
+| Field | Canonical unit | Requirement |
+|---|---|---|
+| Terrain bed elevation | m | Vertical datum required or explicitly `unknown`. |
+| Water-surface stage | m | Preserve solver value; do not substitute depth. |
+| Water depth | m | May be derived as `max(stage - bed, 0)` only when both fields share the same datum and interpolation semantics; retain which computation produced it. |
+| Depth-averaged velocity components | m/s | Keep coordinate basis and component order explicit; derive speed only as a labelled visualization scalar. |
+| Wet/dry state | Boolean or source threshold metadata | Preserve solver threshold; do not use a visual shader threshold as scientific wet/dry status. |
+| Infiltration, rainfall, boundary flux | m³ or m³/s as appropriate | Record the source and whether it is an interval total, cumulative total, or rate. |
+
+ANUGA's native `.sww` is a NetCDF mesh time series. The documented fields include mesh coordinates/connectivity, elapsed time, stage, elevation, and depth-averaged momenta. A later reader should preserve the mesh and native arrays, derive velocities only using the solver's documented conventions, and reject missing CRS/datum metadata where the intended visualization requires it.
+
+### Drainage network
+
+Represent nodes and links as stable source-identified features, separately from the surface mesh. Time-varying supported fields can include node head/depth/flooding and link discharge/velocity, using documented solver output units. Preserve raw flow-unit labels from the SWMM output and convert exactly once in the adapter. A network result must not fabricate detailed pipe geometry from a summary report.
+
+### Coupled water accounting
+
+The canonical ledger input remains `docs/schemas/coupled-step.schema.json`: per-component starting/ending storage, external inflow/outflow, a shared time interval, and each surface↔network transfer represented once with its direction and volume in m³. The adapter maps native solver and coupling-audit observations into this contract. It must not infer an exchange volume from a visual inlet animation or from unmatched state deltas.
+
+Every normalized interval reports separate surface, network, and combined residuals, along with native solver continuity metrics. Do not merge the solver's internal numerical residual with the coupling handoff residual. Any outfall/free-boundary volume must be an explicitly accounted system outflow or an explicit returned transfer.
+
+## Storage and rendering representation
+
+For large outputs, keep geometry and field arrays in a chunked scientific/binary format rather than embedding numeric arrays in large JSON. A small JSON manifest can reference each immutable chunk by relative object key, byte encoding, count/shape, unit, checksum, timestep, and field name. Candidate payloads include native NetCDF/SWW for archival, chunked NetCDF/Zarr for service-side processing, and typed-array chunks for browser playback. The production choice remains open until an actual sample result has been profiled.
+
+The renderer receives a versioned manifest and either a regular raster or mesh connectivity plus values. It should support:
+
+- time slider indexed by actual output timestamps;
+- direct sampling/query of the source frame;
+- scalar depth/stage and vector velocity overlays;
+- synchronized scenario comparison using each run's own time axis;
+- a visible solver, timestep, cell/mesh resolution, and result status;
+- visual interpolation that is optional, clearly presentation-only, and never written back as a solver result.
+
+## Validation gates for an adapter
+
+An adapter is not complete merely because it parses a file. It must:
+
+1. identify solver name/version and reject unsupported versions;
+2. validate source artifact checksums and required metadata;
+3. preserve native units and record conversions;
+4. reject NaN/Inf, missing timestamps, duplicate frames, negative physical storage, inconsistent array sizes, and CRS/vertical-datum ambiguity;
+5. compare normalized frame time, storage, and summary volumes against the source artifact within declared tolerances;
+6. preserve quality warnings and non-converged/incomplete-run flags;
+7. run a deterministic replay or checksum test;
+8. provide a documented known-answer test and a test against a real solver-generated artifact before being called verified.
+
+## Current status and source references
+
+No external solver is installed, and no ANUGA/SWMM output has been produced in the local environment. The existing analytical browser benchmark is not eligible as an external solver artifact. The contract is research and interface groundwork only.
+
+- [ANUGA domain API](https://anuga.readthedocs.io/en/latest/reference/anuga.Domain.html) documents whole-domain water-volume queries.
+- [ANUGA SWW file format](https://anuga.readthedocs.io/en/stable/reference/file_formats.html) documents mesh/time-series fields and CRS metadata.
+- [PySWMM system statistics](https://pyswmm.github.io/pyswmm/reference/system.html) exposes cumulative runoff and routing statistics; such totals must not be mistaken for per-step rates.
+- [PySWMM binary output API](https://pyswmm.github.io/pyswmm/reference/api/pyswmm.output.Output.html) exposes time-indexed system, node, link, and subcatchment series, with unit metadata.
+- [`anuga_drainage` coupling loop](https://anuga-drainage.readthedocs.io/en/latest/coupling.html) documents flow direction, SWMM whole-second stepping, realized-vs-requested exchange, and outfall handling.
+- [`anuga_drainage` volume audit](https://anuga-drainage.readthedocs.io/en/latest/diagnostics.html) separates surface, pipe, and coupling residuals and documents timestep ordering.
+
+The first implementation target is an exporter for a locally generated, verified minimal coupled result; its exact storage format should be selected after measuring that artifact and the renderer's memory/performance needs.

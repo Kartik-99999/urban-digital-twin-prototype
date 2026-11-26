@@ -1,6 +1,6 @@
 # Solver feasibility and accounting baseline
 
-Research checked on 26 November 2026. This note informs a solver choice; it does not select a production model or validate the Royapuram prototype.
+Updated on 27 November 2026. This note informs a solver choice; it does not select a production model or validate the Royapuram prototype.
 
 ## Findings
 
@@ -18,9 +18,18 @@ ANUGA is the more appropriate candidate for 2D surface-water movement in this pr
 
 Sources: [ANUGA 4.2 documentation](https://anuga.readthedocs.io/en/stable/), [installation requirements](https://anuga.readthedocs.io/en/stable/installation/index.html), [solver validation suite](https://anuga.readthedocs.io/en/stable/reference/validation.html), [upstream package metadata](https://github.com/GeoscienceAustralia/anuga_core/blob/main/pyproject.toml).
 
-### Coupling remains a separate engineering problem
+### A third-party coupling candidate now exists
 
-SWMM and ANUGA cover complementary model domains, but the sources reviewed do not establish a ready-made coupling adapter for this prototype. A coupling layer would need explicit spatial mapping, time-step exchange rules, inlet capture and surcharge behavior, and mass accounting across the surface/network boundary. It must demonstrate that water removed from a surface cell appears in the network (or is reported as overflow) without being lost or counted twice. Do not describe a combined simulation as coupled until this interface is implemented and validated.
+Research on 27 November found [`stoiver/anuga_drainage`](https://github.com/stoiver/anuga_drainage), an MIT-licensed third-party package that couples ANUGA to SWMM through PySWMM or to a `pipedream` 1D network backend. Its documented API computes bidirectional weir/orifice exchange at junctions, accepts SWMM `.inp` input for the network/inlet setup, and includes a separate volume audit for surface, pipe network, and coupling residuals. This materially changes the earlier assessment: a candidate adapter exists, so we should audit and reproduce its minimal case before implementing our own exchange loop.
+
+Important constraints in its current documentation:
+
+- Its bundled Conda environment specifies ANUGA 4.1.0; the project's standalone flat-rain case is pinned to ANUGA 4.2.0. Compatibility between the exact versions still needs testing.
+- The PySWMM backend is documented as whole-second stepping, so surface/network exchange must use integer-second timesteps.
+- The pipedream option comes from a community Git branch because the released package has documented NumPy/Pandas compatibility issues; this adds a Git dependency and its own license/platform review.
+- The package documents a weir/orifice exchange law and mass audit, but this project has not installed it, audited the implementation, or reproduced its reported balances. Its coefficients, inlet geometry, time smoothing, clamping, and boundary/outfall assumptions require independent review against the pilot case.
+
+The existing `src/coupling-ledger.js` remains a solver-neutral accounting check; it does not replace this package, the hydraulic exchange calculation, or independent validation. Do not report a physically coupled result until the candidate has run locally and passes the project's own capture, surcharge, dry, overflow, and sensitivity checks.
 
 ## Reproducible prototype accounting baseline
 
@@ -38,10 +47,11 @@ Implementation: `src/solver-benchmarks.js`; executable: `scripts/run-analytical-
 
 ## Local execution status
 
-- The environment has Python 3.14 available; the default `python3` is 3.9.6.
-- ANUGA, SWMM, PySWMM, and `swmm_api` are not installed. No SWMM executable is on `PATH`.
-- The ANUGA package-index lookup could not reach PyPI because DNS resolution is blocked in this environment. No solver package or binary was installed, and no external-engine result is claimed.
-- The Node analytical accounting suite runs without external dependencies and is the only solver-related benchmark executed here.
+- The environment is macOS 27.3 on arm64, with Python 3.14.5 available and default `python3` at 3.9.6; Node 24.16.0 and CMake 4.3.3 are available.
+- ANUGA, SWMM, PySWMM, `swmm_api`, Conda/Mamba, and the `runswmm` executable are not installed. Docker's client is present, but no daemon is running.
+- An isolated Python 3.14 environment was created under `/private/tmp/urban-twin-anuga-venv`; installing `anuga==4.2.0` failed because the environment could not resolve `pypi.org`. Local shell access to GitHub via read-only `git ls-remote` failed because it could not resolve `github.com`. Official source pages were reviewed separately through web research; no package or solver source was installed locally.
+- `cc`, `clang`, CMake, and Xcode Command Line Tools are available, so a native SWMM build is feasible after the official source is available. There is currently no source checkout to build.
+- The existing browser/Node benchmark is the only model calculation executed here; external-engine execution remains blocked and no ANUGA, SWMM, or coupling result is claimed.
 - Prepared, but not executed: `benchmarks/anuga/flat_uniform_rain.py` and `benchmarks/swmm/single_subcatchment.inp`. The ANUGA case uses the documented `Rate_operator.rainfall` factory (mm/hr), a flat closed 100 m × 100 m domain, and a 100 m³ expected water volume. The SWMM case applies 30 mm/hr for 30 minutes to a synthetic 1 ha impervious catchment, giving 150 m³ gross rainfall input; it has one junction, one conduit, and one free outfall.
 
 ### External smoke commands
@@ -80,11 +90,11 @@ The exchange terms cancel because each is counted on both sides. The ledger does
 
 ## Recommended feasibility sequence
 
-1. Create a pinned, isolated Python 3.12 or 3.14 environment for ANUGA after package access is available; record platform, solver version, dependency lock, and build details.
-2. Run the upstream ANUGA fast validation suite and preserve its report as a baseline.
-3. Execute `benchmarks/anuga/flat_uniform_rain.py`; confirm the 100 m³ analytical expectation and preserve the JSON report with environment metadata.
-4. Execute `scripts/run-swmm-smoke.sh`; verify the 150 m³ rainfall input, runoff volume, continuity errors, and node/conduit output against the SWMM report.
-5. Once both engines run, implement the hydraulic exchange rule that supplies each inlet's per-step volume to `src/coupling-ledger.js`; validate dry, capture, surcharge, and overflow cases against combined balance and independent references. The ledger is accounting infrastructure only and does not replace this work.
-6. Keep neighborhood output classified as experimental until authorized terrain/network data and observed rainfall or water levels support calibration and an independent event validation.
+1. Restore package/source access or provision an offline artifact set; create a reproducible arm64 environment and record exact Python, compiler, package, and engine versions.
+2. Run upstream ANUGA validation and the existing 100 m³ ANUGA flat-rain case; preserve logs and the JSON report.
+3. Build the official SWMM 5.2.4 computational engine with the available CMake toolchain, run the existing fixture, and inspect rainfall input, runoff volume, continuity, and node/link outputs.
+4. Audit `anuga_drainage`'s code, license/dependency graph, inlet assumptions, timestep behavior, and tests. Run its minimal SWMM-backed ANUGA example and compare the package audit to `src/coupling-ledger.js`.
+5. Verify dry, capture, surcharge, overflow, time-step sensitivity, and mass-balance cases; independently reproduce exchange volumes and inspect SWMM's own continuity residual separately from the coupling residual.
+6. Only then create project-specific solver-output adapters or modify the candidate package. Keep all neighborhood output experimental until authorized data, calibration, and independent event validation exist.
 
 For a hackathon demo before those gates, retain the existing screen model as a clearly labelled visualization driver. Do not substitute its outputs for the future SWMM/ANUGA solver results.

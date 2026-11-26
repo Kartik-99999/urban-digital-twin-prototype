@@ -26,7 +26,7 @@ Run the analytical flat-grid accounting baseline with:
 npm run benchmark
 ```
 
-Optional external solver smoke checks are prepared but need separately installed engines. The ANUGA check requires Python 3.10–3.14 and the pinned package in `requirements-solver.txt`; the SWMM check requires EPA's `runswmm` executable. Commands and scope limits are documented in [solver feasibility](docs/SOLVER_FEASIBILITY.md). Neither external engine has been run in the current environment.
+Optional external solver smoke checks are prepared but need separately installed engines. The ANUGA check requires Python 3.10–3.14 and the pinned package in `requirements-solver.txt`; the SWMM check requires EPA's `runswmm` executable. Installation was attempted in the current environment, but DNS could not resolve PyPI or GitHub; neither external engine has been run. Commands, exact blocker, and scope limits are documented in [solver feasibility](docs/SOLVER_FEASIBILITY.md) and the [development progress log](docs/research/DEVELOPMENT_PROGRESS.md).
 
 ## Implemented
 
@@ -72,9 +72,14 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/styles.css` — responsive, city-first interface.
 - `tests/model.test.mjs` — calculation and geometry checks.
 - `tests/coupling-ledger.test.mjs` — dry, capture, surcharge, continuity, and malformed/unbalanced exchange checks.
-- `docs/research/` — initial feasibility research, data-source inventory, roadmap, and proposed decisions.
+- `docs/research/` — initial feasibility research, roadmap, progress log, and proposed decisions.
+- `docs/DATA_REGISTER.md` — source metadata, access/licensing status, and data handling gates.
+- `docs/PHASE_0_GATE.md` — unresolved permissions, survey requirements, and pilot exit checks.
 - `docs/ARCHITECTURE.md` — current prototype boundaries and next architecture steps.
+- `docs/SIMULATION_TO_RENDERING_CONTRACT.md` — proposed time, units, CRS, and field contract for solver output visualization; not yet implemented.
 - `docs/SOLVER_FEASIBILITY.md` — current SWMM/ANUGA research and solver validation gates.
+- `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md` — verified renderer baseline, adjacent systems, and a proposed web rendering path.
+- `docs/research/DEVELOPMENT_PROGRESS.md` — dated evidence log separating verified work, research, blockers, and next steps.
 - `benchmarks/anuga/flat_uniform_rain.py` and `benchmarks/swmm/single_subcatchment.inp` — small external-engine smoke cases; pending execution with installed solvers.
 - `scripts/run-swmm-smoke.sh` — runs the SWMM fixture and confirms the expected continuity report sections are present.
 - `docs/schemas/run-manifest.schema.json` — versioned JSON Schema for synthetic run inputs and branch lineage.
@@ -92,4 +97,4 @@ The reported water depths and affected areas describe only those synthetic input
 
 ## Research and decisions
 
-Start with [initial research](docs/research/INITIAL_RESEARCH.md), [the roadmap](docs/research/ROADMAP.md), and [the decision log](docs/research/DECISION_LOG.md). The name is undecided and proposed architecture choices remain revisable.
+Start with [initial research](docs/research/INITIAL_RESEARCH.md), [the renderer and systems review](docs/research/RENDERING_AND_SYSTEMS_REVIEW.md), [the roadmap](docs/research/ROADMAP.md), [the progress log](docs/research/DEVELOPMENT_PROGRESS.md), and [the decision log](docs/research/DECISION_LOG.md). The name is undecided and proposed architecture choices remain revisable.

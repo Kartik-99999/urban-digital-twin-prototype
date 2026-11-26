@@ -1,7 +1,7 @@
 # Initial feasibility and technical research
 
 **Project name:** undecided  
-**Research snapshot:** 26 November 2026  
+**Research snapshot:** 27 November 2026 (follow-up rendering and solver-coupling review)
 **Status:** research baseline; recommendations await approval and data-owner permissions
 
 ## 1. Project understanding
@@ -136,7 +136,7 @@ An MVP can use a modular **1D drainage + 2D surface-water** design:
 1. **Rainfall input:** a user-defined time series/hyetograph (for example, 150 mm over three hours with an explicit temporal distribution), with rainfall totals and units validated. Treat the event as a scenario assumption. Daily IMD gridded rainfall cannot generate its within-event time distribution.
 2. **Runoff and pipe network:** EPA [SWMM](https://www.epa.gov/water-research/storm-water-management-model-swmm) is a mature open-source model for runoff and routing in pipes, channels, nodes, storage, pumps, orifices, weirs and inlets. Use the official solver or a thin, well-documented adapter. A drainage edit changes the model input and yields a new run, never a hand-painted capacity result.
 3. **Surface domain:** evaluate **ANUGA** as the open-source 2D shallow-water solver. Its official documentation describes a Python package for flood and tsunami flows and documents rainfall operators, CRS handling, meshes, and GPU/multicore options. It can represent water depth and flow over an explicit terrain mesh.
-4. **Coupling:** implement an explicit SWMM↔surface exchange adapter at inlets/manholes/outfalls, with documented exchange laws and a mass-balance check. This is real research/engineering work; it is not a turnkey integration assumed to exist. If exchange is not ready for the first demo, label SWMM network results and ANUGA surface results as separate modules, or use a clearly simplified inlet sink model whose limitations are visible.
+4. **Coupling:** a third-party candidate, [`stoiver/anuga_drainage`](https://github.com/stoiver/anuga_drainage), now documents ANUGA↔SWMM/PySWMM and ANUGA↔pipedream coupling with bidirectional junction exchange and volume diagnostics. It has not been installed, audited, or reproduced here, so this is not yet a verified turnkey integration. Audit and reproduce its dry, capture, surcharge, overflow, timestep, and mass-balance cases before adopting it; write a bounded project-specific adapter only if it fails a documented requirement. Until then, present SWMM and ANUGA as separate modules or use an explicitly simplified screening model.
 5. **Terrain and surface properties:** include road crowns/curbs, buildings or obstructions, land-cover roughness, infiltration, depression storage, drainage inlets, boundary conditions and outfalls only when the data supports them. National DEM alone cannot infer these features.
 6. **Calibration/validation:** obtain observed rainfall at useful time intervals, high-water marks, time-stamped photos or surveyed flood extents, surveyed terrain, and network records. Calibrate against one event and validate against an independent event. Until then, label outputs experimental and avoid operational return-period claims.
 
@@ -241,7 +241,7 @@ Avoid Next.js SSR for the first scene unless product needs justify it; a GPU-hea
 3. **Rainfall:** IMD’s public grid is daily and coarse. A three-hour scenario needs a specified hyetograph or a local high-frequency gauge. A total alone does not uniquely define a storm.
 4. **Missing underground assets:** incomplete utilities make excavation conflict results one-sided. “No clash found” is not proof of safe excavation.
 5. **Model validity:** runoff coefficients, infiltration, friction, blockage, water levels and boundary conditions require calibration. Pretty animated water cannot repair a weak model.
-6. **Coupling and runtime:** SWMM and ANUGA coupling is custom work. Fine meshes can become slow and large; asynchronous jobs, progress status and scale-aware resolution are required.
+6. **Coupling and runtime:** a third-party ANUGA–SWMM coupling candidate is documented, but it has not been audited or reproduced locally; it may not fit the project's solver versions, timing, or validation requirements. Fine meshes can become slow and large; asynchronous jobs, progress status and scale-aware resolution are required.
 7. **Misleading certainty:** consequence graphs can make speculation look scientific. Tag observed/modelled/inferred links separately and expose assumptions and uncertainty.
 8. **Rendering versus analytical geometry:** Google Photorealistic 3D Tiles and Street View are licensed visual services, not a source for extracting simulation-ready footprints, terrain or utilities.
 9. **Sensitive data exposure:** detailed sewer, power, water, telecom and facility layers can be sensitive. Restrict by role, generalize public views and audit every export.
