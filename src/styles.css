@@ -41,6 +41,8 @@ button { color: inherit; }
 .icon-button { display: grid; place-items: center; width: 27px; height: 27px; margin-left: auto; border: 1px solid rgba(232,244,233,.33); border-radius: 50%; color: #d5dfd7; background: rgba(5,12,11,.3); cursor: pointer; font: 500 12px var(--mono); }
 .icon-button:hover { border-color: var(--acid); color: var(--acid); }
 .import-button { margin-left: 8px; color: var(--cyan); border-color: rgba(120,219,208,.34); font-size: 16px; }
+.document-review-button { margin-left: auto; color: var(--warning); border-color: rgba(255,188,115,.34); font-size: 13px; }
+.help-button { margin-left: 8px; }
 
 .location-lockup { position: absolute; z-index: 3; top: 17.5%; left: 5.2%; pointer-events: none; }
 .eyebrow, .eyebrow-small { color: var(--acid); font: 9px var(--mono); letter-spacing: .15em; }
@@ -128,6 +130,51 @@ button { color: inherit; }
 .geojson-layer-item b, .geojson-layer-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .geojson-layer-item b { color: #dce7df; font-size: 9px; font-weight: 500; }
 .geojson-layer-item small { margin-top: 3px; color: #96a39a; font: 7px var(--mono); }
+
+.document-review-modal { width: min(1120px, calc(100vw - 32px)); max-width: 1120px; }
+.document-review-card { padding: 20px; }
+.document-file-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.document-file-grid label, .document-review-field { display: grid; gap: 6px; color: #aeb9af; font: 8px var(--mono); letter-spacing: .04em; }
+.document-file-grid input { width: 100%; height: 36px; padding: 7px; border: 1px solid rgba(226,240,225,.16); border-radius: 3px; color: #b9c5bb; background: #17211e; font: 9px var(--sans); }
+.document-load-row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+.document-load-row .history-status { margin: 0; line-height: 1.4; }
+.document-review-workspace { display: grid; gap: 10px; }
+.document-review-workspace[hidden], .document-review-field[hidden] { display: none; }
+.document-review-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 10px; border: 1px solid rgba(255,188,115,.2); color: #c5bcae; background: rgba(255,188,115,.035); font: 8px var(--mono); overflow-wrap: anywhere; }
+.document-review-summary b { color: #f0d1ab; font-weight: 500; }
+.document-review-columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(310px, .85fr); gap: 12px; min-height: 0; }
+.document-source-pane, .document-transcript-pane { min-width: 0; padding: 10px; border: 1px solid rgba(226,240,225,.13); border-radius: 3px; background: rgba(226,240,225,.025); }
+.document-source-pane { display: flex; flex-direction: column; gap: 7px; }
+.document-page-controls { display: flex; align-items: center; justify-content: space-between; color: #b8c4bb; font: 8px var(--mono); }
+.document-page-controls button { width: 28px; height: 26px; border: 1px solid rgba(226,240,225,.18); border-radius: 3px; color: var(--acid); background: transparent; cursor: pointer; }
+.document-page-controls button:disabled { opacity: .35; cursor: default; }
+#documentPdfPreview { display: block; width: 100%; height: min(54vh, 600px); min-height: 310px; border: 1px solid rgba(226,240,225,.09); background: #18211f; }
+#openDocumentPdf { align-self: flex-start; color: var(--cyan); font: 8px var(--mono); text-underline-offset: 2px; }
+.document-transcript-pane { display: flex; flex-direction: column; gap: 8px; }
+.document-candidate-text { min-height: 88px; max-height: 175px; margin: 0; padding: 9px; overflow: auto; border: 1px solid rgba(226,240,225,.1); border-radius: 2px; color: #d8e1d8; background: rgba(3,9,8,.48); font: 9px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.document-review-field select, .document-review-field textarea { width: 100%; min-width: 0; padding: 8px; border: 1px solid rgba(226,240,225,.16); border-radius: 3px; outline: none; color: #e5ebe3; background: #17211e; font: 10px var(--sans); letter-spacing: 0; resize: vertical; }
+.document-review-field select { height: 36px; }
+.document-review-field select:focus, .document-review-field textarea:focus { border-color: rgba(120,219,208,.55); }
+.document-review-field textarea::placeholder { color: #728078; }
+.document-page-review-list { display: grid; gap: 4px; max-height: 118px; overflow: auto; }
+.document-page-review-item { display: flex; justify-content: space-between; gap: 10px; padding: 6px 8px; border: 1px solid rgba(226,240,225,.09); color: #a8b5aa; font: 7px var(--mono); }
+.document-page-review-item button { border: 0; color: var(--cyan); background: transparent; cursor: pointer; font: inherit; }
+.document-review-attestation { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid rgba(201,240,108,.17); color: #cbd7ca; background: rgba(201,240,108,.025); font-size: 9px; line-height: 1.45; cursor: pointer; }
+.document-review-attestation input { flex: 0 0 auto; margin: 1px 0 0; accent-color: var(--acid); }
+.document-review-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #aab5ab; font: 8px var(--mono); }
+.document-review-footer .modal-primary { flex: 0 0 auto; }
+.document-review-caveat { margin: 0; color: #9ca69f; font-size: 9px; line-height: 1.45; }
+#recordDocumentPageReview:disabled, #exportDocumentReview:disabled { opacity: .4; cursor: not-allowed; }
+
+@media (max-width: 760px) {
+  .document-review-modal { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+  .document-review-card { padding: 13px; }
+  .document-file-grid, .document-review-columns { grid-template-columns: minmax(0, 1fr); }
+  .document-load-row { align-items: flex-start; flex-direction: column; }
+  #documentPdfPreview { height: 32vh; min-height: 220px; }
+  .document-review-footer { align-items: flex-start; flex-direction: column; }
+  .document-review-summary { font-size: 7px; }
+}
 .geojson-layer-item button { padding: 6px 7px; border: 1px solid rgba(226,240,225,.16); border-radius: 2px; color: #a7b6ad; background: transparent; cursor: pointer; font: 7px var(--mono); }
 .geojson-layer-item button:hover { border-color: var(--cyan); color: var(--cyan); }
 .scene-controls .street-nav-button { width: 34px; min-width: 34px; height: 26px; border: 1px solid rgba(120,219,208,.35); border-radius: 3px; color: var(--cyan); font: 8px var(--mono); letter-spacing: .06em; }

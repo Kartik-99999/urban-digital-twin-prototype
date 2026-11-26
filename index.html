@@ -30,6 +30,7 @@
             <span class="live-dot"></span>
             <span>EXPERIMENTAL ENVIRONMENT</span>
           </div>
+          <button class="icon-button document-review-button" id="reviewDocumentButton" aria-label="Review a PDF candidate record" title="Review a PDF candidate record">▤</button>
           <button class="icon-button import-button" id="importGeoJsonButton" aria-label="Import a local vector layer" title="Import a local vector layer">＋</button>
           <button class="icon-button help-button" id="aboutButton" aria-label="About this prototype" title="About this prototype">i</button>
         </header>
@@ -126,6 +127,41 @@
         </section>
         <div id="geoJsonLayerList" class="geojson-layer-list"></div>
         <div class="modal-actions"><button type="button" class="text-button" id="cancelGeoJson">Close</button><button type="button" class="history-export" id="reviewGeoJsonButton">Validate &amp; review</button><button type="button" class="modal-primary" id="addGeoJsonLayer" disabled>Add visual layer <span>→</span></button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal document-review-modal" id="documentReviewDialog">
+      <form method="dialog" class="modal-card document-review-card">
+        <div class="modal-heading"><div><span class="eyebrow-small">LOCAL DOCUMENT · PAGE REVIEW</span><h2>Review a PDF transcript</h2></div><button class="modal-close" aria-label="Close">×</button></div>
+        <p class="modal-intro">Load the candidate JSON and its original PDF. The PDF fingerprint must match. Review each transcript against the displayed source page; corrections are exported separately and never become map assets.</p>
+        <div class="document-file-grid">
+          <label>Candidate record JSON<input id="documentRecordFile" type="file" accept=".json,application/json" /></label>
+          <label>Original source PDF<input id="documentSourcePdf" type="file" accept=".pdf,application/pdf" /></label>
+        </div>
+        <div class="document-load-row"><button type="button" class="history-export" id="loadDocumentReview">Verify files &amp; open review</button><span id="documentReviewStatus" class="history-status" aria-live="polite">Files stay in this tab; there is no upload or persistent storage.</span></div>
+        <section id="documentReviewWorkspace" class="document-review-workspace" hidden>
+          <div id="documentReviewSummary" class="document-review-summary"></div>
+          <div class="document-review-columns">
+            <section class="document-source-pane" aria-label="Original PDF page">
+              <div class="document-page-controls"><button type="button" id="documentPreviousPage" aria-label="Previous PDF page">←</button><span id="documentPageReadout">Page —</span><button type="button" id="documentNextPage" aria-label="Next PDF page">→</button></div>
+              <iframe id="documentPdfPreview" title="Selected original PDF page"></iframe>
+              <a id="openDocumentPdf" href="#" target="_blank" rel="noopener noreferrer">Open PDF in a separate tab</a>
+            </section>
+            <section class="document-transcript-pane" aria-label="Candidate transcript and review">
+              <span class="eyebrow-small">MACHINE-READABLE CANDIDATE · NOT VERIFIED</span>
+              <pre id="documentCandidateText" class="document-candidate-text">No page selected.</pre>
+              <label class="document-review-field">Transcript decision<select id="documentTranscriptDecision"><option value="">Choose after inspecting this page</option><option value="matches-source">Transcript matches this source page</option><option value="corrected">I corrected the transcript below</option><option value="no-text-to-review">No candidate text to review</option></select></label>
+              <label id="documentCorrectedTextField" class="document-review-field" hidden>Corrected text<textarea id="documentCorrectedText" maxlength="20000" rows="5" placeholder="Enter only text you can read in the source page"></textarea></label>
+              <label class="document-review-field">Reviewer note<textarea id="documentReviewerNote" maxlength="1000" rows="3" placeholder="Optional page-specific note"></textarea></label>
+              <button type="button" class="history-export" id="recordDocumentPageReview" disabled>Record this page review</button>
+              <div id="documentPageReviewList" class="document-page-review-list" aria-live="polite"></div>
+            </section>
+          </div>
+          <label class="document-review-attestation"><input type="checkbox" id="documentReviewAttestation" /> I compared every page against this fingerprint-matched PDF and am authorized to retain this local review sidecar.</label>
+          <div class="document-review-footer"><span id="documentReviewCount">0 / 0 pages reviewed</span><button type="button" class="modal-primary" id="exportDocumentReview" disabled>Export review sidecar <span>↗</span></button></div>
+          <p class="document-review-caveat">This records a user attestation only. It does not authenticate the reviewer, verify rights or engineering facts, or georeference the drawing. The source PDF and candidate record remain unchanged.</p>
+        </section>
+        <div class="modal-actions"><button type="button" class="text-button" id="clearDocumentReview">Clear local files</button><button class="modal-primary" value="close">Close <span>→</span></button></div>
       </form>
     </dialog>
 

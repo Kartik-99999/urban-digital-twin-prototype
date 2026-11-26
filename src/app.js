@@ -15,6 +15,13 @@ import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenar
 import { createSyntheticRenderResult } from "./simulation-result.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
+import {
+  createDocumentReviewRecord,
+  DOCUMENT_REVIEW_LIMITS,
+  isDocumentPageDecisionValid,
+  matchesRecordedDocumentPageReview,
+  parseDocumentCandidateRecord,
+} from "./document-review.js";
 
 const $ = (selector) => document.querySelector(selector);
 const grid = createSyntheticGrid();
@@ -64,10 +71,13 @@ const dialogs = {
   report: $("#reportDialog"),
   about: $("#aboutDialog"),
   history: $("#historyDialog"),
+  documentReview: $("#documentReviewDialog"),
 };
 
 let scene;
 let pendingGeoJsonImport = null;
+let documentReviewSession = null;
+let documentReviewLoadEpoch = 0;
 
 function openDialog(dialog) {
   if (!dialog.open) dialog.showModal();
@@ -138,6 +148,228 @@ function downloadText(filename, content, mimeType = "application/json") {
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function hashBytes(bytes) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("This browser cannot verify SHA-256 fingerprints. Open the prototype from localhost in a current browser.");
+  }
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return `sha256:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function clearDocumentReviewState(message = null) {
+  documentReviewLoadEpoch += 1;
+  if (documentReviewSession?.pdfUrl) URL.revokeObjectURL(documentReviewSession.pdfUrl);
+  documentReviewSession = null;
+  $("#documentReviewWorkspace").hidden = true;
+  $("#documentReviewSummary").replaceChildren();
+  $("#documentPageReviewList").replaceChildren();
+  $("#documentCandidateText").textContent = "No page selected.";
+  $("#documentPdfPreview").removeAttribute("src");
+  $("#openDocumentPdf").removeAttribute("href");
+  $("#documentReviewAttestation").checked = false;
+  $("#recordDocumentPageReview").disabled = true;
+  $("#exportDocumentReview").disabled = true;
+  if (message) $("#documentReviewStatus").textContent = message;
+}
+
+function clearDocumentReviewFiles() {
+  clearDocumentReviewState("Local candidate and PDF cleared from this tab.");
+  $("#documentRecordFile").value = "";
+  $("#documentSourcePdf").value = "";
+  $("#documentTranscriptDecision").value = "";
+  $("#documentCorrectedText").value = "";
+  $("#documentReviewerNote").value = "";
+}
+
+function documentDecisionLabel(decision) {
+  return ({
+    "matches-source": "Matches source",
+    corrected: "Corrected transcript",
+    "no-text-to-review": "No candidate text",
+  })[decision] || "Pending review";
+}
+
+function currentDocumentDraft() {
+  if (!documentReviewSession) return null;
+  const pageNumber = documentReviewSession.currentPageIndex + 1;
+  const page = documentReviewSession.record.pages[pageNumber - 1];
+  const draft = {
+    decision: $("#documentTranscriptDecision").value,
+    correctedText: $("#documentCorrectedText").value,
+    reviewerNote: $("#documentReviewerNote").value,
+  };
+  const hasInput = draft.decision || draft.correctedText || draft.reviewerNote;
+  if (hasInput) documentReviewSession.drafts.set(pageNumber, draft);
+  else documentReviewSession.drafts.delete(pageNumber);
+  const previousReview = documentReviewSession.reviews.get(pageNumber);
+  if (previousReview && !matchesRecordedDocumentPageReview(previousReview, draft)) {
+    documentReviewSession.reviews.delete(pageNumber);
+  }
+  const valid = isDocumentPageDecisionValid(page, draft);
+  $("#documentCorrectedTextField").hidden = draft.decision !== "corrected";
+  $("#recordDocumentPageReview").disabled = !valid || draft.reviewerNote.length > DOCUMENT_REVIEW_LIMITS.reviewerNoteCharacters;
+  return draft;
+}
+
+function renderDocumentReviewList() {
+  if (!documentReviewSession) return;
+  const list = $("#documentPageReviewList");
+  list.replaceChildren();
+  const { record, currentPageIndex, reviews } = documentReviewSession;
+  for (let index = 0; index < record.pages.length; index += 1) {
+    const page = record.pages[index];
+    const item = document.createElement("div");
+    item.className = "document-page-review-item";
+    const label = document.createElement("span");
+    label.textContent = `Page ${page.pageNumber} · ${page.pageLabel} · ${documentDecisionLabel(reviews.get(page.pageNumber)?.decision)}`;
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = index === currentPageIndex ? "Viewing" : "Open";
+    open.disabled = index === currentPageIndex;
+    open.setAttribute("aria-label", `Review page ${page.pageNumber}`);
+    open.addEventListener("click", () => showDocumentReviewPage(index));
+    item.append(label, open);
+    list.append(item);
+  }
+  const count = reviews.size;
+  $("#documentReviewCount").textContent = `${count} / ${record.pages.length} pages reviewed`;
+  $("#exportDocumentReview").disabled = count !== record.pages.length || !$("#documentReviewAttestation").checked;
+}
+
+function showDocumentReviewPage(index) {
+  if (!documentReviewSession) return;
+  currentDocumentDraft();
+  const { record, pdfUrl } = documentReviewSession;
+  const nextIndex = Math.max(0, Math.min(record.pages.length - 1, index));
+  documentReviewSession.currentPageIndex = nextIndex;
+  const page = record.pages[nextIndex];
+  const pageNumber = page.pageNumber;
+  const draft = documentReviewSession.drafts.get(pageNumber) || documentReviewSession.reviews.get(pageNumber);
+  $("#documentPageReadout").textContent = `PAGE ${pageNumber} / ${record.document.pageCount} · LABEL ${page.pageLabel}`;
+  $("#documentPreviousPage").disabled = nextIndex === 0;
+  $("#documentNextPage").disabled = nextIndex === record.pages.length - 1;
+  $("#documentPdfPreview").src = `${pdfUrl}#page=${pageNumber}&view=FitH`;
+  $("#openDocumentPdf").href = `${pdfUrl}#page=${pageNumber}`;
+  $("#documentCandidateText").textContent = page.extractedTextCandidate || "No text candidate was extracted from this page.";
+  $("#documentTranscriptDecision").value = draft?.decision || "";
+  $("#documentCorrectedText").value = draft?.correctedText || "";
+  $("#documentReviewerNote").value = draft?.reviewerNote || "";
+  currentDocumentDraft();
+  renderDocumentReviewList();
+}
+
+function renderDocumentReviewSummary() {
+  const { record, recordFileName, recordFileSha256, sourcePdfFileName, sourcePdfSha256 } = documentReviewSession;
+  const rows = [
+    ["Source", record.document.sourceName],
+    ["Document", record.document.sourceDocument],
+    ["Selected PDF", sourcePdfFileName],
+    ["PDF fingerprint", sourcePdfSha256],
+    ["Candidate JSON", recordFileName],
+    ["Record fingerprint", recordFileSha256],
+    ["Rights / claims", "user-attested · unverified"],
+  ];
+  const summary = $("#documentReviewSummary");
+  summary.replaceChildren();
+  for (const [label, value] of rows) {
+    const item = document.createElement("span");
+    const heading = document.createElement("b");
+    heading.textContent = `${label}: `;
+    item.append(heading, document.createTextNode(String(value)));
+    summary.append(item);
+  }
+}
+
+async function loadDocumentReview() {
+  const button = $("#loadDocumentReview");
+  const recordFile = $("#documentRecordFile").files?.[0];
+  const pdfFile = $("#documentSourcePdf").files?.[0];
+  clearDocumentReviewState();
+  if (!recordFile || !pdfFile) {
+    $("#documentReviewStatus").textContent = "Choose both the candidate JSON and its original source PDF.";
+    return;
+  }
+  if (recordFile.size > DOCUMENT_REVIEW_LIMITS.recordCharacters || pdfFile.size > DOCUMENT_REVIEW_LIMITS.pdfBytes) {
+    $("#documentReviewStatus").textContent = "Candidate JSON exceeds 20 MB or source PDF exceeds 100 MB.";
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Verifying fingerprints…";
+  $("#documentReviewStatus").textContent = "Reading the selected files locally and checking their fingerprints…";
+  const loadEpoch = documentReviewLoadEpoch;
+  try {
+    const [recordBytes, pdfBytes] = await Promise.all([recordFile.arrayBuffer(), pdfFile.arrayBuffer()]);
+    if (loadEpoch !== documentReviewLoadEpoch) return;
+    if (new TextDecoder().decode(new Uint8Array(pdfBytes, 0, Math.min(pdfBytes.byteLength, 5))) !== "%PDF-") {
+      throw new TypeError("Selected source file does not have a PDF signature.");
+    }
+    const recordText = new TextDecoder("utf-8", { fatal: true }).decode(recordBytes);
+    const record = parseDocumentCandidateRecord(recordText);
+    const [recordFileSha256, sourcePdfSha256] = await Promise.all([hashBytes(recordBytes), hashBytes(pdfBytes)]);
+    if (loadEpoch !== documentReviewLoadEpoch) return;
+    if (sourcePdfSha256 !== record.document.sourceContentSha256) {
+      throw new TypeError("Selected PDF fingerprint does not match the source document recorded in the candidate JSON.");
+    }
+    documentReviewSession = {
+      record,
+      recordFileName: recordFile.name,
+      recordFileSha256,
+      sourcePdfFileName: pdfFile.name,
+      sourcePdfSha256,
+      pdfUrl: URL.createObjectURL(pdfFile),
+      currentPageIndex: 0,
+      reviews: new Map(),
+      drafts: new Map(),
+    };
+    renderDocumentReviewSummary();
+    $("#documentReviewWorkspace").hidden = false;
+    showDocumentReviewPage(0);
+    $("#documentReviewStatus").textContent = "Fingerprints match. Compare each page to the selected PDF; no file has been uploaded or saved.";
+  } catch (error) {
+    if (loadEpoch !== documentReviewLoadEpoch) return;
+    $("#documentReviewStatus").textContent = error instanceof Error ? error.message : "Could not load this local document record.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Verify files & open review";
+  }
+}
+
+function recordCurrentDocumentPageReview() {
+  if (!documentReviewSession) return;
+  const draft = currentDocumentDraft();
+  if ($("#recordDocumentPageReview").disabled) return;
+  const pageNumber = documentReviewSession.currentPageIndex + 1;
+  documentReviewSession.reviews.set(pageNumber, {
+    pageNumber,
+    decision: draft.decision,
+    correctedText: draft.correctedText,
+    reviewerNote: draft.reviewerNote,
+    reviewedAt: new Date().toISOString(),
+  });
+  renderDocumentReviewList();
+  $("#documentReviewStatus").textContent = `Page ${pageNumber} review recorded in this tab. The source candidate remains unchanged.`;
+}
+
+function exportDocumentReview() {
+  if (!documentReviewSession) return;
+  try {
+    const reviews = documentReviewSession.record.pages.map((page) => documentReviewSession.reviews.get(page.pageNumber));
+    const sidecar = createDocumentReviewRecord({
+      record: documentReviewSession.record,
+      recordFileName: documentReviewSession.recordFileName,
+      recordFileSha256: documentReviewSession.recordFileSha256,
+      sourcePdfFileName: documentReviewSession.sourcePdfFileName,
+      sourcePdfSha256: documentReviewSession.sourcePdfSha256,
+      pageReviews: reviews,
+      reviewerAttestation: $("#documentReviewAttestation").checked,
+    });
+    downloadText(`urban-document-review-${documentReviewSession.recordFileSha256.slice(-8)}.json`, JSON.stringify(sidecar, null, 2));
+    $("#documentReviewStatus").textContent = "Review sidecar exported locally. Source PDF and candidate record were not changed.";
+  } catch (error) {
+    $("#documentReviewStatus").textContent = error instanceof Error ? error.message : "Could not export the local review sidecar.";
+  }
 }
 
 function drainsFromRunRecord(runRecord) {
@@ -655,6 +887,27 @@ $("#excavateButton").addEventListener("click", () => openDialog(dialogs.excavati
 $("#rainButton").addEventListener("click", () => openDialog(dialogs.rainfall));
 $("#aboutButton").addEventListener("click", () => openDialog(dialogs.about));
 $("#importGeoJsonButton").addEventListener("click", () => openDialog(dialogs.geoJson));
+$("#reviewDocumentButton").addEventListener("click", () => openDialog(dialogs.documentReview));
+$("#loadDocumentReview").addEventListener("click", loadDocumentReview);
+$("#clearDocumentReview").addEventListener("click", clearDocumentReviewFiles);
+$("#documentRecordFile").addEventListener("change", () => clearDocumentReviewState("Candidate file selection changed. Verify both files again before reviewing."));
+$("#documentSourcePdf").addEventListener("change", () => clearDocumentReviewState("PDF file selection changed. Verify both files again before reviewing."));
+$("#documentPreviousPage").addEventListener("click", () => showDocumentReviewPage(documentReviewSession.currentPageIndex - 1));
+$("#documentNextPage").addEventListener("click", () => showDocumentReviewPage(documentReviewSession.currentPageIndex + 1));
+for (const selector of ["#documentTranscriptDecision", "#documentCorrectedText", "#documentReviewerNote"]) {
+  $(selector).addEventListener("input", () => {
+    currentDocumentDraft();
+    renderDocumentReviewList();
+  });
+  $(selector).addEventListener("change", () => {
+    currentDocumentDraft();
+    renderDocumentReviewList();
+  });
+}
+$("#recordDocumentPageReview").addEventListener("click", recordCurrentDocumentPageReview);
+$("#documentReviewAttestation").addEventListener("change", renderDocumentReviewList);
+$("#exportDocumentReview").addEventListener("click", exportDocumentReview);
+dialogs.documentReview.addEventListener("close", clearDocumentReviewFiles);
 $("#chooseGeoJsonButton").addEventListener("click", () => $("#geoJsonFile").click());
 $("#cancelGeoJson").addEventListener("click", () => closeDialog(dialogs.geoJson));
 $("#geoJsonFile").addEventListener("change", (event) => {
@@ -887,7 +1140,7 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "2") updateMode("underground");
   if (event.key === "3") updateMode("terrain");
   if (event.key === "4") updateMode("rainfall");
-  if (event.key.toLowerCase() === "e" && !dialogs.geoJson.open && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) openDialog(dialogs.excavation);
+  if (event.key.toLowerCase() === "e" && !dialogs.geoJson.open && !dialogs.documentReview.open && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) openDialog(dialogs.excavation);
   if (event.key === "Escape" && state.isPicking) {
     state.isPicking = false;
     scene.cancelPick();
@@ -896,5 +1149,6 @@ window.addEventListener("keydown", (event) => {
 
 window.addEventListener("beforeunload", () => {
   stopPlayback();
+  clearDocumentReviewFiles();
   scene.destroy();
 });

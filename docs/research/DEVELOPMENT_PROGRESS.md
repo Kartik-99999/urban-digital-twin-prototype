@@ -334,3 +334,33 @@ Run browser interaction acceptance for the new import review gate when a functio
 ### Next engineering objective
 
 Rerun the complete regression and analytical suites and check schema/documentation consistency. Execute the OCR fixture in a macOS session where Vision model access is permitted. Continue toward a human review workflow that maps only explicitly reviewed, georeferenced evidence into candidate asset records. Keep external solver installation blocked until shell DNS or an authorized offline environment changes; this does not block document and renderer work.
+
+## 27 Nov 2026 — fingerprint-bound document transcript review
+
+### Completed and verified
+
+- Added a page-by-page review dialog to the browser app. The user selects the candidate JSON and original PDF; the app validates the candidate record, checks the PDF's SHA-256 against the record, and hashes the exact candidate JSON bytes for the output sidecar.
+- The reviewer can inspect each source PDF page, compare the machine-readable candidate transcript, record `matches-source`, `corrected`, or `no-text-to-review`, add a page note, and export a sidecar only after every page has a decision and the user attests to the review.
+- The source PDF and candidate JSON are not modified or uploaded. Corrections live only in a separate review file; the UI does not promote transcript text to map or simulation assets. Local PDF object URLs are revoked and selected files cleared when the dialog closes or is cleared.
+- Added `src/document-review.js` validators for candidate records, PDF fingerprint match, review completeness, OCR score/box ranges, and correction constraints. Added the versioned review sidecar schema and tests for malformed candidates, wrong source hash, incomplete review, and immutable-source behavior.
+- `npm test`: **62/62 pass**. `node --check` passes for the updated app/review module and test; both source/review schema JSON files parse; `git diff --check` passes.
+
+### Implemented but not verified
+
+- The browser dialog, embedded PDF page navigation, fingerprint flow with browser `SubtleCrypto`, and download interaction have not been run in a real browser. The available environment has not provided a working browser session in prior attempts; this milestone includes module/unit verification only.
+- Vision OCR remains unverified because this execution sandbox denies access to Vision's model-cache path. The CLI fixture records an explicit skip, never a passing OCR claim.
+
+### Safety and limitations
+
+- The output is a user-attested text-review sidecar, not an authenticated reviewer signature. It does not verify source rights, source authenticity, map geometry, coordinates, dimensions, CRS, datum, or infrastructure correctness.
+- The browser uses the platform PDF viewer to display the user-selected local PDF. Actual viewer behavior, page fragment navigation, and browser-specific local file handling need acceptance testing.
+- PDF text and manual corrections can be sensitive. File bytes are held only in the current tab's memory and the report is explicitly downloaded; users must preserve source restrictions.
+
+### Files created or modified
+
+- Added `src/document-review.js`, `tests/document-review.test.mjs`, and `docs/schemas/source-document-review.schema.json`.
+- Updated `index.html`, `src/app.js`, `src/styles.css`, `README.md`, `docs/DOCUMENT_INGESTION.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-029), and this log.
+
+### Next engineering objective
+
+Run browser acceptance of the fingerprint-matched PDF review flow and inspect PDF display/navigation, correction invalidation, and sidecar download. Run the OCR fixture on a permitted macOS host. Continue toward controlled extraction of georeferenced assets only after reviewed source evidence and transformations can be represented; keep the original PDF and reviewer sidecar immutable.

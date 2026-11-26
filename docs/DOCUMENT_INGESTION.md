@@ -6,7 +6,7 @@
 
 `scripts/ingest-authorized-pdf.swift` uses PDFKit to read a local PDF and preserve per-page text with page-number anchors. In `auto` mode it runs Vision OCR on pages with no non-whitespace text layer. `--mode text` extracts only native PDF text; `--mode ocr` applies OCR to every page. The JSON record includes a SHA-256 of the original PDF bytes, user-supplied source metadata, extraction method, OCR text blocks and normalized image-space boxes when OCR completes, and `pending-human-review` status.
 
-The output is validated against the shape documented in [`schemas/source-document-record.schema.json`](schemas/source-document-record.schema.json). It is a transcript candidate, not a GIS layer or engineering record. No assets, coordinates, dimensions, depths, topology, coordinate reference system, or vertical datum are inferred. The current output explicitly records CRS and vertical datum as unknown (`null`).
+The output is validated against the shape documented in [`schemas/source-document-record.schema.json`](schemas/source-document-record.schema.json). It is a transcript candidate, not a GIS layer or engineering record. No assets, coordinates, dimensions, depths, topology, coordinate reference system, or vertical datum are inferred. The current output explicitly records CRS and vertical datum as unknown (`null`). The browser also has a local page-review dialog that loads the candidate JSON and original PDF, checks that the PDF's SHA-256 matches the candidate record, and exports a separate review sidecar. It does not edit the original candidate JSON or PDF and does not promote text to map assets.
 
 ## Running it
 
@@ -33,10 +33,11 @@ The input and output paths must differ. Existing output files are protected unle
 - Every page has a source anchor and starts at `pending-human-review`.
 - Native text is copied as a candidate transcript. OCR blocks retain source text, a normalized Vision recognition score, and a normalized bounding box with a bottom-left origin.
 - Vision's confidence value is a recognition score, not a probability or calibrated engineering confidence.
-- The command has no workflow for approving, editing, or promoting extracted features. Human review must occur outside this CLI; no record it emits is treated as verified.
+- The CLI has no approval, editing, or promotion UI. The separate browser dialog can record whether each candidate transcript matches the fingerprint-matched source page, needs a manual correction, or has no candidate text. It stores the user-declared decision and any correction in a separate JSON sidecar. This is not an authenticated signature or source/legal/engineering verification.
 - Text extraction may not retain layout, table structure, engineering symbols, vector geometry, drawing scale, or annotation relationships. OCR is not proof that a character or label was read correctly.
 - Scan pages with partial text layers may bypass OCR in `auto` mode. Use `--mode ocr` when a full-page OCR pass is needed, then review the whole document.
 - The pipeline does not georeference a map or drawing, derive coordinate control points, fit a transform, or calculate a residual. Do not infer those values from a title block or filename.
+- The review UI has not been exercised in a real browser in this environment. A unit-tested pure module validates candidate records and constructs the fingerprint-bound review sidecar, but this is not proof of the embedded PDF viewer or interaction behavior.
 
 ## Verification
 
@@ -46,7 +47,9 @@ Run the generated-fixture check on macOS:
 npm run test:pdf-ingest
 ```
 
-The test makes a temporary PDF with one searchable-text page and one image-only page; it does not use municipal or user data. It checks native text, PDF fingerprint, page anchors, unknown CRS/datum, pending-review state, and authorization/no-overwrite behavior. It attempts the Vision OCR path. In the current execution sandbox that test is reported as skipped because the operating system denies access to Vision's ANE model-cache path even after a CPU compute device is selected. Therefore OCR output, bounding-box quality, and language behavior still require execution on a macOS environment where Vision model access is permitted. The test does not report a blocked OCR attempt as a passing OCR result.
+The test makes a temporary PDF with one searchable-text page and one image-only page; it does not use municipal or user data. It checks native text, PDF fingerprint, page anchors, unknown CRS/datum, pending-review state, and authorization/no-overwrite behavior. It attempts the Vision OCR path. In the current execution sandbox that test is reported as skipped because the operating system denies access to Vision's ANE model-cache path even after a CPU compute device is selected. Therefore OCR output, bounding-box quality, and language behavior still require execution on a macOS environment where Vision model access is permitted. `npm test` also exercises the pure review module, including mismatched-PDF rejection, page decisions, correction records, and sidecar limitations. Browser UI interactions remain unverified. The test does not report a blocked OCR attempt as a passing OCR result.
+
+The review sidecar schema is [`schemas/source-document-review.schema.json`](schemas/source-document-review.schema.json). It links the exact candidate JSON and PDF fingerprints, records per-page text decisions and optional corrections, and always leaves reviewer identity and legal authority unverified. A completed text review is not an approved or validated infrastructure asset.
 
 ## References
 
