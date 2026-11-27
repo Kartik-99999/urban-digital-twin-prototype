@@ -738,3 +738,25 @@ Do not expand use of this screen model as a scientific result source. Restore ac
 ### Next engineering objective
 
 Continue the surface-solver gate when reviewed artifacts or network access are available. Until then, keep the measured timestep sensitivity visible and keep synthetic raster results outside physical flood claims.
+
+## 27 Nov 2026 — local PDF-intake smoke verification
+
+### Completed and verified
+
+- Ran `npm run test:pdf-ingest` against the test script's generated two-page PDF in a temporary directory. The fixture exercised one page with a PDFKit text layer and one page with no extracted text; the resulting candidate was marked `pending-human-review` and preserved source-page extraction metadata.
+- Source fingerprint/provenance assertions passed. Negative checks confirmed the CLI rejects processing without the explicit local-authorization attestation and refuses to overwrite an existing output unless `--overwrite` is supplied.
+- The script removed its temporary files on exit. No government PDF, restricted drawing, or real infrastructure document was opened or added to the repository.
+
+### Skipped and limited
+
+- Vision OCR was **skipped**, not passed: the execution sandbox denied access to Vision's model cache. No OCR output or confidence quality was verified.
+- This validates local PDF text intake and CLI safety behavior only. It does not classify engineering drawings, extract infrastructure assets, georeference a map, or verify document rights.
+- `npm run test:pdf-ingest`: exit code 0; native text/provenance/safety checks passed and the expected Vision-cache restriction was reported.
+
+### Files changed
+
+- This progress log only; the smoke script's temporary fixture and record were removed.
+
+### Next engineering objective
+
+Run OCR verification on a supported macOS environment with Vision model access, then test the browser transcript-review workflow against a generated fingerprint-matched fixture. Keep asset extraction and georeferencing as separate human-verified stages.
