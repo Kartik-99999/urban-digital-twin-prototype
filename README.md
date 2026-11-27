@@ -91,6 +91,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/hydrology-evidence.js` and `docs/HYDROLOGY_EVIDENCE_GRAPH.md` — versioned evidence links from synthetic run inputs to computed outputs and exact branch comparisons; not a city-wide consequence engine.
 - `src/consequence-engine.js` — modular, evidence-linked conditional road-corridor screening graph (`urban-consequence-graph/1`) distinguishing user changes, direct sampled depths, geometric threshold exposure, conditional flags, and unverified assumptions without numerical risk scores, linking findings to 3D map focus.
 - `docs/schemas/hydrology-evidence-graph.schema.json` — versioned evidence graph payload shape.
+- `docs/schemas/consequence-graph.schema.json` — versioned conditional road-corridor screening graph payload shape.
 - `src/simulation-result.js` — validated multi-field render contract (`urban-simulation-result` v2) and deterministic cell sampler `sampleSimulationFieldAtLocal`.
 - `src/imported-building-obstacles.js` — bounded local-ENU building polygon obstacle extractor for reviewed GeoJSON/OSM/KML layers.
 - `src/geospatial-import.js` — bounded local GeoJSON parser, computed spatial extent, source metadata, and explicit human-review attestation.

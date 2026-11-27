@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urban-digital-twin:schema:consequence-graph:1",
+  "title": "Urban Conditional Consequence Screening Graph",
+  "description": "Evidence-linked screening trace connecting scenario inputs and modeled water-depth outputs to road corridors without fabricating numerical risk scores.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "riskScoringDisabled",
+    "thresholds",
+    "baselineRunId",
+    "branchRunId",
+    "corridorEvaluations",
+    "branchComparisons",
+    "nodes",
+    "edges",
+    "limitations"
+  ],
+  "properties": {
+    "format": { "const": "urban-consequence-graph" },
+    "version": { "const": 1 },
+    "riskScoringDisabled": { "const": true },
+    "thresholds": {
+      "type": "object",
+      "required": ["cautionDepthM", "disruptionDepthM", "basis"],
+      "properties": {
+        "cautionDepthM": { "type": "number", "exclusiveMinimum": 0 },
+        "disruptionDepthM": { "type": "number", "exclusiveMinimum": 0 },
+        "basis": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "baselineRunId": { "type": "string", "minLength": 1 },
+    "branchRunId": { "type": ["string", "null"] },
+    "corridorEvaluations": {
+      "type": "object",
+      "required": ["baseline", "branch"],
+      "properties": {
+        "baseline": { "type": "array", "items": { "type": "object" } },
+        "branch": { "type": "array", "items": { "type": "object" } }
+      },
+      "additionalProperties": false
+    },
+    "branchComparisons": { "type": "array", "items": { "type": "object" } },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "runId", "category", "title", "status", "value", "unit", "affectedArea", "supportingData", "explanation"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "runId": { "type": "string", "minLength": 1 },
+          "category": {
+            "enum": [
+              "user-defined-change",
+              "direct-simulation-output",
+              "derived-calculation",
+              "conditional-consequence",
+              "unverified-assumption"
+            ]
+          },
+          "title": { "type": "string" },
+          "status": { "type": "string" },
+          "value": { "type": ["number", "string"] },
+          "unit": { "type": "string" },
+          "affectedArea": { "type": ["object", "null"] },
+          "supportingData": { "type": "object" },
+          "explanation": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "relation"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "relation": {
+            "enum": [
+              "scenario-forcing",
+              "drives-modeled-depth",
+              "threshold-intersection",
+              "conditional-screening-rule",
+              "qualifies-assumption",
+              "alters-sink-capacity",
+              "alters-surface-storage"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "limitations": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

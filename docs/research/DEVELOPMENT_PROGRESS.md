@@ -965,7 +965,8 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 - Added `addSyntheticRoads()` in `src/map-scene.js` so Cesium renders the same `SYNTHETIC_ROAD_CORRIDORS` centerlines shown on the fallback canvas.
 - Added `src/spatial-search.js` (`buildPilotLocationIndex`, `searchPilotLocations`) and top-bar search jump UI (`#pilotSearchInput`, `#pilotSearchResults`) indexing synthetic landmarks and named features inside visible reviewed imports while tagging `SYNTHETIC` vs `UNVERIFIED IMPORT`.
 - Added 3 unit tests in `tests/excavation-screening.test.mjs` and `tests/spatial-search.test.mjs`.
-- `npm test`: **150/150 pass**. `node scripts/run-analytical-benchmarks.mjs`: all 4 analytical suites pass (`l1ChangesDecreaseWithRefinement: false`). Syntax checks and `git diff --check` pass.
+- Added `tests/ui-dom-contract.test.mjs` verifying every `#id` selector queried by `src/app.js` and `src/page-georeferencing-ui.js` exists in `index.html` and every relative ES module import in `src/` resolves on disk; added `docs/schemas/consequence-graph.schema.json`.
+- Re-ran `npm test` (**152/152 pass**), syntax checks across all `src/*.js` and `tests/*.mjs` files, `node scripts/run-analytical-benchmarks.mjs`, and `git diff --check`.
 - `npm run test:pdf-ingest` exited with code 1 in this sandbox because the `swift` shim invoked `xcode-select`, which could not read `/var/db/xcode_select_link` (`Operation not permitted`); no new PDF smoke run was completed in this environment.
 
 ### Implemented but browser-unverified
