@@ -89,6 +89,30 @@ const BASE_DRAIN_POINTS = Object.freeze([
 
 const TRIAL_DRAIN_POINTS = Object.freeze([[-3, -54], [52, -28]]);
 
+export const SYNTHETIC_ROAD_CORRIDORS = Object.freeze([
+  Object.freeze({
+    id: "synthetic-corridor-w1",
+    name: "Synthetic Corridor W1 (N–S)",
+    widthM: 14,
+    coordinates: Object.freeze([Object.freeze([-80, -128]), Object.freeze([-80, 128])]),
+    provenance: ASSET_PROVENANCE,
+  }),
+  Object.freeze({
+    id: "synthetic-corridor-s1",
+    name: "Synthetic Corridor S1 (E–W)",
+    widthM: 12,
+    coordinates: Object.freeze([Object.freeze([-128, -42]), Object.freeze([128, -42])]),
+    provenance: ASSET_PROVENANCE,
+  }),
+  Object.freeze({
+    id: "synthetic-corridor-m1",
+    name: "Synthetic Corridor M1 (E–W)",
+    widthM: 10,
+    coordinates: Object.freeze([Object.freeze([-128, 18]), Object.freeze([128, 18])]),
+    provenance: ASSET_PROVENANCE,
+  }),
+]);
+
 export function createSyntheticGrid() {
   const cells = [];
   for (let row = 0; row < STUDY.rows; row += 1) {

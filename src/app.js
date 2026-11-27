@@ -14,6 +14,7 @@ import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS }
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
 import { createSyntheticRenderResult } from "./simulation-result.js";
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
+import { createConsequenceGraph } from "./consequence-engine.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
 import { KML_IMPORT_LIMITS, parseKmlImport } from "./kml-import.js";
@@ -42,6 +43,7 @@ const state = {
   currentResult: null,
   currentRunRecord: null,
   evidenceGraph: null,
+  consequenceGraph: null,
 };
 
 const elements = {
@@ -607,6 +609,7 @@ function renderImportedGeoJsonLayers() {
     toggle.addEventListener("click", () => {
       scene.setImportedLayerVisible(layer.id, !layer.show);
       renderImportedGeoJsonLayers();
+      if (state.resultSet) setReport(state.resultSet.baseline, state.resultSet.branch);
     });
 
     const remove = document.createElement("button");
@@ -616,6 +619,7 @@ function renderImportedGeoJsonLayers() {
     remove.addEventListener("click", () => {
       scene.removeImportedLayer(layer.id);
       renderImportedGeoJsonLayers();
+      if (state.resultSet) setReport(state.resultSet.baseline, state.resultSet.branch);
     });
     item.append(details, toggle, remove);
     list.append(item);
@@ -868,11 +872,104 @@ function renderHydrologyEvidenceGraph(graph) {
   container.append(unknowns);
 }
 
+function renderConsequenceGraph(graph, activeRunId) {
+  const container = $("#reportConsequences");
+  if (!container) return;
+  container.replaceChildren();
+  const heading = document.createElement("div");
+  heading.className = "evidence-heading";
+  const title = document.createElement("h3");
+  title.textContent = "Conditional road-corridor screening";
+  const caption = document.createElement("p");
+  caption.textContent = `Distinguishes user changes, direct model depths, geometric length >= ${graph.thresholds.disruptionDepthM.toFixed(2)} m / ${graph.thresholds.cautionDepthM.toFixed(2)} m, conditional flags, and unverified assumptions. No risk scores are generated.`;
+  heading.append(title, caption);
+  container.append(heading);
+
+  const isBranchActive = Boolean(graph.branchRunId && activeRunId === graph.branchRunId);
+  const evaluations = isBranchActive ? graph.corridorEvaluations.branch : graph.corridorEvaluations.baseline;
+  const comparisonById = new Map(graph.branchComparisons.map((item) => [item.corridorId, item]));
+
+  const gridEl = document.createElement("div");
+  gridEl.className = "consequence-grid";
+  for (const evaluation of evaluations) {
+    const card = document.createElement("article");
+    const statusClass = evaluation.screeningStatus === "conditional-disruption-flag"
+      ? " is-disruption"
+      : evaluation.screeningStatus === "conditional-caution-flag"
+        ? " is-caution"
+        : "";
+    card.className = `consequence-card${statusClass}`;
+
+    const head = document.createElement("div");
+    head.className = "consequence-card-head";
+    const provTag = document.createElement("span");
+    provTag.className = "consequence-tag";
+    provTag.textContent = evaluation.provenanceStatus === "unverified-user-import"
+      ? "UNVERIFIED IMPORT · CONDITIONAL"
+      : "SYNTHETIC CORRIDOR · CONDITIONAL";
+    head.append(provTag);
+
+    const cardTitle = document.createElement("h4");
+    cardTitle.textContent = evaluation.corridorName;
+
+    const metric = document.createElement("b");
+    if (!evaluation.inSimulationGrid) {
+      metric.textContent = "Outside modeled raster extent";
+    } else {
+      const comp = comparisonById.get(evaluation.corridorId);
+      const deltaSuffix = comp
+        ? ` (branch ${comp.peakDepthDeltaM >= 0 ? "+" : ""}${(comp.peakDepthDeltaM * 100).toFixed(1)} cm)`
+        : "";
+      metric.textContent = `Peak ${(evaluation.peakDepthM * 100).toFixed(1)} cm · ${evaluation.maxLengthAboveDisruptionM.toFixed(1)} m >= ${(graph.thresholds.disruptionDepthM * 100).toFixed(0)} cm${deltaSuffix}`;
+    }
+
+    const explanation = document.createElement("p");
+    explanation.textContent = evaluation.inSimulationGrid
+      ? `${evaluation.screeningStatus.replaceAll("-", " ")} · ${evaluation.maxLengthAboveCautionM.toFixed(1)} m of ${evaluation.totalLengthInGridM.toFixed(1)} m >= ${(graph.thresholds.cautionDepthM * 100).toFixed(0)} cm · uncalibrated screening only.`
+      : "No part of this polyline intersects the 256 m × 256 m model extent.";
+
+    card.append(head, cardTitle, metric, explanation);
+
+    if (evaluation.inSimulationGrid && evaluation.peakLocationLocal) {
+      const focusBtn = document.createElement("button");
+      focusBtn.type = "button";
+      focusBtn.className = "consequence-focus";
+      focusBtn.textContent = "Focus in 3D";
+      focusBtn.addEventListener("click", () => {
+        closeDialog(dialogs.report);
+        scene.setFrame(evaluation.peakFrameIndex);
+        updateMode("rainfall", { skipDialog: true });
+        updateTimeline(evaluation.peakFrameIndex);
+        scene.focusLocalArea({
+          eastM: evaluation.peakLocationLocal.eastM,
+          northM: evaluation.peakLocationLocal.northM,
+          label: evaluation.corridorName,
+        });
+      });
+      card.append(focusBtn);
+    }
+    gridEl.append(card);
+  }
+  container.append(gridEl);
+}
+
 function setReport(baseline, branch) {
   const displayed = branch || baseline;
   const result = displayed.output;
   state.evidenceGraph = createHydrologyEvidenceGraph({ baseline, branch });
   renderHydrologyEvidenceGraph(state.evidenceGraph);
+  const baselineRenderResult = createSyntheticRenderResult(baseline.output, baseline.manifest, { cells: grid });
+  const branchRenderResult = branch
+    ? createSyntheticRenderResult(branch.output, branch.manifest, { cells: grid })
+    : null;
+  state.consequenceGraph = createConsequenceGraph({
+    baseline,
+    baselineRenderResult,
+    branch,
+    branchRenderResult,
+    importedCorridors: scene.getImportedRoadCorridors(),
+  });
+  renderConsequenceGraph(state.consequenceGraph, displayed.manifest.runId);
   $("#reportPeak").textContent = formatDepth(result.metrics.peakDepthM);
   $("#reportArea").textContent = formatArea(result.metrics.peakAffectedAreaM2);
   $("#reportStored").textContent = Math.round(result.metrics.storedVolumeM3).toLocaleString("en-IN") + " m³";
@@ -967,6 +1064,7 @@ function compareBranch() {
   updateTimeline(Math.min(Number(elements.timeSlider.value), state.currentResult.steps));
   const currentFrame = Number(elements.timeSlider.value);
   scene.setFrame(currentFrame);
+  if (state.consequenceGraph) renderConsequenceGraph(state.consequenceGraph, state.currentRunRecord.manifest.runId);
 }
 
 function updateRainIntensity() {
@@ -1053,6 +1151,7 @@ function exportSummary() {
     baseline: baseline.metrics,
     trialDrains: branch ? branch.metrics : null,
     evidenceGraph: state.evidenceGraph,
+    consequenceGraph: state.consequenceGraph,
     activeView: state.activeScenario,
     limitations: [
       baseline.model.name + "; not a calibrated hydrodynamic model.",
@@ -1287,6 +1386,7 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
       : "";
     const warningText = conversionWarnings.length ? ` Conversion notes: ${conversionWarnings.join(" ")}` : "";
     renderImportedGeoJsonLayers();
+    if (state.resultSet) setReport(state.resultSet.baseline, state.resultSet.branch);
     status.textContent = `Added ${layer.featureCount} visual features to this session. The source is user-attested for local display; data claims remain unverified.${heightSummary}${obstacleText}${skippedText}${warningText}`;
     $("#geoJsonFile").value = "";
     $("#geoJsonFileName").textContent = "No file selected";

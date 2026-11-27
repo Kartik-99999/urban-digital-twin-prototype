@@ -1,10 +1,11 @@
-import { STUDY, SYNTHETIC_UTILITIES } from "./model.js";
+import { STUDY, SYNTHETIC_ROAD_CORRIDORS, SYNTHETIC_UTILITIES } from "./model.js";
 import { sampleSimulationFieldAtLocal, validateSimulationResult } from "./simulation-result.js";
 import { stepStreetPose } from "./street-navigation.js";
 import { createExcavationAssetTraces, createExcavationCutaway } from "./excavation-geometry.js";
 import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
 import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 import { extractReviewedBuildingObstacles } from "./imported-building-obstacles.js";
+import { extractReviewedRoadCorridors } from "./consequence-engine.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
 import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
 import {
@@ -202,6 +203,8 @@ export class MapScene {
     this.frameIndex = 0;
     this.frameGeneration = 0;
     this.inspectedLocalPoint = null;
+    this.focusTarget = null;
+    this.focusEntity = null;
     this.excavationEntities = [];
     this.velocityEntities = [];
     this.excavationClippingPolygons = null;
@@ -683,6 +686,7 @@ export class MapScene {
   async addGeoJsonLayer(importRecord) {
     assertReviewedGeoJsonImport(importRecord);
     const obstacleExtraction = extractReviewedBuildingObstacles(importRecord);
+    const corridorExtraction = extractReviewedRoadCorridors(importRecord);
     const { metadata } = importRecord;
     const layer = {
       id: metadata.id,
@@ -690,6 +694,7 @@ export class MapScene {
       geojson: importRecord.geojson,
       obstacles: obstacleExtraction.obstacles,
       obstacleSummary: obstacleExtraction.summary,
+      roadCorridors: corridorExtraction.corridors,
       dataSources: [],
       show: true,
     };
@@ -809,13 +814,55 @@ export class MapScene {
   }
 
   getImportedLayers() {
-    return this.importedLayers.map(({ id, metadata, geojson, show, obstacles }) => ({
+    return this.importedLayers.map(({ id, metadata, geojson, show, obstacles, roadCorridors }) => ({
       id,
       metadata,
       featureCount: geojson.features.length,
       importedObstacleCount: obstacles?.length || 0,
+      importedRoadCorridorCount: roadCorridors?.length || 0,
       show,
     }));
+  }
+
+  getImportedRoadCorridors() {
+    return this.importedLayers
+      .filter((layer) => layer.show && layer.roadCorridors?.length)
+      .flatMap((layer) => layer.roadCorridors);
+  }
+
+  focusLocalArea({ eastM, northM, label = "" }) {
+    if (!Number.isFinite(eastM) || !Number.isFinite(northM)) {
+      throw new TypeError("Focus coordinates must be finite local metres.");
+    }
+    this.focusTarget = { eastM, northM, label: String(label || "") };
+    if (this.viewer && !this.fallbackVisible) {
+      const Cesium = window.Cesium;
+      if (this.focusEntity) this.viewer.entities.remove(this.focusEntity);
+      const [longitude, latitude] = localToDegrees(eastM, northM);
+      this.focusEntity = this.viewer.entities.add({
+        id: "consequence-focus-marker",
+        position: Cesium.Cartesian3.fromDegrees(longitude, latitude, 0.35),
+        point: {
+          pixelSize: 12,
+          color: Cesium.Color.fromCssColorString("#ffbc73"),
+          outlineColor: Cesium.Color.fromCssColorString("#07100f"),
+          outlineWidth: 2,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+      this.viewer.camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(longitude, latitude, 115),
+        orientation: { heading: radians(12), pitch: radians(-56), roll: 0 },
+        duration: 1.0,
+      });
+      this.viewer.scene.requestRender();
+    } else {
+      this.drawFallback();
+    }
+    if (this.result) {
+      this.inspectSimulationAtLocal(eastM, northM);
+    }
+    return this.focusTarget;
   }
 
   setMode(mode) {
@@ -1319,11 +1366,19 @@ export class MapScene {
     context.lineJoin = "round";
     context.strokeStyle = "rgba(197, 208, 193, .38)";
     context.lineWidth = 7;
-    for (const line of [[[-128, -42], [128, -42]], [[-80, -128], [-80, 128]], [[-128, 18], [128, 18]]]) {
-      const points = line.map((point) => project(point[0], point[1], 0.25));
+    for (const corridor of SYNTHETIC_ROAD_CORRIDORS) {
+      const points = corridor.coordinates.map((point) => project(point[0], point[1], 0.25));
       context.beginPath();
-      context.moveTo(points[0][0], points[0][1]);
-      context.lineTo(points[1][0], points[1][1]);
+      points.forEach((pt, idx) => (idx ? context.lineTo(pt[0], pt[1]) : context.moveTo(pt[0], pt[1])));
+      context.stroke();
+    }
+
+    if (this.focusTarget) {
+      const target = project(this.focusTarget.eastM, this.focusTarget.northM, 0.4);
+      context.beginPath();
+      context.arc(target[0], target[1], 8, 0, Math.PI * 2);
+      context.strokeStyle = "#ffbc73";
+      context.lineWidth = 2;
       context.stroke();
     }
 

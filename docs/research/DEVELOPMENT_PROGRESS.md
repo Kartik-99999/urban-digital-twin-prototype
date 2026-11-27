@@ -928,3 +928,29 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 ### Next engineering objective
 
 - Advance explainable consequence traceability (`src/hydrology-evidence.js`) by connecting sampled scenario water-depth fields against reviewed/synthetic road or spatial feature geometries as explicitly conditional accessibility screening (without inventing risk scores or claiming calibrated flood impacts), while keeping browser acceptance and external solver execution open until the environment blockers are lifted.
+
+
+## 27 Nov 2026 — conditional road-corridor consequence screening and 3D focus link
+
+### Completed and verified
+
+- Consolidated the prototype street centerlines into `SYNTHETIC_ROAD_CORRIDORS` in `src/model.js` and reused them in `src/map-scene.js` so terrain/water screening and fallback visualization share one synthetic road definition.
+- Added `src/consequence-engine.js` (`urban-consequence-graph/1`) to trace user-defined scenario inputs and virtual drain branches through direct modeled storage/depth outputs, intersected corridor length above illustrative `0.15 m` caution and `0.30 m` disruption thresholds, conditional accessibility screening flags, and explicit unverified assumptions—with `riskScoringDisabled: true` and no invented risk scores.
+- Added `extractReviewedRoadCorridors` so visible reviewed GeoJSON (`assetCategory === "roads"`) and OSM (`highway=*`) road polylines can be screened alongside synthetic corridors while retaining `unverified-user-import` + SHA-256 provenance and never entering scientific calculators or extrapolating outside the grid.
+- Connected consequence findings to the 3D scene via `MapScene.focusLocalArea` and `"Focus in 3D"` controls in `#reportConsequences`, switching to Water mode at the corridor's peak frame, centering a focus marker, and triggering exact cell inspection.
+- Kept `urban-hydrology-evidence-graph` v1 (`src/hydrology-evidence.js`) schema-locked and intact. Added 5 tests in `tests/consequence-engine.test.mjs` covering node category separation, exact cell-depth fidelity, branch comparisons, reviewed GeoJSON/OSM road separation, out-of-grid non-extrapolation, error validation, and `MapScene.focusLocalArea`.
+- `npm test`: **147/147 pass**. `node scripts/run-analytical-benchmarks.mjs`: all 4 analytical suites pass (`l1ChangesDecreaseWithRefinement: false`). Syntax checks and `git diff --check` pass.
+
+### Implemented but browser-unverified
+
+- Report consequence card layout, `"Focus in 3D"` camera transition, and focus marker rendering remain unverified in a running browser because local HTTP server binding (`Operation not permitted`) and Chromium startup (`MachPortRendezvousServer: Permission denied (1100)`) remain blocked in this sandbox.
+- External solvers (ANUGA and EPA SWMM) remain uninstalled/unexecuted due to blocked DNS/socket egress and inactive Docker daemon; corridor depths still derive from the timestep-sensitive synthetic v0.2.0 screening model.
+
+### Files changed
+
+- Added `src/consequence-engine.js` and `tests/consequence-engine.test.mjs`.
+- Updated `src/model.js`, `src/map-scene.js`, `src/app.js`, `index.html`, `src/styles.css`, `README.md`, `docs/ARCHITECTURE.md`, `docs/HYDROLOGY_EVIDENCE_GRAPH.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-046), and this log.
+
+### Next engineering objective
+
+- Complete browser acceptance verification (with `?renderMetrics=1`, street building collision/imported layers, Depth/Stage cell inspection, and consequence 3D focus) and external ANUGA/SWMM execution once environment network/browser sandbox restrictions are lifted, or continue expanding verified spatial/engineering workflows (such as editable synthetic/reviewed virtual-drain placement or excavation-to-corridor spatial overlap).

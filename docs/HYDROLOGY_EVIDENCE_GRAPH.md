@@ -18,7 +18,11 @@ Water-balance relations are bookkeeping links. They do not assert calibrated phy
 
 ## Explicitly not evaluated
 
-The graph lists real pipe-network performance, road access and traffic, groundwater and soil response, and downstream infrastructure or service impacts as `not-modeled`. The current model has no road graph or access criterion, no pipe hydraulics or inlet capture law, no groundwater/soil state, and no cross-system dependency model. Surface lateral routing does not currently emit a separately quantified runoff metric, so the report does not insert a generic “runoff” node.
+The graph lists real pipe-network performance, road access and traffic, groundwater and soil response, and downstream infrastructure or service impacts as `not-modeled`. The current model has no traffic/vehicle physics or calibrated road-access criterion, no pipe hydraulics or inlet capture law, no groundwater/soil state, and no cross-system dependency solver. Surface lateral routing does not currently emit a separately quantified runoff metric, so the report does not insert a generic “runoff” node.
+
+## Conditional road-corridor screening (`src/consequence-engine.js`)
+
+Separately from `urban-hydrology-evidence-graph` v1, `src/consequence-engine.js` builds an `urban-consequence-graph` v1 payload from validated `simulation-result` frames and either `SYNTHETIC_ROAD_CORRIDORS` or visible reviewed imported road polylines (strictly labeled `"unverified-user-import"` with SHA-256 provenance). It samples exact cell-center depths along each corridor using `sampleSimulationFieldAtLocal` (without extrapolating outside the grid), calculates intersected corridor length above illustrative `0.15 m` caution and `0.30 m` disruption thresholds, computes exact branch-minus-baseline corridor deltas, records explicit unverified assumptions, emits **no** numerical risk scores, and supplies peak-cell coordinates to `MapScene.focusLocalArea` so findings link directly to the 3D viewport.
 
 ## Contract and verification
 
