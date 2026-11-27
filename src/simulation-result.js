@@ -3,6 +3,9 @@ import { WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js"
 
 export const SIMULATION_RESULT_FORMAT = "urban-simulation-result";
 export const SIMULATION_RESULT_VERSION = 2;
+export const DEFAULT_RENDERER_VISIBILITY_THRESHOLD_M = 0.004;
+const SYNTHETIC_ROUTING_WET_THRESHOLD_M = 0.0001;
+const SYNTHETIC_REPORTING_THRESHOLD_M = 0.05;
 
 function assertObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -38,11 +41,20 @@ function finiteArray(value, expectedLength, label, { nonNegative = false } = {})
   return value;
 }
 
+function extractBedElevationArray(cells, expectedCells) {
+  if (cells === undefined || cells === null) return null;
+  if (!Array.isArray(cells) || cells.length !== expectedCells) {
+    throw new RangeError(`cells must contain ${expectedCells} grid cells to populate bedElevationM.`);
+  }
+  return cells.map((cell, index) => finite(cell?.elevationM, `cells[${index}].elevationM`));
+}
+
 /**
  * Convert the current synthetic screening model to the versioned renderer boundary.
- * No hydraulic quantities are added here: only values emitted by the model are copied.
+ * No hydraulic quantities are invented here: only values emitted by the model and
+ * explicitly declared static grid elevations (when supplied) are exposed.
  */
-export function createSyntheticRenderResult(output, manifest) {
+export function createSyntheticRenderResult(output, manifest, { cells = null } = {}) {
   assertObject(output, "output");
   assertObject(manifest, "manifest");
   const expectedCells = STUDY.rows * STUDY.cols;
@@ -55,6 +67,9 @@ export function createSyntheticRenderResult(output, manifest) {
   finite(output.timeStepMinutes, "output.timeStepMinutes");
   if (output.timeStepMinutes <= 0) throw new RangeError("output.timeStepMinutes must be greater than zero.");
 
+  const bedElevationM = extractBedElevationArray(cells, expectedCells);
+  let minimumStageM = Infinity;
+  let maximumStageM = -Infinity;
   let maximumWaterDepthM = 0;
   const frames = output.frames.map((frame, index) => {
     assertObject(frame, `output.frames[${index}]`);
@@ -65,7 +80,15 @@ export function createSyntheticRenderResult(output, manifest) {
       throw new RangeError("Synthetic result frame times must be strictly increasing.");
     }
     const waterDepthM = Array.from(finiteArray(frame.depths, expectedCells, `output.frames[${index}].depths`, { nonNegative: true }));
-    for (const value of waterDepthM) maximumWaterDepthM = Math.max(maximumWaterDepthM, value);
+    for (let cellIndex = 0; cellIndex < waterDepthM.length; cellIndex += 1) {
+      const depthM = waterDepthM[cellIndex];
+      maximumWaterDepthM = Math.max(maximumWaterDepthM, depthM);
+      if (bedElevationM) {
+        const stageM = bedElevationM[cellIndex] + depthM;
+        if (stageM < minimumStageM) minimumStageM = stageM;
+        if (stageM > maximumStageM) maximumStageM = stageM;
+      }
+    }
     return Object.freeze({
       index,
       timeSeconds: minute * 60,
@@ -115,11 +138,57 @@ export function createSyntheticRenderResult(output, manifest) {
       nominalStepSeconds: output.timeStepMinutes * 60,
     },
     fields: {
-      waterDepth: { units: "m", location: "cell-center", source: "model-output" },
+      waterDepth: {
+        available: true,
+        units: "m",
+        location: "cell-center",
+        source: "model-output",
+        wetDryThresholdM: SYNTHETIC_ROUTING_WET_THRESHOLD_M,
+        reportingThresholdM: SYNTHETIC_REPORTING_THRESHOLD_M,
+        thresholdBasis: "Routing dry cutoff is 0.0001 m; impact-area reporting threshold is 0.05 m; both are distinct from the renderer display visibility cutoff.",
+      },
+      bedElevation: bedElevationM
+        ? {
+            available: true,
+            units: "m",
+            location: "cell-center",
+            source: "synthetic-grid",
+            verticalDatum: "unknown-relative-synthetic",
+          }
+        : {
+            available: false,
+            units: "m",
+            location: "cell-center",
+            reason: "Static bed elevation grid was not supplied to this render result.",
+          },
+      waterSurfaceStage: bedElevationM
+        ? {
+            available: true,
+            units: "m",
+            location: "cell-center",
+            source: "derived-from-bed-plus-depth",
+            formula: "staticFields.bedElevationM + frame.waterDepthM",
+            verticalDatum: "unknown-relative-synthetic",
+          }
+        : {
+            available: false,
+            units: "m",
+            location: "cell-center",
+            reason: "Water-surface stage requires either solver stage output or a matching bed-elevation array.",
+          },
+      velocity: {
+        available: false,
+        units: "m/s",
+        location: "cell-center",
+        components: null,
+        reason: "The synthetic runoff screening model does not emit depth-averaged velocity vectors.",
+      },
     },
+    ...(bedElevationM ? { staticFields: { bedElevationM: Object.freeze(bedElevationM) } } : {}),
     frames,
     statistics: {
       maximumWaterDepthM,
+      ...(bedElevationM ? { minimumWaterSurfaceStageM: minimumStageM, maximumWaterSurfaceStageM: maximumStageM } : {}),
       source: "maximum sampled value across emitted model frames",
     },
     quality: {
@@ -135,6 +204,45 @@ export function createSyntheticRenderResult(output, manifest) {
     },
   };
   return deepFreeze(validateSimulationResult(renderResult));
+}
+
+function validateOptionalFieldDescriptors(result, expectedValues) {
+  const bedDescriptor = result.fields.bedElevation;
+  let bedElevationM = null;
+  if (bedDescriptor?.available) {
+    if (bedDescriptor.units !== "m" || bedDescriptor.location !== "cell-center" || typeof bedDescriptor.verticalDatum !== "string") {
+      throw new TypeError("Available bedElevation field must declare metre units, cell-center location, and verticalDatum.");
+    }
+    bedElevationM = finiteArray(result.staticFields?.bedElevationM, expectedValues, "simulation result.staticFields.bedElevationM");
+  } else if (result.staticFields?.bedElevationM !== undefined) {
+    throw new TypeError("staticFields.bedElevationM requires fields.bedElevation.available to be true.");
+  }
+
+  const stageDescriptor = result.fields.waterSurfaceStage;
+  if (stageDescriptor?.available) {
+    if (stageDescriptor.units !== "m" || stageDescriptor.location !== "cell-center" || typeof stageDescriptor.verticalDatum !== "string") {
+      throw new TypeError("Available waterSurfaceStage field must declare metre units, cell-center location, and verticalDatum.");
+    }
+    if (stageDescriptor.verticalDatum !== result.spatialReference.vertical.datum) {
+      throw new TypeError("waterSurfaceStage verticalDatum must match spatialReference.vertical.datum.");
+    }
+  }
+
+  const velocityDescriptor = result.fields.velocity;
+  if (velocityDescriptor?.available) {
+    if (velocityDescriptor.units !== "m/s"
+        || velocityDescriptor.location !== "cell-center"
+        || !Array.isArray(velocityDescriptor.components)
+        || velocityDescriptor.components.join(",") !== "east,north") {
+      throw new TypeError("Available velocity field must declare m/s units, cell-center location, and east,north components.");
+    }
+  }
+
+  return {
+    bedElevationM,
+    hasStageField: Boolean(stageDescriptor?.available),
+    hasVelocityField: Boolean(velocityDescriptor?.available),
+  };
 }
 
 /** Validate and return a renderer-safe result without coercing units or coordinate metadata. */
@@ -184,9 +292,28 @@ export function validateSimulationResult(result) {
   if (!Array.isArray(result.frames) || result.frames.length === 0 || result.time.frameCount !== result.frames.length) {
     throw new RangeError("Simulation frame count does not match the result frames.");
   }
+  if (result.fields?.waterDepth?.units !== "m" || result.fields.waterDepth.location !== "cell-center") {
+    throw new TypeError("Water depth must declare metres and cell-center values.");
+  }
+  if (result.fields.waterDepth.wetDryThresholdM !== undefined) {
+    const threshold = finite(result.fields.waterDepth.wetDryThresholdM, "fields.waterDepth.wetDryThresholdM");
+    if (threshold < 0) throw new RangeError("fields.waterDepth.wetDryThresholdM cannot be negative.");
+  }
+  if (result.fields.waterDepth.reportingThresholdM !== undefined) {
+    const reporting = finite(result.fields.waterDepth.reportingThresholdM, "fields.waterDepth.reportingThresholdM");
+    if (reporting < 0) throw new RangeError("fields.waterDepth.reportingThresholdM cannot be negative.");
+  }
+
   const expectedValues = rows * columns;
+  const { bedElevationM, hasStageField, hasVelocityField } = validateOptionalFieldDescriptors(result, expectedValues);
+  const stageIsDerived = hasStageField && result.fields.waterSurfaceStage.source === "derived-from-bed-plus-depth";
+  if (stageIsDerived && !bedElevationM) {
+    throw new TypeError("Derived waterSurfaceStage requires staticFields.bedElevationM.");
+  }
+
   let priorTime = -Infinity;
   let maximumWaterDepthM = 0;
+  let maximumSpeedMps = 0;
   result.frames.forEach((frame, index) => {
     assertObject(frame, `simulation result.frames[${index}]`);
     if (frame.index !== index) throw new RangeError("Simulation frame indices must be contiguous and ordered.");
@@ -195,10 +322,31 @@ export function validateSimulationResult(result) {
     priorTime = timeSeconds;
     const depths = finiteArray(frame.waterDepthM, expectedValues, `simulation result.frames[${index}].waterDepthM`, { nonNegative: true });
     for (const depth of depths) maximumWaterDepthM = Math.max(maximumWaterDepthM, depth);
+
+    if (hasStageField && !stageIsDerived) {
+      const stages = finiteArray(frame.waterSurfaceStageM, expectedValues, `simulation result.frames[${index}].waterSurfaceStageM`);
+      if (bedElevationM) {
+        for (let cell = 0; cell < expectedValues; cell += 1) {
+          if (stages[cell] < bedElevationM[cell] - 1e-5) {
+            throw new RangeError(`simulation result.frames[${index}].waterSurfaceStageM[${cell}] is below bed elevation.`);
+          }
+        }
+      }
+    } else if (frame.waterSurfaceStageM !== undefined) {
+      throw new TypeError("frame.waterSurfaceStageM requires an emitted waterSurfaceStage field descriptor.");
+    }
+
+    if (hasVelocityField) {
+      const vx = finiteArray(frame.velocityEastMps, expectedValues, `simulation result.frames[${index}].velocityEastMps`);
+      const vy = finiteArray(frame.velocityNorthMps, expectedValues, `simulation result.frames[${index}].velocityNorthMps`);
+      for (let cell = 0; cell < expectedValues; cell += 1) {
+        maximumSpeedMps = Math.max(maximumSpeedMps, Math.hypot(vx[cell], vy[cell]));
+      }
+    } else if (frame.velocityEastMps !== undefined || frame.velocityNorthMps !== undefined) {
+      throw new TypeError("Velocity frame arrays require fields.velocity.available to be true.");
+    }
   });
-  if (result.fields?.waterDepth?.units !== "m" || result.fields.waterDepth.location !== "cell-center") {
-    throw new TypeError("Water depth must declare metres and cell-center values.");
-  }
+
   assertObject(result.quality, "simulation result.quality");
   if (typeof result.quality.classification !== "string" || typeof result.quality.validationStatus !== "string"
       || !Array.isArray(result.quality.warnings)) {
@@ -209,5 +357,101 @@ export function validateSimulationResult(result) {
   if (declaredMaximum < 0 || Math.abs(declaredMaximum - maximumWaterDepthM) > 1e-7) {
     throw new RangeError("Declared maximum water depth does not match the emitted frames.");
   }
+  if (hasVelocityField && result.statistics.maximumSpeedMps !== undefined) {
+    const declaredSpeedMax = finite(result.statistics.maximumSpeedMps, "simulation result.statistics.maximumSpeedMps");
+    if (declaredSpeedMax < 0 || Math.abs(declaredSpeedMax - maximumSpeedMps) > 1e-7) {
+      throw new RangeError("Declared maximum velocity speed does not match the emitted frames.");
+    }
+  }
   return result;
+}
+
+/**
+ * Sample exact source-frame field quantities at one local ENU location.
+ * Never extrapolates outside the grid and never fabricates missing fields.
+ */
+export function sampleSimulationFieldAtLocal(
+  result,
+  frameIndex,
+  eastM,
+  northM,
+  { displayThresholdM = DEFAULT_RENDERER_VISIBILITY_THRESHOLD_M } = {},
+) {
+  const validated = validateSimulationResult(result);
+  if (!Number.isInteger(frameIndex) || frameIndex < 0 || frameIndex >= validated.frames.length) {
+    throw new RangeError("Simulation frame index is out of range.");
+  }
+  finite(eastM, "eastM");
+  finite(northM, "northM");
+  finite(displayThresholdM, "displayThresholdM");
+
+  const { grid } = validated;
+  const maxEastM = grid.originEastM + grid.columns * grid.cellSizeM;
+  const maxNorthM = grid.originNorthM + grid.rows * grid.cellSizeM;
+  if (eastM < grid.originEastM || eastM > maxEastM || northM < grid.originNorthM || northM > maxNorthM) {
+    return Object.freeze({ inBounds: false, eastM, northM });
+  }
+
+  const column = Math.min(grid.columns - 1, Math.floor((eastM - grid.originEastM) / grid.cellSizeM));
+  const southwardRow = Math.min(grid.rows - 1, Math.floor((northM - grid.originNorthM) / grid.cellSizeM));
+  const row = grid.rowOrder === "south-to-north" ? southwardRow : grid.rows - southwardRow - 1;
+  const cellIndex = row * grid.columns + column;
+  const frame = validated.frames[frameIndex];
+  const waterDepthM = frame.waterDepthM[cellIndex];
+
+  const bedElevationM = validated.fields.bedElevation?.available
+    ? validated.staticFields.bedElevationM[cellIndex]
+    : null;
+  let waterSurfaceStageM = null;
+  let stageSource = null;
+  if (validated.fields.waterSurfaceStage?.available) {
+    if (validated.fields.waterSurfaceStage.source === "derived-from-bed-plus-depth" && bedElevationM !== null) {
+      waterSurfaceStageM = bedElevationM + waterDepthM;
+      stageSource = "derived-from-bed-plus-depth";
+    } else if (frame.waterSurfaceStageM) {
+      waterSurfaceStageM = frame.waterSurfaceStageM[cellIndex];
+      stageSource = validated.fields.waterSurfaceStage.source || "model-output";
+    }
+  }
+
+  const hasVelocity = Boolean(validated.fields.velocity?.available);
+  const velocityEastMps = hasVelocity ? frame.velocityEastMps[cellIndex] : null;
+  const velocityNorthMps = hasVelocity ? frame.velocityNorthMps[cellIndex] : null;
+  const speedMps = hasVelocity ? Math.hypot(velocityEastMps, velocityNorthMps) : null;
+  const flowAzimuthDeg = hasVelocity && speedMps > 0
+    ? ((Math.atan2(velocityEastMps, velocityNorthMps) * 180 / Math.PI) + 360) % 360
+    : null;
+
+  const solverWetThresholdM = validated.fields.waterDepth.wetDryThresholdM ?? null;
+  const reportingThresholdM = validated.fields.waterDepth.reportingThresholdM ?? null;
+
+  return Object.freeze({
+    inBounds: true,
+    runId: validated.run.runId,
+    producerKind: validated.run.producerKind,
+    classification: validated.quality.classification,
+    validationStatus: validated.quality.validationStatus,
+    verticalDatum: validated.spatialReference.vertical.datum,
+    frameIndex,
+    timeSeconds: frame.timeSeconds,
+    row,
+    column,
+    cellIndex,
+    cellCenterEastM: grid.originEastM + (column + 0.5) * grid.cellSizeM,
+    cellCenterNorthM: grid.originNorthM + (southwardRow + 0.5) * grid.cellSizeM,
+    waterDepthM,
+    bedElevationM,
+    waterSurfaceStageM,
+    stageSource,
+    velocityEastMps,
+    velocityNorthMps,
+    speedMps,
+    flowAzimuthDeg,
+    solverWetThresholdM,
+    wetBySolverThreshold: solverWetThresholdM !== null ? waterDepthM >= solverWetThresholdM : null,
+    reportingThresholdM,
+    aboveReportingThreshold: reportingThresholdM !== null ? waterDepthM >= reportingThresholdM : null,
+    displayThresholdM,
+    visibleInRenderer: waterDepthM >= displayThresholdM,
+  });
 }

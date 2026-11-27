@@ -904,3 +904,27 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 ### Next engineering objective
 
 - Expand the simulation-to-rendering field contract (`src/simulation-result.js`, `src/water-grid-renderer.js`, `src/map-scene.js`, and UI readout) to carry explicit bed elevation, derived stage with datum provenance, optional solver velocity vectors, distinct solver vs renderer wet/dry thresholds, and direct source-cell field inspection.
+
+
+## 27 Nov 2026 — explicit multi-field simulation-to-rendering interface and cell inspection
+
+### Completed and verified
+
+- Expanded `src/simulation-result.js` while keeping `urban-simulation-result` v2 compatibility: when `cells` are supplied, synthetic results expose `staticFields.bedElevationM` and derived `waterSurfaceStage` (`bedElevationM + waterDepthM`) under `unknown-relative-synthetic`, separate routing (`0.0001 m`), reporting (`0.05 m`), and display (`0.004 m`) wet/dry thresholds, and keep `fields.velocity.available === false` without inventing velocities.
+- Added strict contract validation for optional solver-emitted `waterSurfaceStageM` (rejecting stages below bed elevation and vertical datum mismatches) and `velocityEastMps`/`velocityNorthMps` + `statistics.maximumSpeedMps`, plus `sampleSimulationFieldAtLocal` for exact non-extrapolating grid queries across both `south-to-north` and `north-to-south` row orders.
+- Extended `src/water-grid-renderer.js`, `src/map-scene.js`, `index.html`, `src/styles.css`, and `src/app.js` with `depth`/`stage` color mapping (`waterResultCellColorBytes`), `extractVelocityArrows` vector rendering strictly gated on solver-emitted velocity fields, isometric screen-to-local fallback cell mapping, a `Field: Depth` / `Field: Stage (rel.)` toggle, and click-to-inspect source-cell readouts that stay synchronized across timeline scrubbing.
+- Added 4 tests across `tests/simulation-result.test.mjs` and `tests/water-grid-renderer.test.mjs` covering bed/stage derivation, solver velocity/stage validation and rejection rules, row-order-aware cell sampling, `depth`/`stage` rendering modes, velocity arrow extraction, and `MapScene` frame-tracking inspection.
+- `npm test`: **142/142 pass** (re-verified after final edit). `node scripts/run-analytical-benchmarks.mjs`: all 4 analytical suites pass (`l1ChangesDecreaseWithRefinement: false`). All syntax checks and `git diff --check` pass.
+
+### Implemented but browser-unverified
+
+- Browser rendering, Depth/Stage color parity, click-to-inspect UI interaction, and timeline performance remain unverified because local HTTP server binding (`Operation not permitted`) and headless Chromium startup (`MachPortRendezvousServer: Permission denied (1100)`) remain blocked in this sandbox.
+- Active runs still execute the synthetic v0.2.0 runoff screening model (`velocity not emitted`), not ANUGA or EPA SWMM.
+
+### Files changed
+
+- Updated `src/simulation-result.js`, `src/water-grid-renderer.js`, `src/map-scene.js`, `src/app.js`, `index.html`, `src/styles.css`, `tests/simulation-result.test.mjs`, `tests/water-grid-renderer.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`, `docs/SIMULATION_TO_RENDERING_CONTRACT.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-045), and this log.
+
+### Next engineering objective
+
+- Advance explainable consequence traceability (`src/hydrology-evidence.js`) by connecting sampled scenario water-depth fields against reviewed/synthetic road or spatial feature geometries as explicitly conditional accessibility screening (without inventing risk scores or claiming calibrated flood impacts), while keeping browser acceptance and external solver execution open until the environment blockers are lifted.

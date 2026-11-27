@@ -1,5 +1,5 @@
 import { STUDY, SYNTHETIC_UTILITIES } from "./model.js";
-import { validateSimulationResult } from "./simulation-result.js";
+import { sampleSimulationFieldAtLocal, validateSimulationResult } from "./simulation-result.js";
 import { stepStreetPose } from "./street-navigation.js";
 import { createExcavationAssetTraces, createExcavationCutaway } from "./excavation-geometry.js";
 import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
@@ -7,7 +7,14 @@ import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 import { extractReviewedBuildingObstacles } from "./imported-building-obstacles.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
 import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
-import { WaterGridPrimitive, waterCellLocalBounds } from "./water-grid-renderer.js";
+import {
+  extractVelocityArrows,
+  WATER_FIELD_MODES,
+  WATER_LAYER_OPACITY,
+  WaterGridPrimitive,
+  waterCellLocalBounds,
+  waterResultCellColorBytes,
+} from "./water-grid-renderer.js";
 import { RenderPassMetrics } from "./render-metrics.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
@@ -165,12 +172,22 @@ function createBuildingFootprints() {
 }
 
 export class MapScene {
-  constructor({ container, canvas, errorBanner, grid, onPick, onStreetModeChange = () => {}, onEnvironmentChange = () => {} }) {
+  constructor({
+    container,
+    canvas,
+    errorBanner,
+    grid,
+    onPick,
+    onFieldInspect = () => {},
+    onStreetModeChange = () => {},
+    onEnvironmentChange = () => {},
+  }) {
     this.container = container;
     this.canvas = canvas;
     this.errorBanner = errorBanner;
     this.grid = grid;
     this.onPick = onPick;
+    this.onFieldInspect = onFieldInspect;
     this.onStreetModeChange = onStreetModeChange;
     this.onEnvironmentChange = onEnvironmentChange;
     this.environmentMode = "day";
@@ -179,11 +196,14 @@ export class MapScene {
     this.environmentFrameHandle = null;
     this.buildings = createBuildingFootprints();
     this.mode = "surface";
+    this.waterFieldMode = "depth";
     this.drains = [];
     this.result = null;
     this.frameIndex = 0;
     this.frameGeneration = 0;
+    this.inspectedLocalPoint = null;
     this.excavationEntities = [];
+    this.velocityEntities = [];
     this.excavationClippingPolygons = null;
     this.previousClippingPolygons = null;
     this.currentExcavation = null;
@@ -602,14 +622,20 @@ export class MapScene {
     const Cesium = window.Cesium;
     const handler = new Cesium.ScreenSpaceEventHandler(this.viewer.canvas);
     handler.setInputAction((movement) => {
-      if (!this.pickArmed) return;
+      if (this.streetMode) return;
       const point = this.viewer.camera.pickEllipsoid(movement.position, this.viewer.scene.globe.ellipsoid);
       if (!point) return;
       const cartographic = Cesium.Cartographic.fromCartesian(point);
       const local = toLocal(Cesium.Math.toDegrees(cartographic.longitude), Cesium.Math.toDegrees(cartographic.latitude));
-      if (Math.abs(local.x) > STUDY.extentM / 2 || Math.abs(local.y) > STUDY.extentM / 2) return;
-      this.pickArmed = false;
-      this.onPick(local);
+      if (this.pickArmed) {
+        if (Math.abs(local.x) > STUDY.extentM / 2 || Math.abs(local.y) > STUDY.extentM / 2) return;
+        this.pickArmed = false;
+        this.onPick(local);
+        return;
+      }
+      if (this.result && (this.mode === "rainfall" || this.mode === "terrain")) {
+        this.inspectSimulationAtLocal(local.x, local.y);
+      }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
     this.pickHandler = handler;
   }
@@ -807,8 +833,39 @@ export class MapScene {
     }
     if (this.waterLayer) this.waterLayer.show = mode === "rainfall";
     this.waterGridPrimitive?.setVisible(mode === "rainfall" && Boolean(this.result));
+    this.refreshVelocityEntities();
     if (this.terrainLayer) this.terrainLayer.show = mode === "terrain";
     this.viewer.scene.requestRender();
+  }
+
+  setWaterFieldMode(mode) {
+    if (!WATER_FIELD_MODES.includes(mode)) {
+      throw new TypeError(`Unsupported water display field mode: ${String(mode)}.`);
+    }
+    this.waterFieldMode = mode;
+    this.waterGridPrimitive?.setFieldMode(mode);
+    if (this.result && !WaterGridPrimitive.supportsGrid(this.result.grid)) {
+      this.refreshWaterLayer();
+    }
+    this.drawFallback();
+    return this.waterFieldMode;
+  }
+
+  inspectSimulationAtLocal(eastM, northM) {
+    if (!this.result) {
+      this.inspectedLocalPoint = null;
+      this.onFieldInspect(null);
+      return null;
+    }
+    const sample = sampleSimulationFieldAtLocal(this.result, this.frameIndex, eastM, northM);
+    this.inspectedLocalPoint = sample.inBounds ? { eastM, northM } : null;
+    this.onFieldInspect(sample);
+    return sample;
+  }
+
+  clearFieldInspection() {
+    this.inspectedLocalPoint = null;
+    this.onFieldInspect(null);
   }
 
   toggleSolarLighting() {
@@ -886,7 +943,16 @@ export class MapScene {
     }
     this.result = normalized;
     this.frameIndex = this.result ? this.result.frames.length - 1 : 0;
+    if (this.waterFieldMode === "stage" && !this.result?.fields?.waterSurfaceStage?.available) {
+      this.waterFieldMode = "depth";
+      this.waterGridPrimitive?.setFieldMode("depth");
+    }
     this.refreshWaterLayer();
+    if (this.inspectedLocalPoint && this.result) {
+      this.inspectSimulationAtLocal(this.inspectedLocalPoint.eastM, this.inspectedLocalPoint.northM);
+    } else if (!this.result) {
+      this.clearFieldInspection();
+    }
     this.drawFallback();
   }
 
@@ -894,6 +960,9 @@ export class MapScene {
     if (!this.result) return;
     this.frameIndex = Math.max(0, Math.min(this.result.frames.length - 1, index));
     this.refreshWaterLayer();
+    if (this.inspectedLocalPoint) {
+      this.inspectSimulationAtLocal(this.inspectedLocalPoint.eastM, this.inspectedLocalPoint.northM);
+    }
     this.drawFallback();
   }
 
@@ -904,14 +973,11 @@ export class MapScene {
     const context = canvas.getContext("2d");
     if (!this.result) return canvas.toDataURL();
     const frame = this.result.frames[this.frameIndex];
-    const peak = Math.max(this.result.statistics.maximumWaterDepthM, 0.001);
     for (let index = 0; index < frame.waterDepthM.length; index += 1) {
-      const depthM = frame.waterDepthM[index];
-      if (depthM < 0.004) continue;
-      const intensity = Math.min(1, depthM / peak);
-      const alpha = 0.18 + 0.68 * Math.sqrt(intensity);
-      const hue = 196 - intensity * 12;
-      context.fillStyle = "hsla(" + hue + ", 91%, " + (58 - intensity * 14) + "%, " + alpha + ")";
+      const color = waterResultCellColorBytes(this.result, this.frameIndex, index, this.waterFieldMode);
+      if (!color) continue;
+      const alpha = Math.min(1, color[3] / 255 / WATER_LAYER_OPACITY);
+      context.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${alpha.toFixed(3)})`;
       const row = Math.floor(index / this.result.grid.columns);
       const column = index % this.result.grid.columns;
       const rasterRow = this.result.grid.rowOrder === "south-to-north" ? this.result.grid.rows - row - 1 : row;
@@ -930,8 +996,33 @@ export class MapScene {
     );
   }
 
+  refreshVelocityEntities() {
+    if (!this.viewer || this.fallbackVisible) return;
+    for (const entity of this.velocityEntities) this.viewer.entities.remove(entity);
+    this.velocityEntities = [];
+    if (this.mode !== "rainfall" || !this.result) return;
+    const arrows = extractVelocityArrows(this.result, this.frameIndex);
+    if (!arrows.length) return;
+    const Cesium = window.Cesium;
+    for (let index = 0; index < arrows.length; index += 1) {
+      const arrow = arrows[index];
+      const [startLon, startLat] = localToDegrees(arrow.startEastM, arrow.startNorthM);
+      const [endLon, endLat] = localToDegrees(arrow.endEastM, arrow.endNorthM);
+      this.velocityEntities.push(this.viewer.entities.add({
+        id: `water-velocity-${index}`,
+        polyline: {
+          positions: Cesium.Cartesian3.fromDegreesArrayHeights([startLon, startLat, 0.14, endLon, endLat, 0.14]),
+          width: 2,
+          material: Cesium.Color.fromCssColorString("#e8fffb").withAlpha(0.85),
+          clampToGround: false,
+        },
+      }));
+    }
+  }
+
   async refreshWaterLayer() {
     if (!this.viewer || this.fallbackVisible) return;
+    this.refreshVelocityEntities();
     if (!this.result) {
       this.frameGeneration += 1;
       this.waterGridPrimitive?.setResult(null);
@@ -945,6 +1036,7 @@ export class MapScene {
       if (this.waterLayer) this.viewer.imageryLayers.remove(this.waterLayer, true);
       this.waterLayer = null;
       this.waterGridPrimitive.setVisible(this.mode === "rainfall");
+      this.waterGridPrimitive.setFieldMode(this.waterFieldMode);
       this.waterGridPrimitive.setResult(this.result, this.frameIndex);
       return;
     }
@@ -957,7 +1049,7 @@ export class MapScene {
     const layer = await addPromise;
     if (!layer) return;
     this.waterLayer = layer;
-    layer.alpha = 0.72;
+    layer.alpha = WATER_LAYER_OPACITY;
     layer.show = this.mode === "rainfall";
     this.viewer.scene.requestRender();
   }
@@ -1120,13 +1212,38 @@ export class MapScene {
     this.drawFallback();
   }
 
-  handleFallbackPick(event) {
-    if (!this.fallbackVisible || !this.pickArmed) return;
+  fallbackProjectionMetrics(width, height) {
+    const scale = Math.min(width / 575, height / 335) * 0.92 * this.zoomScale;
+    const centerX = width * 0.49;
+    const centerY = height * 0.54;
+    return { scale, centerX, centerY };
+  }
+
+  fallbackScreenToLocal(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width - 0.5) * STUDY.extentM;
-    const y = (0.5 - (event.clientY - rect.top) / rect.height) * STUDY.extentM;
-    this.pickArmed = false;
-    this.onPick({ x, y });
+    const width = rect.width || this.canvas.clientWidth || this.container.clientWidth;
+    const height = rect.height || this.canvas.clientHeight || this.container.clientHeight;
+    if (!width || !height) return { x: 0, y: 0 };
+    const { scale, centerX, centerY } = this.fallbackProjectionMetrics(width, height);
+    const px = clientX - rect.left - centerX;
+    const py = clientY - rect.top - centerY;
+    const diff = px / (scale * 1.12);
+    const sum = py / (scale * 0.43);
+    return { x: (sum + diff) * 0.5, y: (sum - diff) * 0.5 };
+  }
+
+  handleFallbackPick(event) {
+    if (!this.fallbackVisible) return;
+    const { x, y } = this.fallbackScreenToLocal(event.clientX, event.clientY);
+    if (this.pickArmed) {
+      if (Math.abs(x) > STUDY.extentM / 2 || Math.abs(y) > STUDY.extentM / 2) return;
+      this.pickArmed = false;
+      this.onPick({ x, y });
+      return;
+    }
+    if (this.result && (this.mode === "rainfall" || this.mode === "terrain")) {
+      this.inspectSimulationAtLocal(x, y);
+    }
   }
 
   drawFallback() {
@@ -1146,9 +1263,7 @@ export class MapScene {
     context.fillStyle = gradient;
     context.fillRect(0, 0, width, height);
 
-    const scale = Math.min(width / 575, height / 335) * 0.92 * this.zoomScale;
-    const centerX = width * 0.49;
-    const centerY = height * 0.54;
+    const { scale, centerX, centerY } = this.fallbackProjectionMetrics(width, height);
     const project = (x, y, z = 0) => [centerX + (x - y) * scale * 1.12, centerY + (x + y) * scale * 0.43 - z * scale * 1.4];
     const ground = [[-128, -128], [128, -128], [128, 128], [-128, 128]].map((point) => project(point[0], point[1]));
     context.beginPath();
@@ -1173,15 +1288,29 @@ export class MapScene {
         context.fillStyle = "hsla(" + (24 + Math.max(0, Math.min(1, normalized)) * 105) + ", 48%, 48%, .42)";
         context.fill();
       } else if (this.mode === "rainfall" && this.result) {
-        const { grid } = this.result;
-        const column = Math.floor((cell.x - grid.originEastM) / grid.cellSizeM);
-        const row = Math.floor((cell.y - grid.originNorthM) / grid.cellSizeM);
-        const depth = column >= 0 && column < grid.columns && row >= 0 && row < grid.rows
-          ? this.result.frames[this.frameIndex].waterDepthM[row * grid.columns + column]
-          : 0;
-        if (depth > 0.004) {
-          context.fillStyle = "rgba(63, 190, 220, " + Math.min(0.84, 0.22 + depth / Math.max(0.06, this.result.statistics.maximumWaterDepthM) * 0.6) + ")";
-          context.fill();
+        const sample = sampleSimulationFieldAtLocal(this.result, this.frameIndex, cell.x, cell.y);
+        if (sample.inBounds) {
+          const color = waterResultCellColorBytes(this.result, this.frameIndex, sample.cellIndex, this.waterFieldMode);
+          if (color) {
+            context.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${(color[3] / 255).toFixed(3)})`;
+            context.fill();
+          }
+        }
+      }
+    }
+
+    if (this.mode === "rainfall" && this.result) {
+      const arrows = extractVelocityArrows(this.result, this.frameIndex);
+      if (arrows.length) {
+        context.strokeStyle = "rgba(232, 255, 251, 0.85)";
+        context.lineWidth = 1.4;
+        for (const arrow of arrows) {
+          const start = project(arrow.startEastM, arrow.startNorthM, 0.14);
+          const end = project(arrow.endEastM, arrow.endNorthM, 0.14);
+          context.beginPath();
+          context.moveTo(start[0], start[1]);
+          context.lineTo(end[0], end[1]);
+          context.stroke();
         }
       }
     }

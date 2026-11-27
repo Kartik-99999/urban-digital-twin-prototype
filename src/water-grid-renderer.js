@@ -1,6 +1,7 @@
 export const WATER_DEPTH_VISIBILITY_THRESHOLD_M = 0.004;
 export const WATER_LAYER_OPACITY = 0.72;
 export const MAX_PRIMITIVE_WATER_CELLS = 4096;
+export const WATER_FIELD_MODES = Object.freeze(["depth", "stage"]);
 
 function assertFiniteNonNegative(value, label) {
   if (!Number.isFinite(value) || value < 0) throw new RangeError(`${label} must be finite and non-negative.`);
@@ -42,6 +43,53 @@ export function waterDepthColorBytes(depthM, peakDepthM) {
   ]);
 }
 
+/**
+ * Convert an explicit or bed+depth water-surface stage into a display-only cell color.
+ * Dry cells below the display visibility cutoff remain transparent.
+ */
+export function waterStageColorBytes(depthM, stageM, minStageM, maxStageM) {
+  assertFiniteNonNegative(depthM, "Water depth");
+  if (!Number.isFinite(stageM) || !Number.isFinite(minStageM) || !Number.isFinite(maxStageM)) {
+    throw new TypeError("Water stage bounds must be finite.");
+  }
+  if (depthM < WATER_DEPTH_VISIBILITY_THRESHOLD_M) return null;
+  const span = Math.max(maxStageM - minStageM, 0.01);
+  const normalized = Math.max(0, Math.min(1, (stageM - minStageM) / span));
+  const hue = 166 + normalized * 46;
+  const saturation = 0.84;
+  const lightness = (40 + normalized * 20) / 100;
+  const alpha = (0.42 + 0.4 * Math.sqrt(Math.min(1, depthM / 0.15))) * WATER_LAYER_OPACITY;
+  return Uint8Array.from([
+    ...hslToRgb(hue, saturation, lightness).map((channel) => Math.round(channel * 255)),
+    Math.round(alpha * 255),
+  ]);
+}
+
+/** Resolve the cell color for either depth or stage display mode without altering model values. */
+export function waterResultCellColorBytes(result, frameIndex, cellIndex, fieldMode = "depth") {
+  if (!WATER_FIELD_MODES.includes(fieldMode)) {
+    throw new TypeError(`Unsupported water display field mode: ${String(fieldMode)}.`);
+  }
+  const frame = result.frames[frameIndex];
+  const depthM = frame.waterDepthM[cellIndex];
+  if (fieldMode === "stage" && result.fields?.waterSurfaceStage?.available) {
+    const stageM = frame.waterSurfaceStageM
+      ? frame.waterSurfaceStageM[cellIndex]
+      : (result.staticFields?.bedElevationM ? result.staticFields.bedElevationM[cellIndex] + depthM : null);
+    if (stageM !== null && Number.isFinite(stageM)) {
+      const minStageM = Number.isFinite(result.statistics?.minimumWaterSurfaceStageM)
+        ? result.statistics.minimumWaterSurfaceStageM
+        : stageM - 0.1;
+      const maxStageM = Number.isFinite(result.statistics?.maximumWaterSurfaceStageM)
+        ? result.statistics.maximumWaterSurfaceStageM
+        : stageM + 0.1;
+      return waterStageColorBytes(depthM, stageM, minStageM, maxStageM);
+    }
+  }
+  const peakDepthM = Math.max(result.statistics.maximumWaterDepthM, 0.001);
+  return waterDepthColorBytes(depthM, peakDepthM);
+}
+
 /** Return a cell's local east/north bounds, honoring the declared raster row order. */
 export function waterCellLocalBounds(grid, row, column) {
   if (!grid || !Number.isInteger(grid.rows) || !Number.isInteger(grid.columns)
@@ -61,6 +109,50 @@ export function waterCellLocalBounds(grid, row, column) {
     eastM: westM + grid.cellSizeM,
     northM: southM + grid.cellSizeM,
   };
+}
+
+/**
+ * Extract display arrow geometry from solver-emitted velocity fields.
+ * Never fabricates flow directions when the simulation result omits velocity.
+ */
+export function extractVelocityArrows(result, frameIndex, { stride = 2, minSpeedMps = 0.01, maxArrowLengthM = null } = {}) {
+  if (!result?.fields?.velocity?.available) return Object.freeze([]);
+  const frame = result.frames?.[frameIndex];
+  if (!frame?.velocityEastMps || !frame?.velocityNorthMps) return Object.freeze([]);
+  const { grid } = result;
+  const step = Math.max(1, Math.trunc(stride));
+  const peakSpeedMps = Math.max(result.statistics?.maximumSpeedMps || 0, minSpeedMps);
+  const limitLengthM = maxArrowLengthM ?? grid.cellSizeM * step * 0.75;
+  const arrows = [];
+
+  for (let row = 0; row < grid.rows; row += step) {
+    for (let column = 0; column < grid.columns; column += step) {
+      const index = row * grid.columns + column;
+      const depthM = frame.waterDepthM[index];
+      if (depthM < WATER_DEPTH_VISIBILITY_THRESHOLD_M) continue;
+      const vx = frame.velocityEastMps[index];
+      const vy = frame.velocityNorthMps[index];
+      const speedMps = Math.hypot(vx, vy);
+      if (!Number.isFinite(speedMps) || speedMps < minSpeedMps) continue;
+      const bounds = waterCellLocalBounds(grid, row, column);
+      const centerEastM = (bounds.westM + bounds.eastM) * 0.5;
+      const centerNorthM = (bounds.southM + bounds.northM) * 0.5;
+      const arrowLengthM = Math.max(grid.cellSizeM * 0.35, (speedMps / peakSpeedMps) * limitLengthM);
+      const ux = vx / speedMps;
+      const uy = vy / speedMps;
+      arrows.push(Object.freeze({
+        row,
+        column,
+        startEastM: centerEastM,
+        startNorthM: centerNorthM,
+        endEastM: centerEastM + ux * arrowLengthM,
+        endNorthM: centerNorthM + uy * arrowLengthM,
+        speedMps,
+        azimuthDeg: ((Math.atan2(vx, vy) * 180 / Math.PI) + 360) % 360,
+      }));
+    }
+  }
+  return Object.freeze(arrows);
 }
 
 function gridSignature(grid) {
@@ -84,6 +176,7 @@ export class WaterGridPrimitive {
     this.rectangleForCell = rectangleForCell;
     this.result = null;
     this.frameIndex = 0;
+    this.fieldMode = "depth";
     this.primitive = null;
     this.signature = null;
     this.visible = false;
@@ -94,6 +187,15 @@ export class WaterGridPrimitive {
     return Number.isInteger(grid?.rows) && Number.isInteger(grid?.columns)
       && grid.rows > 0 && grid.columns > 0
       && grid.rows * grid.columns <= MAX_PRIMITIVE_WATER_CELLS;
+  }
+
+  setFieldMode(mode) {
+    if (!WATER_FIELD_MODES.includes(mode)) {
+      throw new TypeError(`Unsupported water display field mode: ${String(mode)}.`);
+    }
+    if (this.fieldMode === mode) return;
+    this.fieldMode = mode;
+    this.applyFrameIfReady();
   }
 
   setResult(result, frameIndex = result ? result.frames.length - 1 : 0) {
@@ -185,12 +287,10 @@ export class WaterGridPrimitive {
   applyFrameIfReady() {
     if (!this.primitive?.ready || !this.result) return;
     const frame = this.result.frames[this.frameIndex];
-    const grid = this.result.grid;
-    const peakDepthM = Math.max(this.result.statistics.maximumWaterDepthM, 0.001);
     for (let index = 0; index < frame.waterDepthM.length; index += 1) {
       const attributes = this.primitive.getGeometryInstanceAttributes(`water-cell-${index}`);
       if (!attributes) throw new Error(`Cesium water cell ${index} is missing from the batched primitive.`);
-      const color = waterDepthColorBytes(frame.waterDepthM[index], peakDepthM);
+      const color = waterResultCellColorBytes(this.result, this.frameIndex, index, this.fieldMode);
       attributes.show = Uint8Array.of(color ? 1 : 0);
       if (color) attributes.color = color;
     }

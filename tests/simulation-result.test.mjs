@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createSyntheticGrid, createSyntheticDrains } from "../src/model.js";
 import { runRainfallScenario } from "../src/scenario.js";
-import { createSyntheticRenderResult, validateSimulationResult } from "../src/simulation-result.js";
+import {
+  createSyntheticRenderResult,
+  sampleSimulationFieldAtLocal,
+  validateSimulationResult,
+} from "../src/simulation-result.js";
 import { WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "../src/geodesy.js";
 
 async function makeResult() {
@@ -63,4 +67,89 @@ test("renderer contract rejects version-one coordinates with ambiguous approxima
   legacy.spatialReference.horizontal.transform = "Approximate local plane using fixed metres-per-degree; not a survey CRS transform.";
   delete legacy.spatialReference.horizontal.anchorWgs84.ellipsoidHeightM;
   assert.throws(() => validateSimulationResult(legacy), /Unsupported simulation result format or version/);
+});
+
+test("render contract exposes bed elevation, derived stage, explicit thresholds, and cell sampling", async () => {
+  const cells = createSyntheticGrid();
+  const run = await runRainfallScenario({
+    scenarioName: "Multi-field synthetic test",
+    rainfallMm: 50,
+    durationHours: 0.5,
+    cells,
+    drains: createSyntheticDrains(false),
+  });
+  const result = createSyntheticRenderResult(run.output, run.manifest, { cells });
+  assert.equal(result.fields.bedElevation.available, true);
+  assert.equal(result.fields.waterSurfaceStage.available, true);
+  assert.equal(result.fields.waterSurfaceStage.source, "derived-from-bed-plus-depth");
+  assert.equal(result.fields.velocity.available, false);
+  assert.equal(result.staticFields.bedElevationM.length, 1024);
+
+  const centerSample = sampleSimulationFieldAtLocal(result, result.frames.length - 1, 4, 4);
+  assert.equal(centerSample.inBounds, true);
+  assert.equal(centerSample.column, 16);
+  assert.equal(centerSample.row, 16);
+  assert.equal(centerSample.cellCenterEastM, 4);
+  assert.equal(centerSample.cellCenterNorthM, 4);
+  assert.ok(Math.abs(centerSample.waterSurfaceStageM - (centerSample.bedElevationM + centerSample.waterDepthM)) < 1e-12);
+  assert.equal(centerSample.velocityEastMps, null);
+  assert.equal(centerSample.speedMps, null);
+  assert.equal(centerSample.solverWetThresholdM, 0.0001);
+  assert.equal(centerSample.displayThresholdM, 0.004);
+
+  const outside = sampleSimulationFieldAtLocal(result, 0, 500, 0);
+  assert.deepEqual(outside, { inBounds: false, eastM: 500, northM: 0 });
+});
+
+test("render contract validates external-style stage/velocity payloads and rejects inconsistent fields", () => {
+  const payload = {
+    format: "urban-simulation-result",
+    version: 2,
+    run: { runId: "run-1", scenarioId: "scen-1", scenarioName: "Solver check", modelId: "test-2d", modelVersion: "1.0", producerKind: "solver-test" },
+    spatialReference: {
+      horizontal: { id: WGS84_LOCAL_FRAME_ID, axisOrder: ["east", "north"], units: "m", anchorWgs84: { longitudeDeg: 80.265, latitudeDeg: 13.075, ellipsoidHeightM: 0 }, transform: WGS84_LOCAL_FRAME_TRANSFORM },
+      vertical: { datum: "MSL-test", units: "m", description: "Test datum" },
+    },
+    grid: { kind: "regular-raster", rows: 2, columns: 2, cellSizeM: 10, originEastM: 0, originNorthM: 0, rowOrder: "north-to-south", cellValueLocation: "cell-center" },
+    time: { unit: "s", epoch: "relative-to-simulation-start", frameCount: 1, nominalStepSeconds: 60 },
+    fields: {
+      waterDepth: { available: true, units: "m", location: "cell-center", wetDryThresholdM: 0.001 },
+      bedElevation: { available: true, units: "m", location: "cell-center", verticalDatum: "MSL-test" },
+      waterSurfaceStage: { available: true, units: "m", location: "cell-center", source: "model-output", verticalDatum: "MSL-test" },
+      velocity: { available: true, units: "m/s", location: "cell-center", components: ["east", "north"] },
+    },
+    staticFields: { bedElevationM: [5, 5, 4, 4] },
+    frames: [{
+      index: 0,
+      timeSeconds: 0,
+      waterDepthM: [0.002, 0.05, 0, 0.1],
+      waterSurfaceStageM: [5.002, 5.05, 4, 4.1],
+      velocityEastMps: [0, 0.3, 0, 0],
+      velocityNorthMps: [0, 0.4, 0, -0.5],
+    }],
+    statistics: { maximumWaterDepthM: 0.1, maximumSpeedMps: 0.5 },
+    quality: { classification: "test-payload", validationStatus: "unvalidated", warnings: [] },
+  };
+  const valid = validateSimulationResult(payload);
+  const topLeft = sampleSimulationFieldAtLocal(valid, 0, 5, 15);
+  assert.equal(topLeft.row, 0);
+  assert.equal(topLeft.column, 0);
+  assert.equal(topLeft.wetBySolverThreshold, true);
+  assert.equal(topLeft.visibleInRenderer, false);
+
+  const topRight = sampleSimulationFieldAtLocal(valid, 0, 15, 15);
+  assert.ok(Math.abs(topRight.speedMps - 0.5) < 1e-12);
+  assert.ok(Math.abs(topRight.flowAzimuthDeg - Math.atan2(0.3, 0.4) * 180 / Math.PI) < 1e-9);
+
+  const belowBed = structuredClone(payload);
+  belowBed.frames[0].waterSurfaceStageM[0] = 4.5;
+  assert.throws(() => validateSimulationResult(belowBed), /below bed elevation/);
+
+  const badSpeedMax = structuredClone(payload);
+  badSpeedMax.statistics.maximumSpeedMps = 9.9;
+  assert.throws(() => validateSimulationResult(badSpeedMax), /maximum velocity speed/);
+
+  const missingVelocityComponent = structuredClone(payload);
+  delete missingVelocityComponent.frames[0].velocityNorthMps;
+  assert.throws(() => validateSimulationResult(missingVelocityComponent), /must be a numeric array/);
 });

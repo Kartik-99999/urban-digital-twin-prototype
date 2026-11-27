@@ -5,8 +5,11 @@ import {
   WATER_LAYER_OPACITY,
   WATER_DEPTH_VISIBILITY_THRESHOLD_M,
   WaterGridPrimitive,
+  extractVelocityArrows,
   waterCellLocalBounds,
   waterDepthColorBytes,
+  waterResultCellColorBytes,
+  waterStageColorBytes,
 } from "../src/water-grid-renderer.js";
 
 function makeResult({ rows = 2, columns = 2, rowOrder = "south-to-north", values = [0, 0.001, 0.01, 0.02] } = {}) {
@@ -146,4 +149,137 @@ test("same-grid scenario changes reuse geometry and changed grids replace it", (
   renderer.setResult(null);
   assert.equal(removed.length, 2);
   renderer.destroy();
+});
+
+test("stage color mode, primitive field switching, and explicit velocity arrows respect missing and present fields", () => {
+  assert.equal(waterStageColorBytes(0.002, 10, 9, 11), null);
+  const lowStage = waterStageColorBytes(0.05, 9, 9, 11);
+  const highStage = waterStageColorBytes(0.05, 11, 9, 11);
+  assert.notDeepEqual(lowStage, highStage);
+
+  const stageAndVelocityResult = {
+    grid: { rows: 2, columns: 2, rowOrder: "south-to-north", cellSizeM: 10, originEastM: 0, originNorthM: 0 },
+    fields: {
+      waterSurfaceStage: { available: true, source: "derived-from-bed-plus-depth" },
+      velocity: { available: true, components: ["east", "north"] },
+    },
+    staticFields: { bedElevationM: [10, 12, 10, 11] },
+    frames: [{
+      waterDepthM: [0.001, 0.05, 0.08, 0],
+      velocityEastMps: [0.2, 0.4, 0, 0],
+      velocityNorthMps: [0, 0, -0.2, 0],
+    }],
+    statistics: {
+      maximumWaterDepthM: 0.08,
+      minimumWaterSurfaceStageM: 10,
+      maximumWaterSurfaceStageM: 12.05,
+      maximumSpeedMps: 0.4,
+    },
+  };
+
+  assert.equal(waterResultCellColorBytes(stageAndVelocityResult, 0, 0, "stage"), null);
+  assert.deepEqual(
+    waterResultCellColorBytes(stageAndVelocityResult, 0, 1, "stage"),
+    waterStageColorBytes(0.05, 12.05, 10, 12.05),
+  );
+  assert.throws(() => waterResultCellColorBytes(stageAndVelocityResult, 0, 1, "temperature"), /Unsupported water display field mode/);
+
+  const arrows = extractVelocityArrows(stageAndVelocityResult, 0, { stride: 1, minSpeedMps: 0.05 });
+  assert.equal(arrows.length, 2);
+  assert.equal(arrows[0].azimuthDeg, 90);
+  assert.equal(arrows[1].azimuthDeg, 180);
+  assert.deepEqual(extractVelocityArrows(makeResult(), 0), []);
+
+  const { Cesium, scene, primitives } = makeCesiumScene();
+  const renderer = new WaterGridPrimitive({ Cesium, scene, rectangleForCell: (_, row, column) => [row, column] });
+  renderer.setResult(stageAndVelocityResult, 0);
+  primitives[0].ready = true;
+  scene.postRender.raiseEvent();
+  const depthColor = Uint8Array.from(primitives[0].attributes.get("water-cell-1").color);
+  renderer.setFieldMode("stage");
+  const stageColor = Uint8Array.from(primitives[0].attributes.get("water-cell-1").color);
+  assert.notDeepEqual(stageColor, depthColor);
+  renderer.destroy();
+});
+
+test("MapScene inspects source cells across frames and resets invalid stage field modes", async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevResizeObserver = globalThis.ResizeObserver;
+  globalThis.window = {
+    addEventListener() {},
+    removeEventListener() {},
+    devicePixelRatio: 1,
+    matchMedia: () => ({ matches: false }),
+  };
+  globalThis.document = {
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+
+  try {
+    const { MapScene } = await import("../src/map-scene.js");
+    const noopContext = new Proxy({}, { get: () => () => {} });
+    const inspected = [];
+    const scene = new MapScene({
+      container: { clientWidth: 0, clientHeight: 0, style: {} },
+      canvas: { hidden: true, clientWidth: 0, clientHeight: 0, getContext: () => noopContext, addEventListener() {} },
+      errorBanner: { hidden: true, textContent: "" },
+      grid: [],
+      onPick: () => {},
+      onFieldInspect: (sample) => inspected.push(sample),
+    });
+
+    const result = {
+      format: "urban-simulation-result",
+      version: 2,
+      run: { runId: "run-a", scenarioId: "scen-a", scenarioName: "Inspect", modelId: "m", modelVersion: "1", producerKind: "synthetic" },
+      spatialReference: {
+        horizontal: {
+          id: "LOCAL:WGS84-ENU",
+          axisOrder: ["east", "north"],
+          units: "m",
+          anchorWgs84: { longitudeDeg: 80.265, latitudeDeg: 13.075, ellipsoidHeightM: 0 },
+          transform: "WGS 84 geodetic coordinates transformed through WGS 84 ellipsoid ECEF into a local East-North-Up tangent frame.",
+        },
+        vertical: { datum: "unknown-relative-synthetic", units: "m", description: "Relative" },
+      },
+      grid: { kind: "regular-raster", rows: 1, columns: 2, cellSizeM: 10, originEastM: -10, originNorthM: -5, rowOrder: "south-to-north", cellValueLocation: "cell-center" },
+      time: { unit: "s", epoch: "relative-to-simulation-start", frameCount: 2, nominalStepSeconds: 60 },
+      fields: {
+        waterDepth: { available: true, units: "m", location: "cell-center", wetDryThresholdM: 0.0001 },
+        bedElevation: { available: true, units: "m", location: "cell-center", verticalDatum: "unknown-relative-synthetic" },
+        waterSurfaceStage: { available: true, units: "m", location: "cell-center", source: "derived-from-bed-plus-depth", verticalDatum: "unknown-relative-synthetic" },
+        velocity: { available: false, units: "m/s", location: "cell-center", components: null },
+      },
+      staticFields: { bedElevationM: [8, 9] },
+      frames: [
+        { index: 0, timeSeconds: 0, waterDepthM: [0.01, 0] },
+        { index: 1, timeSeconds: 60, waterDepthM: [0.05, 0.02] },
+      ],
+      statistics: { maximumWaterDepthM: 0.05, minimumWaterSurfaceStageM: 8.01, maximumWaterSurfaceStageM: 9.02 },
+      quality: { classification: "synthetic-screening-output", validationStatus: "not-calibrated-or-field-validated", warnings: [] },
+    };
+
+    scene.setSimulationResult(result);
+    scene.setWaterFieldMode("stage");
+    assert.equal(scene.waterFieldMode, "stage");
+
+    const sample1 = scene.inspectSimulationAtLocal(-5, 0);
+    assert.equal(sample1.waterDepthM, 0.05);
+    assert.equal(sample1.waterSurfaceStageM, 8.05);
+
+    scene.setFrame(0);
+    assert.equal(inspected.at(-1).waterDepthM, 0.01);
+    assert.equal(inspected.at(-1).waterSurfaceStageM, 8.01);
+    scene.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.ResizeObserver = prevResizeObserver;
+  }
 });

@@ -413,8 +413,47 @@ function drainsFromRunRecord(runRecord) {
 
 function showRunInScene(runRecord, frameIndex = runRecord.output.steps) {
   scene.setDrains(drainsFromRunRecord(runRecord));
-  scene.setSimulationResult(createSyntheticRenderResult(runRecord.output, runRecord.manifest));
+  const renderResult = createSyntheticRenderResult(runRecord.output, runRecord.manifest, { cells: grid });
+  scene.setSimulationResult(renderResult);
   scene.setFrame(frameIndex);
+  updateFieldModeButton(renderResult);
+}
+
+function updateFieldModeButton(renderResult = scene?.result) {
+  const button = $("#waterFieldModeButton");
+  if (!button) return;
+  const stageAvailable = Boolean(renderResult?.fields?.waterSurfaceStage?.available);
+  button.hidden = !stageAvailable || state.mode !== "rainfall";
+  const stageActive = scene?.waterFieldMode === "stage";
+  button.setAttribute("aria-pressed", String(stageActive));
+  button.textContent = stageActive ? "Field: Stage (rel.)" : "Field: Depth";
+}
+
+function renderFieldInspection(sample) {
+  const readout = $("#fieldInspectReadout");
+  if (!readout) return;
+  if (!sample) {
+    readout.hidden = true;
+    readout.textContent = "";
+    return;
+  }
+  readout.hidden = false;
+  if (!sample.inBounds) {
+    readout.textContent = `Field probe (${sample.eastM.toFixed(1)} m E, ${sample.northM.toFixed(1)} m N): outside the simulation grid.`;
+    return;
+  }
+  const depthText = `${(sample.waterDepthM * 100).toFixed(2)} cm (${sample.waterDepthM.toFixed(4)} m)`;
+  const bedText = sample.bedElevationM !== null ? ` · rel. bed ${sample.bedElevationM.toFixed(2)} m` : "";
+  const stageText = sample.waterSurfaceStageM !== null
+    ? ` · stage ${sample.waterSurfaceStageM.toFixed(2)} m (${sample.verticalDatum})`
+    : "";
+  const wetText = sample.wetBySolverThreshold
+    ? (sample.visibleInRenderer ? "wet (above 4 mm display)" : "wet (below 4 mm display)")
+    : "dry (< 0.1 mm routing cutoff)";
+  const velocityText = sample.speedMps !== null
+    ? ` · speed ${sample.speedMps.toFixed(2)} m/s @ ${Math.round(sample.flowAzimuthDeg ?? 0)}°`
+    : " · velocity not emitted";
+  readout.textContent = `Cell [${sample.column},${sample.row}] · depth ${depthText}${bedText}${stageText} · ${wetText}${velocityText} · ${sample.classification}`;
 }
 
 function updateScenarioPanel() {
@@ -609,6 +648,8 @@ function updateMode(mode, options = {}) {
   };
   elements.modeNote.textContent = notes[mode];
   scene.setMode(mode);
+  updateFieldModeButton();
+  if (mode !== "rainfall" && mode !== "terrain") renderFieldInspection(null);
   updateRainOverlay(Number(elements.timeSlider.value) || 0);
   if (mode === "rainfall" && !state.currentResult && !options.skipDialog) openDialog(dialogs.rainfall);
 }
@@ -889,10 +930,12 @@ async function runRainfallScenario() {
     state.currentResult = state.currentRunRecord.output;
     const visibleDrains = createSyntheticDrains(Boolean(branch));
     scene.setDrains(visibleDrains);
-    scene.setSimulationResult(createSyntheticRenderResult(state.currentResult, state.currentRunRecord.manifest));
+    const renderResult = createSyntheticRenderResult(state.currentResult, state.currentRunRecord.manifest, { cells: grid });
+    scene.setSimulationResult(renderResult);
     scene.setFrame(state.currentResult.steps);
     scene.setMode("rainfall");
     updateMode("rainfall", { skipDialog: true });
+    updateFieldModeButton(renderResult);
     updateScenarioPanel();
     updateTimeline(state.currentResult.steps);
     setReport(baseline, branch);
@@ -1051,6 +1094,7 @@ scene = new MapScene({
   errorBanner: $("#cesiumError"),
   grid,
   onPick: handleMapPick,
+  onFieldInspect: renderFieldInspection,
   onStreetModeChange: (active, details = {}) => {
     const button = $("#streetMode");
     button.setAttribute("aria-pressed", String(active));
@@ -1365,6 +1409,11 @@ $("#zoomIn").addEventListener("click", () => scene.zoom(1));
 $("#zoomOut").addEventListener("click", () => scene.zoom(-1));
 $("#resetView").addEventListener("click", () => scene.resetView());
 $("#lightingToggle").addEventListener("click", () => scene.toggleSolarLighting());
+$("#waterFieldModeButton").addEventListener("click", () => {
+  const next = scene.waterFieldMode === "stage" ? "depth" : "stage";
+  scene.setWaterFieldMode(next);
+  updateFieldModeButton();
+});
 $("#streetMode").addEventListener("click", () => {
   if (!scene.toggleStreetNavigation()) {
     elements.modeNote.textContent = "Street view requires the Cesium renderer; the local illustration is not navigable in 3D";
