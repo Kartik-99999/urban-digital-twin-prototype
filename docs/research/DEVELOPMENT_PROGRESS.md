@@ -557,3 +557,39 @@ Browser-review the lighting control at globe and neighborhood scales when the br
 ### Next engineering objective
 
 Run browser acceptance of relation polygons and courtyard rendering when Chromium/local-host access is available. Continue advancing the pilot geometry and rendering independently; do not feed imported OSM features into the scientific model without separate data semantics, provenance review, and validation.
+
+## 27 Nov 2026 — bounded OSM area, water, and transport context
+
+### Completed and verified
+
+- Expanded the OSM XML 0.6 visual importer from building-only polygons to a documented tag subset for closed `building`, `building:part`, `landuse`, `leisure`, `natural`, and `amenity` areas, plus `waterway=riverbank`. `area=yes` explicitly enables a closed area and `area=no` overrides implicit area tags. Supported line features now include roads, rail, barriers, waterway lines, and selected natural line tags.
+- Generalized multipolygon reconstruction to eligible area relations. Complete `outer`/`inner` way members are assembled with the existing bounded topology checks; member fragments are withheld from standalone area rendering to avoid incomplete duplicate shapes. Unsupported or incomplete relation geometry remains disclosed and omitted.
+- Added separate, restrained display styles for buildings, vegetation, water, roads, rail, and generic context in Cesium and the local canvas renderer. Styles are derived from OSM tags only and do not enter scientific model inputs.
+- Updated the import status summary, data register, architecture, README, geospatial guide, rendering review, roadmap, and decision log (D-036).
+- `npm test`: **103/103 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass**; maximum absolute mass-balance residual is `1.8735590856522322e-10 m³`. These checks do not validate urban hydraulics.
+- `node --check` for changed JavaScript source/tests and `git diff --check`: pass.
+
+### Implemented but not browser-verified
+
+- The tag classifier, parser, relation topology, style choices, and feature grouping have Node-level test coverage. Cesium grouped rendering, actual imported road/water/vegetation appearance, and canvas colors have not been exercised in a browser. No OSM file or city extract was loaded for visual acceptance.
+- Browser smoke-test attempt was blocked by this host: Python's local HTTP server received `PermissionError` binding to `127.0.0.1`, and headless Chrome exited with status 134 before producing a screenshot. No visual result is claimed.
+
+### Limits, data and security
+
+- This is an explicit OSM tagging subset, not comprehensive OSM area semantics or a complete relation/topology validator. OSM tags and local file metadata remain user-supplied and unverified; no real Chennai extract or municipal data was added.
+- Tag colors are presentation only. Imported land cover and waterways are not used as surface roughness, infiltration, runoff, or drainage inputs. The system does not infer that an unrepresented area or drain is absent.
+- The restricted Ward 58 drawing remains excluded. Browser acceptance, authorized source review, and real municipal data access remain outstanding.
+
+### Files created or modified
+
+- Added `src/osm-area.js`, `src/osm-visual-style.js`, `tests/osm-area.test.mjs`, and `tests/osm-visual-style.test.mjs`.
+- Updated `src/osm-import.js`, `src/map-scene.js`, `src/app.js`, `tests/osm-import.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`, `docs/GEOSPATIAL_IMPORT.md`, `docs/DATA_REGISTER.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-036), and this log.
+
+### Research record
+
+- The tag subset follows the documented distinction between closed ways used as areas and ways kept linear, with explicit `area=yes`/`area=no` handling and known linear exceptions. The official OSM area, area-key, and multipolygon references are linked in `docs/GEOSPATIAL_IMPORT.md`.
+
+### Next engineering objective
+
+Browser-accept an authorized, small OSM extract and verify layer grouping, attribution, hole rendering, line visibility, and fallback output. Keep the external ANUGA/SWMM execution gate independent; continue implementing geospatial and rendering functionality without allowing synthetic display context into scientific inputs.

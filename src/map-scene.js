@@ -5,6 +5,7 @@ import { createExcavationAssetTraces, createExcavationCutaway } from "./excavati
 import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
 import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
+import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
 const STUDY_FRAME = createWgs84EnuFrame({
@@ -50,7 +51,12 @@ function importedPaths(geometry) {
   }
 }
 
-function paintImportedGeometry(context, geometry, project, color, baseHeightM = null, topHeightM = null) {
+function colorWithAlpha(color, alpha) {
+  return `${color}${Math.round(Math.max(0, Math.min(1, alpha)) * 255).toString(16).padStart(2, "0")}`;
+}
+
+function paintImportedGeometry(context, geometry, project, style, baseHeightM = null, topHeightM = null) {
+  const color = style.color;
   if (geometry.type === "Point" || geometry.type === "MultiPoint") {
     const positions = geometry.type === "Point" ? [geometry.coordinates] : geometry.coordinates;
     for (const position of positions) {
@@ -100,7 +106,7 @@ function paintImportedGeometry(context, geometry, project, color, baseHeightM = 
         });
         context.closePath();
       }
-      context.globalAlpha = 0.76;
+      context.globalAlpha = style.fillAlpha;
       context.fillStyle = color;
       context.fill("evenodd");
       context.globalAlpha = 1;
@@ -122,13 +128,13 @@ function paintImportedGeometry(context, geometry, project, color, baseHeightM = 
     if (geometry.type === "Polygon" || geometry.type === "MultiPolygon") context.closePath();
   }
   context.strokeStyle = color;
-  context.lineWidth = 2.5;
+  context.lineWidth = style.strokeWidth;
   context.shadowColor = color;
   context.shadowBlur = 6;
   context.stroke();
   context.shadowBlur = 0;
   if (geometry.type === "Polygon" || geometry.type === "MultiPolygon") {
-    context.fillStyle = color + "33";
+    context.fillStyle = colorWithAlpha(color, style.fillAlpha);
     context.fill("evenodd");
   }
 }
@@ -618,29 +624,38 @@ export class MapScene {
       const Cesium = window.Cesium;
       const isOsm = layer.metadata.dataFormat === "OpenStreetMap XML 0.6";
       const features = layer.geojson.features;
-      const heightTaggedBuildings = isOsm
-        ? features.filter((feature) => Number.isFinite(feature.properties?.visual_top_height_m)
-          && feature.properties.visual_top_height_m > feature.properties.visual_base_height_m)
-        : [];
-      const heightFeatureIds = new Set(heightTaggedBuildings.map((feature) => feature.id));
-      const contexts = features.filter((feature) => !heightFeatureIds.has(feature.id));
-      const groups = [
-        ...(contexts.length ? [{ label: "context", features: contexts, clampToGround: true }] : []),
-        ...(heightTaggedBuildings.length ? [{ label: "height-tagged buildings", features: heightTaggedBuildings, clampToGround: false }] : []),
-      ];
+      const groupsByKey = new Map();
+      for (const feature of features) {
+        const style = isOsm ? osmVisualStyle(feature) : DEFAULT_IMPORTED_STYLE;
+        const extruded = isOsm && feature.properties?.feature_class === "building-footprint"
+          && Number.isFinite(feature.properties.visual_base_height_m)
+          && Number.isFinite(feature.properties.visual_top_height_m)
+          && feature.properties.visual_top_height_m > feature.properties.visual_base_height_m;
+        const key = `${style.key}:${extruded ? "extruded" : "ground"}`;
+        if (!groupsByKey.has(key)) {
+          groupsByKey.set(key, {
+            label: `${style.key}${extruded ? " · height-tagged" : ""}`,
+            style,
+            extruded,
+            features: [],
+          });
+        }
+        groupsByKey.get(key).features.push(feature);
+      }
+      const groups = [...groupsByKey.values()];
       const dataSources = [];
       for (const group of groups) {
         const dataSource = await Cesium.GeoJsonDataSource.load({ type: "FeatureCollection", features: group.features }, {
-          clampToGround: group.clampToGround,
+          clampToGround: !group.extruded,
           markerSize: 9,
-          markerColor: Cesium.Color.fromCssColorString("#78dbd0"),
-          stroke: Cesium.Color.fromCssColorString("#78dbd0"),
-          strokeWidth: 3,
-          fill: Cesium.Color.fromCssColorString("#78dbd0").withAlpha(group.label === "height-tagged buildings" ? 0.78 : 0.22),
+          markerColor: Cesium.Color.fromCssColorString(group.style.color),
+          stroke: Cesium.Color.fromCssColorString(group.style.color),
+          strokeWidth: group.style.strokeWidth,
+          fill: Cesium.Color.fromCssColorString(group.style.color).withAlpha(group.style.fillAlpha),
           describe: () => "Imported visual context. User-attested for this browser session; source, license, accuracy, and asset claims remain unverified. Not used by simulation.",
         });
         dataSource.name = `${layer.metadata.layerName} · ${group.label}`;
-        if (group.label === "height-tagged buildings") {
+        if (group.extruded) {
           const featureById = new Map(group.features.map((feature) => [String(feature.properties.osm_id), feature.properties]));
           const time = Cesium.JulianDate.now();
           for (const entity of dataSource.entities.values) {
@@ -655,7 +670,7 @@ export class MapScene {
               : Cesium.HeightReference.RELATIVE_TO_GROUND;
             entity.polygon.extrudedHeightReference = Cesium.HeightReference.RELATIVE_TO_GROUND;
             entity.polygon.perPositionHeight = false;
-            entity.polygon.material = Cesium.Color.fromCssColorString("#78dbd0").withAlpha(0.78);
+            entity.polygon.material = Cesium.Color.fromCssColorString(group.style.color).withAlpha(group.style.fillAlpha);
             entity.polygon.outline = true;
             entity.polygon.outlineColor = Cesium.Color.fromCssColorString("#d7fff7").withAlpha(0.8);
           }
@@ -1121,13 +1136,14 @@ export class MapScene {
     for (const layer of this.importedLayers) {
       if (!layer.show) continue;
       for (const feature of layer.geojson.features) {
-        const osmHeight = layer.metadata.dataFormat === "OpenStreetMap XML 0.6"
-          && feature.properties?.feature_class === "building-footprint";
+        const isOsm = layer.metadata.dataFormat === "OpenStreetMap XML 0.6";
+        const style = isOsm ? osmVisualStyle(feature) : DEFAULT_IMPORTED_STYLE;
+        const osmHeight = isOsm && feature.properties?.feature_class === "building-footprint";
         paintImportedGeometry(
           context,
           feature.geometry,
           project,
-          "#78dbd0",
+          style,
           osmHeight ? feature.properties.visual_base_height_m : null,
           osmHeight ? feature.properties.visual_top_height_m : null,
         );

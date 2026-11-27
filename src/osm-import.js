@@ -1,4 +1,5 @@
 import { parseGeoJsonImport } from "./geospatial-import.js";
+import { hasOsmAreaTags, hasOsmLinearTags } from "./osm-area.js";
 
 const MAX_XML_CHARACTERS = 20_000_000;
 const MAX_NODES = 250_000;
@@ -189,7 +190,7 @@ function hasBuildingTag(tags) {
     || (tags["building:part"] && tags["building:part"] !== "no");
 }
 
-function addFeature(features, osmType, id, tags, geometryType, coordinates) {
+function addFeature(features, osmType, id, tags, geometryType, coordinates, variant = null) {
   if (features.length >= MAX_FEATURES) throw new RangeError(`OSM import exceeds the ${MAX_FEATURES} rendered feature limit.`);
   const featureClass = hasBuildingTag(tags) && ["Polygon", "MultiPolygon"].includes(geometryType)
     ? "building-footprint"
@@ -200,7 +201,7 @@ function addFeature(features, osmType, id, tags, geometryType, coordinates) {
     : { baseHeightM: null, topHeightM: null };
   features.push({
     type: "Feature",
-    id: `osm-${osmType}-${id}`,
+    id: `osm-${osmType}-${id}${variant ? `-${variant}` : ""}`,
     properties: {
       osm_type: osmType,
       osm_id: String(id),
@@ -346,9 +347,9 @@ function classifyInnerRing(inner, outer, budget) {
   return "inside";
 }
 
-function reconstructBuildingMultipolygon(relation, waysById, nodes, budget) {
+function reconstructAreaMultipolygon(relation, waysById, nodes, budget) {
   if (relation.tags.type !== "multipolygon") return { reason: "not-multipolygon" };
-  if (!hasBuildingTag(relation.tags)) return { reason: "not-building" };
+  if (!hasOsmAreaTags(relation.tags)) return { reason: "not-area" };
 
   const segments = { outer: [], inner: [] };
   for (const member of relation.members) {
@@ -509,11 +510,21 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
   const waysById = new Map(ways.map((way) => [way.id, way]));
   let missingNodeReferences = 0;
   let skippedUnclosedBuildings = 0;
+  let skippedOpenAreaWays = 0;
   let skippedShortWays = 0;
+  const areaMultipolygonMemberWays = new Set();
+  for (const relation of relations) {
+    if (relation.tags.type !== "multipolygon" || !hasOsmAreaTags(relation.tags)) continue;
+    for (const member of relation.members) {
+      if (member.type === "way") areaMultipolygonMemberWays.add(member.ref);
+    }
+  }
   for (const way of ways) {
-    const isBuilding = (way.tags.building && way.tags.building !== "no") || way.tags["building:part"];
-    const isRoad = Boolean(way.tags.highway);
-    if (!isBuilding && !isRoad) continue;
+    const isBuilding = hasBuildingTag(way.tags);
+    const isAreaMember = areaMultipolygonMemberWays.has(way.id);
+    const isLinear = hasOsmLinearTags(way.tags);
+    const hasAreaTags = hasOsmAreaTags(way.tags);
+    if (!isBuilding && !hasAreaTags && !isLinear) continue;
     const positions = way.refs.map((ref) => {
       const node = nodes.get(ref);
       return node ? [node.longitude, node.latitude] : null;
@@ -522,15 +533,18 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
       missingNodeReferences += 1;
       continue;
     }
-    if (isBuilding) {
-      if (positions.length < 4 || way.refs[0] !== way.refs.at(-1)) {
-        skippedUnclosedBuildings += 1;
-        continue;
-      }
+    const isClosed = positions.length >= 4 && way.refs[0] === way.refs.at(-1);
+    const isArea = isClosed && hasAreaTags && !isAreaMember;
+    if (hasAreaTags && !isClosed && !isAreaMember) {
+      if (isBuilding) skippedUnclosedBuildings += 1;
+      else skippedOpenAreaWays += 1;
+    }
+    if (isArea) {
       addFeature(features, "way", way.id, way.tags, "Polygon", [positions]);
-    } else if (positions.length >= 2) {
-      addFeature(features, "way", way.id, way.tags, "LineString", positions);
-    } else {
+    }
+    if (isLinear && positions.length >= 2) {
+      addFeature(features, "way", way.id, way.tags, "LineString", positions, isArea ? "line" : null);
+    } else if (isLinear) {
       skippedShortWays += 1;
     }
   }
@@ -541,9 +555,9 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
   let multipolygonRelationsRendered = 0;
   let multipolygonRelationsSkipped = 0;
   for (const relation of relations) {
-    if (relation.tags.type !== "multipolygon" || !hasBuildingTag(relation.tags)) continue;
+    if (relation.tags.type !== "multipolygon" || !hasOsmAreaTags(relation.tags)) continue;
     eligibleMultipolygonRelations += 1;
-    const reconstructed = reconstructBuildingMultipolygon(relation, waysById, nodes, topologyBudget);
+    const reconstructed = reconstructAreaMultipolygon(relation, waysById, nodes, topologyBudget);
     if (reconstructed.geometryType) {
       addFeature(features, "relation", relation.id, relation.tags, reconstructed.geometryType, reconstructed.coordinates);
       multipolygonRelationsRendered += 1;
@@ -553,7 +567,7 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
     }
   }
 
-  if (!features.length) throw new TypeError("OSM extract contains no tagged nodes, road ways, or closed building ways to display.");
+  if (!features.length) throw new TypeError("OSM extract contains no tagged nodes, supported linear ways, or closed area ways to display.");
   const buildingFeatures = features.filter((feature) => feature.properties.feature_class === "building-footprint");
   const heightTaggedBuildings = buildingFeatures.filter((feature) => feature.properties.visual_top_height_m !== null).length;
   const unsupportedHeightTags = buildingFeatures.filter((feature) => (
@@ -573,7 +587,7 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
     contentClass: "openstreetmap-vector",
     extractionMethod: "osm-extract",
     processingMethod: "osm-xml-0.6-parser",
-    processingNote: "OSM XML 0.6 tagged nodes, supported ways, and reconstructable building multipolygon relations converted. Other relations and incomplete multipolygons are skipped with warnings.",
+    processingNote: "OSM XML 0.6 tagged nodes, supported linear ways, closed area ways, and reconstructable multipolygon areas converted. Other relations and incomplete area geometry are skipped with warnings.",
     dataFormat: "OpenStreetMap XML 0.6",
   }, filename);
   return Object.freeze({
@@ -597,17 +611,18 @@ export function parseOsmXmlImport(xml, metadata = {}, filename = "import.osm") {
       unsupportedHeightTags,
       buildingFootprintsWithoutHeight,
       warnings: Object.freeze([
-        ...(ignoredRelations ? [`${ignoredRelations} relation(s) were not imported. Only complete building multipolygon relations with outer/inner way roles are converted.`] : []),
-        ...(relationSkipReasons["missing-member-way"] ? [`${relationSkipReasons["missing-member-way"]} building multipolygon relation(s) were skipped because a member way was absent from the extract.`] : []),
-        ...(relationSkipReasons["missing-member-node"] ? [`${relationSkipReasons["missing-member-node"]} building multipolygon relation(s) were skipped because a member way referenced a missing node.`] : []),
-        ...(relationSkipReasons["unsupported-members"] ? [`${relationSkipReasons["unsupported-members"]} building multipolygon relation(s) were skipped because they contained non-way members or unsupported roles.`] : []),
-        ...(relationSkipReasons["invalid-ring"] ? [`${relationSkipReasons["invalid-ring"]} building multipolygon relation(s) were skipped because member ways did not form non-zero-area closed rings.`] : []),
-        ...(relationSkipReasons["antimeridian-ring"] ? [`${relationSkipReasons["antimeridian-ring"]} building multipolygon relation(s) crossing the antimeridian were skipped by this local-coordinate subset.`] : []),
-        ...(relationSkipReasons["unassigned-inner-ring"] ? [`${relationSkipReasons["unassigned-inner-ring"]} building multipolygon relation(s) had inner rings that could not be assigned to exactly one outer ring.`] : []),
-        ...(relationSkipReasons["topology-check-limit"] ? [`${relationSkipReasons["topology-check-limit"]} building multipolygon relation(s) exceeded the bounded topology-check limit and were skipped.`] : []),
+        ...(ignoredRelations ? [`${ignoredRelations} relation(s) were not imported. Only complete multipolygon areas with outer/inner way roles are converted.`] : []),
+        ...(relationSkipReasons["missing-member-way"] ? [`${relationSkipReasons["missing-member-way"]} multipolygon area relation(s) were skipped because a member way was absent from the extract.`] : []),
+        ...(relationSkipReasons["missing-member-node"] ? [`${relationSkipReasons["missing-member-node"]} multipolygon area relation(s) were skipped because a member way referenced a missing node.`] : []),
+        ...(relationSkipReasons["unsupported-members"] ? [`${relationSkipReasons["unsupported-members"]} multipolygon area relation(s) were skipped because they contained non-way members or unsupported roles.`] : []),
+        ...(relationSkipReasons["invalid-ring"] ? [`${relationSkipReasons["invalid-ring"]} multipolygon area relation(s) were skipped because member ways did not form non-zero-area closed rings.`] : []),
+        ...(relationSkipReasons["antimeridian-ring"] ? [`${relationSkipReasons["antimeridian-ring"]} multipolygon area relation(s) crossing the antimeridian were skipped by this local-coordinate subset.`] : []),
+        ...(relationSkipReasons["unassigned-inner-ring"] ? [`${relationSkipReasons["unassigned-inner-ring"]} multipolygon area relation(s) had inner rings that could not be assigned to exactly one outer ring.`] : []),
+        ...(relationSkipReasons["topology-check-limit"] ? [`${relationSkipReasons["topology-check-limit"]} multipolygon area relation(s) exceeded the bounded topology-check limit and were skipped.`] : []),
         ...(missingNodeReferences ? [`${missingNodeReferences} selected ways were skipped because one or more referenced nodes were absent.`] : []),
         ...(skippedUnclosedBuildings ? [`${skippedUnclosedBuildings} building ways were skipped because their footprint rings were not closed.`] : []),
-        ...(skippedShortWays ? [`${skippedShortWays} road ways were skipped because fewer than two node references were present.`] : []),
+        ...(skippedOpenAreaWays ? [`${skippedOpenAreaWays} tagged area way(s) were open and not part of a supported multipolygon; they were skipped.`] : []),
+        ...(skippedShortWays ? [`${skippedShortWays} supported linear ways were skipped because fewer than two node references were present.`] : []),
         ...(unsupportedHeightTags ? [`${unsupportedHeightTags} building height tag(s) could not be represented; unsupported values remain unextruded.`] : []),
       ]),
     }),
