@@ -92,7 +92,7 @@ function normalizeStep(input) {
 /**
  * Reconcile one solver timestep. Exchange volumes are represented once, so the
  * same transfer is credited to one model and debited from the other by construction.
- * This is an accounting check, not a hydraulic exchange law.
+ * This is an accounting check, not a hydraulic exchange law or solver.
  */
 export function reconcileCoupledStep(input, options = {}) {
   const step = normalizeStep(input);
@@ -141,7 +141,7 @@ export function reconcileCoupledStep(input, options = {}) {
     exchanges: step.exchanges,
     balances: Object.freeze(balances),
     passed: Object.values(balances).every((balance) => balance.passed),
-    scope: "Volume bookkeeping only; this report does not calculate inlet capture, pipe flow, surcharge, or surface hydraulics.",
+    scope: "Volume bookkeeping only; the ledger does not calculate exchange flow, pipe hydraulics, or surface hydraulics.",
   };
   return Object.freeze(report);
 }
@@ -235,6 +235,6 @@ export function reconcileCoupledRun(inputs, options = {}) {
     totals: Object.freeze(totals),
     balances: Object.freeze(balances),
     passed,
-    scope: "Volume bookkeeping only; this report does not calculate inlet capture, pipe flow, surcharge, or surface hydraulics.",
+    scope: "Volume bookkeeping only; the ledger does not calculate exchange flow, pipe hydraulics, or surface hydraulics.",
   });
 }

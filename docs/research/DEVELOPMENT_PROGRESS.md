@@ -628,3 +628,36 @@ Browser-accept an authorized, small OSM extract and verify layer grouping, attri
 ### Next engineering objective
 
 Run the new EPSG:32644 path in a browser with an authorized or synthetic labeled fixture, then continue toward a GDAL-backed or explicitly bounded GIS ingestion path once dependency access is available. Keep GCC data access permission and vertical-datum definition as separate gates; continue the renderer and solver workstreams independently.
+
+## 27 Nov 2026 — standalone inlet exchange relation and solver source audit
+
+### Completed and verified
+
+- Reviewed the public source and license of the `stoiver/anuga_drainage` coupling candidate. The audit found a signed weir/orifice relation and separate surface, pipe-network, and coupling volume accounting. Its checked-in ANUGA environment targets 4.1.0 while this repository's benchmark pins 4.2.0; compatibility and reported outputs remain unreproduced.
+- Added `src/inlet-exchange.js`, a versioned single-inlet exchange calculation. It requires all hydraulic heads, geometry, gravity, coefficients, and head deadband as explicit inputs. It reports positive surface-to-network capture and negative network-to-surface surcharge, with a one-step cap preventing capture beyond caller-supplied surface storage.
+- Added unit checks for the free-weir and orifice equations, surcharge direction, dry/deadband/zero-width cases, availability capping, invalid inputs, and transfer handoff to the existing mass-accounting ledger. Clarified in code and documentation that the ledger balances supplied volumes but does not calculate hydraulic exchange.
+- Recorded the candidate audit, dependency/version mismatch, whole-second SWMM step behavior, smoothing timestep concern, and a published unsteady-surcharge limitation in `docs/SOLVER_FEASIBILITY.md`; added decision D-038.
+- `npm test -- --test-reporter=tap`: **114/114 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass** at existing `1e-7` tolerances; largest absolute observed mass-balance residual is `1.8735590856522322e-10 m³`.
+- `node --check` on the changed exchange/ledger source and tests: pass.
+
+### Implemented but not solver-verified
+
+- The relation is standalone and is not connected to the browser UI, rainfall model, ANUGA, SWMM, or any network state update. Unit tests check the implementation against the stated equation and accounting contract; they are not independent hydraulic validation.
+- No ANUGA or SWMM benchmark was run. The managed execution environment still has no solver packages/binary or cached artifacts; DNS configuration and outbound socket operations are unavailable here. This does not establish the host's network state outside the managed shell.
+- No browser acceptance or visual feature was part of this milestone.
+
+### Scientific, data, and security limits
+
+- Coefficients and geometry must be supplied and calibrated by future callers. The relation cannot determine inlet capture acceptance, pipe hydraulics, network surcharge availability, or transient head losses; the one-step surface-volume cap alone does not provide physically coupled flow.
+- The reviewed 2017 experimental paper reports that a steady exchange relation overestimated mean surcharge in its unsteady tests. Therefore this equation must not be presented as a transiently validated inlet model.
+- No municipal inlet data or restricted utility records were read or added. The restricted Ward 58 drawing remains excluded.
+
+### Files created or modified
+
+- Added `src/inlet-exchange.js` and `tests/inlet-exchange.test.mjs`.
+- Updated `src/coupling-ledger.js`, `tests/coupling-ledger.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`, `docs/SOLVER_FEASIBILITY.md`, and `docs/research/DECISION_LOG.md` (D-038).
+
+### Next engineering objective
+
+Restore or provision reviewed offline solver artifacts, then execute the existing ANUGA 100 m³ flat-rain case and EPA SWMM 150 m³ gross-rainfall case. Preserve their actual reports before building any adapter or physical coupling. In parallel, continue the simulation-to-rendering contract and seek browser acceptance without presenting synthetic scene geometry as surveyed reality.

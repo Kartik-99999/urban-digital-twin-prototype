@@ -34,7 +34,7 @@ npm run test:pdf-ingest
 
 It verifies PDFKit text extraction, source provenance, pending-review status, and consent/output safety checks. It also tries the Vision OCR path; this execution sandbox currently blocks Vision's model-cache access, so that check reports a skip here rather than a pass. See [document intake](docs/DOCUMENT_INGESTION.md) before processing any source PDF.
 
-Optional external solver smoke checks are prepared but need separately installed engines. The ANUGA check requires Python 3.10–3.14 and the pinned package in `requirements-solver.txt`; the SWMM check requires EPA's `runswmm` executable. Installation was attempted in the current environment, but DNS could not resolve PyPI or GitHub; neither external engine has been run. Commands, exact blocker, and scope limits are documented in [solver feasibility](docs/SOLVER_FEASIBILITY.md) and the [development progress log](docs/research/DEVELOPMENT_PROGRESS.md).
+Optional external solver smoke checks are prepared but need separately installed engines. The ANUGA check requires Python 3.10–3.14 and the pinned package in `requirements-solver.txt`; the SWMM check requires EPA's `runswmm` executable. Neither external engine has been run. The current managed shell has no configured DNS resolver, outbound DNS/socket operations are denied, and no solver artifacts are cached; this does not establish whether the host outside this execution environment has network access. Commands, exact diagnostics, and scope limits are documented in [solver feasibility](docs/SOLVER_FEASIBILITY.md) and the [development progress log](docs/research/DEVELOPMENT_PROGRESS.md).
 
 ## Implemented
 
@@ -50,7 +50,8 @@ Optional external solver smoke checks are prepared but need separately installed
 - Deterministic SHA-256 run manifests containing synthetic provenance, model version, parameters, and parent-run links.
 - Browser-local IndexedDB history for saving, reloading, and deleting scenario sets. Saved runs stay on the current browser/device and are not uploaded.
 - Portable JSON scenario bundles for baseline plus optional virtual-drain branch, with input fingerprint verification and replay against the current prototype model on export/import.
-- Solver-neutral coupled-volume ledger for surface/network exchange records, checking per-step and run-level mass balance and state continuity. It accounts for supplied transfer volumes; it does not compute hydraulic exchanges or run either solver.
+- Preliminary single-inlet bidirectional weir/orifice exchange calculation with explicit caller-supplied heads, geometry, gravity, coefficients, and deadband; an availability cap prevents the calculation from removing more surface volume than supplied. It is not connected to the rainfall UI, a pipe solver, or the current synthetic runoff model, and has no pilot calibration.
+- Solver-neutral coupled-volume ledger for surface/network exchange records, checking per-step and run-level mass balance and state continuity. It accounts for supplied transfer volumes and does not run either solver.
 - JSON screening summary with manifests, outputs, provenance, and limits.
 - Evidence-linked hydrology trace for rainfall inputs, water-balance terms, sampled depth/area outputs, and branch deltas. Road access, real pipe performance, groundwater, and downstream service effects are explicitly shown as not modeled.
 - Versioned synthetic simulation-to-rendering payload with explicit grid geometry, CRS/vertical-reference declarations, time axis, validation flags, and sample-based depth statistics.
@@ -58,7 +59,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - A macOS local-PDF candidate-record CLI using PDFKit text extraction and a Vision OCR fallback. It hashes the source PDF, retains per-page source anchors and text candidates, and marks records pending human review. It does not create infrastructure features, coordinates, dimensions, depths, or georeferencing. Native text extraction is verified; OCR execution is blocked by this environment's Vision model-cache sandbox restriction.
 - A browser-local page transcript review flow that requires the original PDF fingerprint to match the candidate record, records user decisions/corrections in a separate sidecar, and leaves both inputs unchanged. The review module is unit-tested; browser interactions have not been exercised here.
 - A local PDF-page georeferencing workflow inside document review. It requires a fingerprint-matched source PDF, accepts a separately rendered page raster, hashes the exact raster bytes locally, maps canvas clicks to original-image pixels, fits a projected affine transform from named control points, and exports a pending-review candidate after a user attestation. It does not render the PDF, verify the page match/CRS/rights, reproject, create a georeferenced raster, or promote map assets; browser interaction is not yet verified.
-- Water-balance, geometry, hyetograph, OSM/GeoJSON/KML import, solar-time transitions, street-camera movement, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
+- Water-balance, inlet-exchange equation, geometry, hyetograph, OSM/GeoJSON/KML import, solar-time transitions, street-camera movement, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
 
 ## What the simulation means
 
@@ -81,6 +82,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/scenario-store.js` — browser-local IndexedDB scenario history.
 - `src/scenario-bundle.js` — bounded JSON bundle import/export, manifest checks, and deterministic model replay.
 - `src/solver-benchmarks.js` — analytical limiting cases for water accounting and hyetograph timing.
+- `src/inlet-exchange.js` — caller-parameterized single-inlet weir/orifice exchange estimate and surface-availability cap; not a solver adapter.
 - `src/coupling-ledger.js` — per-step surface/network volume accounting contract for future solver adapters.
 - `src/hydrology-evidence.js` and `docs/HYDROLOGY_EVIDENCE_GRAPH.md` — versioned evidence links from synthetic run inputs to computed outputs and exact branch comparisons; not a city-wide consequence engine.
 - `docs/schemas/hydrology-evidence-graph.schema.json` — versioned evidence graph payload shape.
@@ -106,6 +108,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/app.js` — interaction state, scenario branch, timeline, local history, and export.
 - `src/styles.css` — responsive, city-first interface.
 - `tests/model.test.mjs` — calculation and geometry checks.
+- `tests/inlet-exchange.test.mjs` — free-weir, orifice, surcharge, deadband, overdraw cap, and equation-to-ledger accounting checks.
 - `tests/coupling-ledger.test.mjs` — dry, capture, surcharge, continuity, and malformed/unbalanced exchange checks.
 - `docs/research/` — initial feasibility research, roadmap, progress log, and proposed decisions.
 - `docs/DATA_REGISTER.md` — source metadata, access/licensing status, and data handling gates.
@@ -124,7 +127,7 @@ The reported water depths and affected areas describe only those synthetic input
 
 - No backend, database, PostGIS, server-side job queue, user accounts, or restricted-data controls.
 - No real municipal engineering data, document asset extraction, end-to-end map georeferencing, sensor feed, or source verification. Local PDF intake, transcript review, and a page-raster control-point candidate UI are implemented, but browser behavior, OCR execution, raster export/reprojection, independent check points, and asset promotion are not verified or implemented. Reviewed transcripts and georeference candidates do not become infrastructure assets.
-- No calibrated hydraulic solver, SWMM/ANUGA coupling, flood depth validation, uncertainty propagation, or multi-system cascading consequence engine. The rainfall report has a narrower evidence trace for the current synthetic model only.
+- No calibrated hydraulic solver, SWMM/ANUGA coupling, flood depth validation, uncertainty propagation, or multi-system cascading consequence engine. The standalone inlet relation is not connected to a hydraulic model and its coefficients are uncalibrated. The rainfall report has a narrower evidence trace for the current synthetic model only.
 - Scenario bundles only support this prototype's current synthetic model version and two-virtual-drain branch. Import checks the input fingerprint and replays the model, but bundles are user-editable and are not digitally signed.
 - No multi-user project history or backup service; IndexedDB can be cleared by the browser or operating system.
 - No open-source license has been assigned to this repository yet. The code, external services, map data, and any future datasets need a separate license review before public release.

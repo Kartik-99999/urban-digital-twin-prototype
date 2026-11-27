@@ -47,7 +47,7 @@ test("surface-to-network capture is booked once on both sides and cancels in the
   assert.equal(result.balances.surface.residualM3, 0);
   assert.equal(result.balances.network.residualM3, 0);
   assert.equal(result.balances.combined.residualM3, 0);
-  assert.match(result.scope, /does not calculate inlet capture/);
+  assert.match(result.scope, /does not calculate exchange flow/);
 });
 
 test("network-to-surface exchange is recorded without creating mass", () => {
