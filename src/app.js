@@ -25,6 +25,7 @@ import {
   parseDocumentCandidateRecord,
 } from "./document-review.js";
 import { initializePageGeoreferencingUI } from "./page-georeferencing-ui.js";
+import { formatIndiaLocalTime } from "./environment-cycle.js";
 
 const $ = (selector) => document.querySelector(selector);
 const grid = createSyntheticGrid();
@@ -1045,6 +1046,15 @@ scene = new MapScene({
       updateMode(state.mode, { skipDialog: true });
     }
   },
+  onEnvironmentChange: ({ mode, date }) => {
+    const button = $("#lightingToggle");
+    const localTime = formatIndiaLocalTime(date);
+    const night = mode === "night";
+    button.textContent = night ? "☾" : "☼";
+    button.setAttribute("aria-pressed", String(night));
+    button.setAttribute("aria-label", night ? "Switch scene lighting to daytime" : "Switch scene lighting to nighttime");
+    button.title = `View-only solar lighting · ${localTime} IST · ${night ? "switch to day" : "switch to night"}`;
+  },
 });
 $("#streetMode").disabled = !scene.streetNavigationAvailable;
 $("#streetMode").title = scene.streetNavigationAvailable
@@ -1313,6 +1323,7 @@ elements.playButton.addEventListener("click", () => {
 $("#zoomIn").addEventListener("click", () => scene.zoom(1));
 $("#zoomOut").addEventListener("click", () => scene.zoom(-1));
 $("#resetView").addEventListener("click", () => scene.resetView());
+$("#lightingToggle").addEventListener("click", () => scene.toggleSolarLighting());
 $("#streetMode").addEventListener("click", () => {
   if (!scene.toggleStreetNavigation()) {
     elements.modeNote.textContent = "Street view requires the Cesium renderer; the local illustration is not navigable in 3D";

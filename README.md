@@ -42,6 +42,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - Local fallback scene if the Cesium runtime or map tiles are unavailable.
 - Surface, synthetic underground, synthetic terrain, and surface-water modes.
 - Cesium first-person street mode with mouse look, WASD/arrow movement, walk/run pace, bounded pilot-area navigation, and a reduced overlay HUD. It uses the ellipsoid surface with no collision or surveyed ground elevation.
+- View-only Chennai day/night transition driven by Cesium's sun and atmosphere lighting at 16:00 and 20:30 IST. It does not affect scenarios or simulation results; the local fallback applies only a decorative night tint.
 - Deterministic 32 × 32 synthetic elevation and land-cover grid at 8 m cell spacing.
 - Depth-aware excavation editor with a dimensioned Cesium ellipsoid cutaway where supported, a schematic canvas cutaway, and depth-positioned traces of the synthetic utility segments that intersect the cut. Geometry checks use the same rotated footprint as the display. Neither preview models soil or certifies safety.
 - Rainfall input with duration and four six-interval temporal profiles (uniform, early burst, mid-event peak, late burst), per-cell infiltration, synthetic inlet capacity, and coarse terrain-directed surface routing.
@@ -57,7 +58,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - A macOS local-PDF candidate-record CLI using PDFKit text extraction and a Vision OCR fallback. It hashes the source PDF, retains per-page source anchors and text candidates, and marks records pending human review. It does not create infrastructure features, coordinates, dimensions, depths, or georeferencing. Native text extraction is verified; OCR execution is blocked by this environment's Vision model-cache sandbox restriction.
 - A browser-local page transcript review flow that requires the original PDF fingerprint to match the candidate record, records user decisions/corrections in a separate sidecar, and leaves both inputs unchanged. The review module is unit-tested; browser interactions have not been exercised here.
 - A local PDF-page georeferencing workflow inside document review. It requires a fingerprint-matched source PDF, accepts a separately rendered page raster, hashes the exact raster bytes locally, maps canvas clicks to original-image pixels, fits a projected affine transform from named control points, and exports a pending-review candidate after a user attestation. It does not render the PDF, verify the page match/CRS/rights, reproject, create a georeferenced raster, or promote map assets; browser interaction is not yet verified.
-- Water-balance, geometry, hyetograph, OSM/GeoJSON/KML import, street-camera movement, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
+- Water-balance, geometry, hyetograph, OSM/GeoJSON/KML import, solar-time transitions, street-camera movement, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
 
 ## What the simulation means
 
@@ -89,6 +90,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/kml-import.js` — bounded, entity-safe OGC KML 2.2 vector parser; maps geometry, ExtendedData, and altitude-mode declarations into visual-only GeoJSON without following links.
 - `src/excavation-geometry.js` — shared local-metre excavation footprint and cutaway geometry used by conflict screening and rendering.
 - `src/street-navigation.js` — deterministic first-person movement in the shared WGS 84 local ENU frame with pilot-area bounds.
+- `src/environment-cycle.js` — Chennai-local day/night scene time targets, transition easing, and IST display formatting.
 - `src/geodesy.js` — dependency-free WGS 84 geodetic, ECEF, and local ENU transformations.
 - `scripts/ingest-authorized-pdf.swift` — local macOS PDF text/OCR candidate-record intake; requires explicit user authorization attestation.
 - `docs/DOCUMENT_INGESTION.md` and `docs/schemas/source-document-record.schema.json` — PDF intake semantics and versioned record contract.

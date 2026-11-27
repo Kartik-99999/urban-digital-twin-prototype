@@ -4,6 +4,7 @@ import { stepStreetPose } from "./street-navigation.js";
 import { createExcavationAssetTraces, createExcavationCutaway } from "./excavation-geometry.js";
 import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
 import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
+import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
 const STUDY_FRAME = createWgs84EnuFrame({
@@ -147,13 +148,18 @@ function createBuildingFootprints() {
 }
 
 export class MapScene {
-  constructor({ container, canvas, errorBanner, grid, onPick, onStreetModeChange = () => {} }) {
+  constructor({ container, canvas, errorBanner, grid, onPick, onStreetModeChange = () => {}, onEnvironmentChange = () => {} }) {
     this.container = container;
     this.canvas = canvas;
     this.errorBanner = errorBanner;
     this.grid = grid;
     this.onPick = onPick;
     this.onStreetModeChange = onStreetModeChange;
+    this.onEnvironmentChange = onEnvironmentChange;
+    this.environmentMode = "day";
+    this.environmentTimeMs = createPilotSolarTargetDate(new Date(), "day").getTime();
+    this.fallbackNightFactor = 0;
+    this.environmentFrameHandle = null;
     this.buildings = createBuildingFootprints();
     this.mode = "surface";
     this.drains = [];
@@ -201,6 +207,7 @@ export class MapScene {
     this.resizeObserver.observe(container);
     this.canvas.addEventListener("click", (event) => this.handleFallbackPick(event));
     this.initialize();
+    this.onEnvironmentChange({ mode: this.environmentMode, date: new Date(this.environmentTimeMs) });
   }
 
   initialize() {
@@ -237,8 +244,13 @@ export class MapScene {
       sceneMode: Cesium.SceneMode.SCENE3D,
     });
     this.viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#66726c");
-    this.viewer.scene.globe.enableLighting = false;
-    this.viewer.scene.globe.showGroundAtmosphere = false;
+    this.viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(this.environmentTimeMs));
+    this.viewer.clock.shouldAnimate = false;
+    this.viewer.scene.globe.enableLighting = true;
+    this.viewer.scene.globe.dynamicAtmosphereLighting = true;
+    this.viewer.scene.globe.dynamicAtmosphereLightingFromSun = true;
+    this.viewer.scene.globe.showGroundAtmosphere = true;
+    this.viewer.scene.atmosphere.dynamicLighting = Cesium.DynamicAtmosphereLightingType.SUNLIGHT;
     this.viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#121c19");
     this.viewer.scene.screenSpaceCameraController.minimumZoomDistance = 130;
     this.viewer.scene.screenSpaceCameraController.maximumZoomDistance = 50000;
@@ -702,6 +714,54 @@ export class MapScene {
     this.viewer.scene.requestRender();
   }
 
+  toggleSolarLighting() {
+    const nextMode = this.environmentMode === "day" ? "night" : "day";
+    const currentDate = this.viewer && !this.fallbackVisible
+      ? window.Cesium.JulianDate.toDate(this.viewer.clock.currentTime)
+      : new Date(this.environmentTimeMs);
+    const targetDate = createPilotSolarTargetDate(currentDate, nextMode);
+    const startTimeMs = currentDate.getTime();
+    const endTimeMs = targetDate.getTime();
+    const startNightFactor = this.fallbackNightFactor;
+    const endNightFactor = nextMode === "night" ? 1 : 0;
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    if (this.environmentFrameHandle !== null) cancelAnimationFrame(this.environmentFrameHandle);
+    this.environmentFrameHandle = null;
+    this.environmentMode = nextMode;
+    this.onEnvironmentChange({ mode: nextMode, date: targetDate });
+
+    const applyTime = (timestamp, nightFactor) => {
+      this.environmentTimeMs = timestamp;
+      this.fallbackNightFactor = nightFactor;
+      if (this.viewer) {
+        this.viewer.clock.currentTime = window.Cesium.JulianDate.fromDate(new Date(timestamp));
+        this.viewer.scene.requestRender();
+      }
+      if (this.fallbackVisible) this.drawFallback();
+    };
+
+    if (reducedMotion || Math.abs(endTimeMs - startTimeMs) < 1) {
+      applyTime(endTimeMs, endNightFactor);
+      return this.environmentMode;
+    }
+
+    const durationMs = 1_800;
+    let animationStart = null;
+    const animate = (frameTime) => {
+      if (animationStart === null) animationStart = frameTime;
+      const progress = Math.max(0, Math.min(1, (frameTime - animationStart) / durationMs));
+      const eased = easeEnvironmentTransition(progress);
+      applyTime(
+        startTimeMs + (endTimeMs - startTimeMs) * eased,
+        startNightFactor + (endNightFactor - startNightFactor) * eased,
+      );
+      if (progress < 1) this.environmentFrameHandle = requestAnimationFrame(animate);
+      else this.environmentFrameHandle = null;
+    };
+    this.environmentFrameHandle = requestAnimationFrame(animate);
+    return this.environmentMode;
+  }
+
   setDrains(drains) {
     this.drains = drains;
     if (this.viewer && !this.fallbackVisible) this.addSyntheticDrains(drains);
@@ -1152,6 +1212,13 @@ export class MapScene {
     const vignette = context.createRadialGradient(width * 0.5, height * 0.5, Math.min(width, height) * 0.22, width * 0.5, height * 0.5, Math.max(width, height) * 0.72);
     vignette.addColorStop(0, "rgba(0,0,0,0)");
     vignette.addColorStop(1, "rgba(2,7,6,.54)");
+    if (this.fallbackNightFactor > 0) {
+      context.save();
+      context.globalCompositeOperation = "multiply";
+      context.fillStyle = `rgba(12, 20, 42, ${Math.min(0.72, this.fallbackNightFactor * 0.72)})`;
+      context.fillRect(0, 0, width, height);
+      context.restore();
+    }
     context.fillStyle = vignette;
     context.fillRect(0, 0, width, height);
   }
@@ -1187,6 +1254,8 @@ export class MapScene {
 
   destroy() {
     if (this.streetMode) this.exitStreetNavigation({ reason: "destroy", animate: false });
+    if (this.environmentFrameHandle !== null) cancelAnimationFrame(this.environmentFrameHandle);
+    this.environmentFrameHandle = null;
     this.resizeObserver.disconnect();
     window.removeEventListener("keydown", this.handleStreetKeyDown);
     window.removeEventListener("keyup", this.handleStreetKeyUp);

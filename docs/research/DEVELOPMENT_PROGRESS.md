@@ -484,3 +484,38 @@ Run browser acceptance of PDF review and page georeferencing, including raster l
 ### Next engineering objective
 
 Use the importer to make the pilot data workflow more practical without inventing a dataset: add offline format conformance fixtures derived from specification examples, then continue the renderer workstream toward an importable editable neighborhood scene. Browser acceptance should be repeated only when the environment can launch Chromium and bind localhost; solver installation should be retried only when a supported package source becomes available.
+
+## 27 Nov 2026 — view-only solar lighting transition
+
+### Completed and verified
+
+- Added a map-control toggle that moves the scene clock between 16:00 and 20:30 Asia/Kolkata on the current local calendar date. Cesium's sun-driven globe and atmosphere lighting follow the resulting date/time; the fixed day preset makes the pilot scene reproducible for demos.
+- The 1.8-second time transition uses smoothstep easing and observes `prefers-reduced-motion`. Rapid toggles cancel the prior animation. The fallback renderer receives a dark blue tint only; it does not claim solar shading or real night lighting.
+- Lighting remains presentation state. It does not modify rainfall/scenario manifests, simulation payloads, or scientific outputs.
+- Added four unit tests for India local-time conversion, UTC date rollover, bounded easing, and invalid inputs.
+- `npm test`: **88/88 pass**.
+- `npm run benchmark`: **3/3 synthetic analytical accounting cases pass**. Largest absolute mass-balance residual: `1.8735590856522322e-10 m³`; these closed flat-grid checks do not validate hydraulics.
+- `node --check src/map-scene.js`, `node --check src/app.js`, `node --check src/environment-cycle.js`, and `git diff --check`: pass.
+
+### Implemented but not browser-verified
+
+- The Cesium API calls are checked against the current official `Globe`, `Atmosphere`, and `SkyAtmosphere` API documentation, but the application control, sky/ground appearance, imagery darkness, rendering cost, and fallback appearance were not exercised in Chromium in this environment.
+
+### Limits and blockers
+
+- This adds globe/atmosphere sun lighting and fixed local-time presets. It does not implement city light sources, window lights, calibrated shadows, clouds, rain, wet-road effects, or weather-dependent visual materials.
+- The approximate Royapuram anchor and all building/terrain objects remain synthetic or context-only. No photorealistic asset, surveyed terrain, or municipal dataset was added.
+- The existing browser acceptance and external ANUGA/SWMM solver gates remain outstanding.
+
+### Files created or modified
+
+- Added `src/environment-cycle.js` and `tests/environment-cycle.test.mjs`.
+- Updated `src/map-scene.js`, `src/app.js`, `index.html`, `src/styles.css`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, `docs/research/ROADMAP.md`, and `docs/research/DECISION_LOG.md` (D-034).
+
+### Research record
+
+- Cesium's current official documentation describes `Globe.enableLighting`, sun-directed dynamic atmosphere lighting, and scene atmosphere lighting. References are linked from `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`.
+
+### Next engineering objective
+
+Browser-review the lighting control at globe and neighborhood scales when the browser environment is available. Continue with an editable, clearly attributed pilot neighborhood and improve the renderer using licensed or explicitly synthetic geometry, then measure visual performance on actual hardware. Keep the external solver gate and authorized Chennai data access independent from this workstream.

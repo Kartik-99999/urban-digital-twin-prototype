@@ -10,6 +10,8 @@ The rainfall report now renders and exports a versioned evidence graph for synth
 
 **Geospatial intake update:** the local review-and-attest vector workflow now includes a bounded OGC KML 2.2 subset alongside GeoJSON and OSM XML. It converts Point, LineString, Polygon, and MultiGeometry Placemark contents into session-only visual GeoJSON. Source rights remain per-file user claims; styles, raster overlays, tracks, and remote resources are not loaded, and KML altitude values do not enter simulation.
 
+**Rendering update:** the Cesium scene now has a view-only solar lighting transition between 16:00 and 20:30 India Standard Time. It uses sun-driven globe and atmosphere lighting and a decorative fallback tint; it does not modify scenario or scientific data. The renderer remains browser-unverified and has no authored night lights, weather, or photogrammetric city assets.
+
 ## Phase 0 — permission and feasibility gates (1–2 weeks)
 
 **Goal:** confirm that a pilot can be built lawfully and with enough evidence to support a responsible demonstration.
