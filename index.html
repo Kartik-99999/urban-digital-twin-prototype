@@ -157,6 +157,41 @@
               <div id="documentPageReviewList" class="document-page-review-list" aria-live="polite"></div>
             </section>
           </div>
+          <details id="pageGeoreferenceWorkspace" class="page-georeference-workspace">
+            <summary>Register this page to projected coordinates</summary>
+            <p class="page-georeference-intro">Select a raster rendered from the currently displayed PDF page, then add at least three control points. The image hash is computed locally. CRS, renderer settings, control coordinates, page correspondence, and authorization remain user claims; the exported candidate is not a verified map layer.</p>
+            <div class="page-georeference-grid">
+              <section class="page-georeference-image-pane" aria-label="Page raster control-point picker">
+                <div class="page-georeference-file-row"><label for="pageGeoreferenceRaster">Page raster PNG, JPEG, or WebP<input id="pageGeoreferenceRaster" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" /></label><span id="pageGeoreferenceRasterStatus">No page raster selected</span></div>
+                <canvas id="pageGeoreferenceCanvas" hidden tabindex="0" role="img" aria-label="Rendered PDF page. Click to set pixel coordinates for a control point."></canvas>
+                <p class="page-georeference-image-note">Click the raster to fill pixel coordinates, or enter them below. Pixel coordinates refer to this exact image and use a top-left origin.</p>
+              </section>
+              <section class="page-georeference-controls" aria-label="Georeference control points and reference system">
+                <div class="page-georeference-fields">
+                  <label>Projected CRS identifier<input id="pageGeoreferenceCrs" type="text" maxlength="256" placeholder="EPSG:32644" /></label>
+                  <label>Coordinate units<select id="pageGeoreferenceUnits"><option value="m">Metres</option><option value="ft">Feet</option><option value="US survey ft">US survey feet</option></select></label>
+                  <label>First axis name<input id="pageGeoreferenceAxis1" type="text" maxlength="64" value="easting" /></label>
+                  <label>Second axis name<input id="pageGeoreferenceAxis2" type="text" maxlength="64" value="northing" /></label>
+                  <label>Rasterization engine<input id="pageGeoreferenceEngine" type="text" maxlength="128" placeholder="PDF renderer name" /></label>
+                  <label>Engine version<input id="pageGeoreferenceEngineVersion" type="text" maxlength="64" placeholder="Version" /></label>
+                  <label>PDF page box<select id="pageGeoreferencePageBox"><option value="media-box">Media box</option><option value="crop-box">Crop box</option><option value="trim-box">Trim box</option><option value="bleed-box">Bleed box</option><option value="art-box">Art box</option></select></label>
+                  <label>Render DPI<input id="pageGeoreferenceDpi" type="number" min="0.01" max="2400" step="any" value="300" /></label>
+                  <label>Rotation applied<select id="pageGeoreferenceRotation"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+                </div>
+                <div class="page-georeference-fields page-georeference-point-fields">
+                  <label>Control point reference<input id="pageGeoreferenceReference" type="text" maxlength="1000" placeholder="Survey marker, grid crossing…" /></label>
+                  <label>Pixel x<input id="pageGeoreferencePixelX" type="number" min="0" step="any" /></label>
+                  <label>Pixel y<input id="pageGeoreferencePixelY" type="number" min="0" step="any" /></label>
+                  <label><span id="pageGeoreferenceAxis1Label">Easting</span><input id="pageGeoreferenceCoordinateX" type="number" step="any" /></label>
+                  <label><span id="pageGeoreferenceAxis2Label">Northing</span><input id="pageGeoreferenceCoordinateY" type="number" step="any" /></label>
+                </div>
+                <button type="button" class="history-export" id="addPageGeoreferenceControl" disabled>Add control point</button>
+                <div id="pageGeoreferenceControlList" class="page-georeference-control-list" aria-live="polite"></div>
+              </section>
+            </div>
+            <label class="document-review-attestation page-georeference-attestation"><input type="checkbox" id="pageGeoreferenceAttestation" /> I confirm this raster is the selected PDF page and I am authorized to create a local georeferencing candidate from it.</label>
+            <div class="page-georeference-footer"><span id="pageGeoreferenceStatus" role="status" aria-live="polite">Select the raster for the current PDF page.</span><button type="button" class="modal-primary" id="exportPageGeoreference" disabled>Fit and export candidate <span>↗</span></button></div>
+          </details>
           <label class="document-review-attestation"><input type="checkbox" id="documentReviewAttestation" /> I compared every page against this fingerprint-matched PDF and am authorized to retain this local review sidecar.</label>
           <div class="document-review-footer"><span id="documentReviewCount">0 / 0 pages reviewed</span><button type="button" class="modal-primary" id="exportDocumentReview" disabled>Export review sidecar <span>↗</span></button></div>
           <p class="document-review-caveat">This records a user attestation only. It does not authenticate the reviewer, verify rights or engineering facts, or georeference the drawing. The source PDF and candidate record remain unchanged.</p>

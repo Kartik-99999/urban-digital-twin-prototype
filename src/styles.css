@@ -196,6 +196,35 @@ button { color: inherit; }
 .document-review-caveat { margin: 0; color: #9ca69f; font-size: 9px; line-height: 1.45; }
 #recordDocumentPageReview:disabled, #exportDocumentReview:disabled { opacity: .4; cursor: not-allowed; }
 
+.page-georeference-workspace { padding: 10px; border: 1px solid rgba(120,219,208,.2); border-radius: 3px; background: rgba(120,219,208,.025); }
+.page-georeference-workspace > summary { color: var(--cyan); cursor: pointer; font: 9px var(--mono); letter-spacing: .06em; }
+.page-georeference-intro { max-width: 900px; margin: 9px 0; color: #a8b2aa; font-size: 9px; line-height: 1.5; }
+.page-georeference-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 10px; }
+.page-georeference-image-pane, .page-georeference-controls { min-width: 0; padding: 9px; border: 1px solid rgba(226,240,225,.12); background: rgba(3,9,8,.28); }
+.page-georeference-file-row { display: grid; gap: 6px; color: #9eaca1; font: 8px var(--mono); overflow-wrap: anywhere; }
+.page-georeference-file-row label { display: grid; gap: 6px; }
+.page-georeference-file-row input { width: 100%; color: #c4d0c6; font: 9px var(--sans); }
+.page-georeference-file-row span { color: var(--cyan); font: 7px var(--mono); }
+#pageGeoreferenceCanvas { display: block; max-width: 100%; height: auto; margin: 9px auto; border: 1px solid rgba(226,240,225,.15); background: #101816; cursor: crosshair; }
+#pageGeoreferenceCanvas[hidden] { display: none; }
+.page-georeference-image-note { margin: 6px 0 0; color: #839188; font-size: 8px; line-height: 1.5; }
+.page-georeference-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.page-georeference-fields label { display: grid; min-width: 0; gap: 4px; color: #9eaca1; font: 7px var(--mono); }
+.page-georeference-fields input, .page-georeference-fields select { width: 100%; min-width: 0; height: 31px; padding: 0 6px; border: 1px solid rgba(226,240,225,.14); border-radius: 2px; outline: 0; color: #e0e8e0; background: #17211e; font: 9px var(--sans); }
+.page-georeference-fields input:focus, .page-georeference-fields select:focus { border-color: rgba(120,219,208,.55); }
+.page-georeference-point-fields { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 8px; }
+#addPageGeoreferenceControl { margin: 8px 0; padding: 7px 9px; }
+#addPageGeoreferenceControl:disabled, #exportPageGeoreference:disabled { opacity: .4; cursor: not-allowed; }
+.page-georeference-control-list { display: grid; gap: 4px; max-height: 120px; overflow: auto; }
+.page-georeference-control-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 5px 6px; border: 1px solid rgba(226,240,225,.1); color: #a8b5aa; font: 7px var(--mono); }
+.page-georeference-control-item span { min-width: 0; overflow-wrap: anywhere; }
+.page-georeference-control-item button { padding: 5px 7px; border: 1px solid rgba(226,240,225,.16); color: #a8b5aa; background: transparent; cursor: pointer; font: inherit; }
+.page-georeference-control-item button:hover { border-color: var(--warning); color: var(--warning); }
+.page-georeference-attestation { margin-top: 9px; }
+.page-georeference-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.page-georeference-footer > span { color: #b4c1b6; font: 8px/1.5 var(--mono); }
+.page-georeference-footer .modal-primary { flex: 0 0 auto; }
+
 @media (max-width: 760px) {
   .evidence-node-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .evidence-comparison dl { grid-template-columns: minmax(85px,1fr) 1fr; }
@@ -210,6 +239,10 @@ button { color: inherit; }
   #documentPdfPreview { height: 32vh; min-height: 220px; }
   .document-review-footer { align-items: flex-start; flex-direction: column; }
   .document-review-summary { font-size: 7px; }
+  .page-georeference-grid { grid-template-columns: minmax(0, 1fr); }
+  .page-georeference-point-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-georeference-point-fields label:first-child { grid-column: 1 / -1; }
+  .page-georeference-footer { align-items: flex-start; flex-direction: column; }
 }
 .geojson-layer-item button { padding: 6px 7px; border: 1px solid rgba(226,240,225,.16); border-radius: 2px; color: #a7b6ad; background: transparent; cursor: pointer; font: 7px var(--mono); }
 .geojson-layer-item button:hover { border-color: var(--cyan); color: var(--cyan); }

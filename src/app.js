@@ -23,6 +23,7 @@ import {
   matchesRecordedDocumentPageReview,
   parseDocumentCandidateRecord,
 } from "./document-review.js";
+import { initializePageGeoreferencingUI } from "./page-georeferencing-ui.js";
 
 const $ = (selector) => document.querySelector(selector);
 const grid = createSyntheticGrid();
@@ -80,6 +81,11 @@ let scene;
 let pendingGeoJsonImport = null;
 let documentReviewSession = null;
 let documentReviewLoadEpoch = 0;
+const pageGeoreferencingUI = initializePageGeoreferencingUI({
+  root: dialogs.documentReview,
+  hashBytes,
+  downloadText,
+});
 
 function openDialog(dialog) {
   if (!dialog.open) dialog.showModal();
@@ -164,6 +170,7 @@ function clearDocumentReviewState(message = null) {
   documentReviewLoadEpoch += 1;
   if (documentReviewSession?.pdfUrl) URL.revokeObjectURL(documentReviewSession.pdfUrl);
   documentReviewSession = null;
+  pageGeoreferencingUI.reset();
   $("#documentReviewWorkspace").hidden = true;
   $("#documentReviewSummary").replaceChildren();
   $("#documentPageReviewList").replaceChildren();
@@ -248,6 +255,7 @@ function showDocumentReviewPage(index) {
   documentReviewSession.currentPageIndex = nextIndex;
   const page = record.pages[nextIndex];
   const pageNumber = page.pageNumber;
+  pageGeoreferencingUI.updatePageContext({ pageNumber, sourcePdfSha256: documentReviewSession.sourcePdfSha256 });
   const draft = documentReviewSession.drafts.get(pageNumber) || documentReviewSession.reviews.get(pageNumber);
   $("#documentPageReadout").textContent = `PAGE ${pageNumber} / ${record.document.pageCount} · LABEL ${page.pageLabel}`;
   $("#documentPreviousPage").disabled = nextIndex === 0;

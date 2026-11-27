@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urban-digital-twin:schema:page-georeference-candidate:1",
+  "title": "PDF Page Georeference Candidate",
+  "description": "User-control-point affine fit with residual diagnostics; not a verified geospatial layer.",
+  "type": "object",
+  "required": ["format", "version", "status", "sourcePage", "targetReference", "method", "geotransform", "controlPoints", "diagnostics", "createdAt", "provenance"],
+  "properties": {
+    "format": { "const": "urban-page-georeference-candidate" },
+    "version": { "const": 1 },
+    "status": { "const": "candidate-needs-human-review" },
+    "sourcePage": {
+      "type": "object",
+      "required": ["pageNumber", "widthPx", "heightPx", "pixelOrigin", "sourcePdfSha256", "pageRasterSha256", "rasterization"],
+      "properties": {
+        "pageNumber": { "type": "integer", "minimum": 1 },
+        "widthPx": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "heightPx": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "pixelOrigin": { "const": "top-left; x right, y down; page edges span [0,width] × [0,height]" },
+        "sourcePdfSha256": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+        "pageRasterSha256": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+        "rasterization": {
+          "type": "object",
+          "required": ["engine", "engineVersion", "pageBox", "dpi", "rotationDegrees", "metadataClaimsVerified"],
+          "properties": {
+            "engine": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "engineVersion": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "pageBox": { "enum": ["media-box", "crop-box", "trim-box", "bleed-box", "art-box"] },
+            "dpi": { "type": "number", "exclusiveMinimum": 0, "maximum": 2400 },
+            "rotationDegrees": { "enum": [0, 90, 180, 270] },
+            "metadataClaimsVerified": { "const": false }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "targetReference": {
+      "type": "object",
+      "required": ["kind", "horizontalCrs", "units", "axisOrder", "metadataClaimsVerified"],
+      "properties": {
+        "kind": { "const": "projected" },
+        "horizontalCrs": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "units": { "enum": ["m", "ft", "US survey ft"] },
+        "axisOrder": { "type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 64 } },
+        "metadataClaimsVerified": { "const": false }
+      },
+      "additionalProperties": false
+    },
+    "method": {
+      "type": "object",
+      "required": ["type", "weighting", "outlierRejection", "geotransformOrder"],
+      "properties": {
+        "type": { "const": "2d-affine-least-squares" },
+        "weighting": { "const": "equal-weight control points" },
+        "outlierRejection": { "const": "none" },
+        "geotransformOrder": { "const": ["originX", "pixelX", "lineX", "originY", "pixelY", "lineY"] }
+      },
+      "additionalProperties": false
+    },
+    "geotransform": { "type": "array", "minItems": 6, "maxItems": 6, "items": { "type": "number" } },
+    "controlPoints": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": ["id", "reference", "pixel", "coordinate", "residual"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "reference": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "pixel": { "$ref": "#/$defs/point" },
+          "coordinate": { "$ref": "#/$defs/point" },
+          "residual": {
+            "type": "object",
+            "required": ["id", "residualX", "residualY", "residualDistance"],
+            "properties": {
+              "id": { "type": "string" },
+              "residualX": { "type": "number" },
+              "residualY": { "type": "number" },
+              "residualDistance": { "type": "number", "minimum": 0 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "required": ["controlPointCount", "degreesOfFreedom", "rmsControlResidual", "maximumControlResidual", "units", "sourceDesignRankRatio", "linearDeterminant", "residualMeaning", "independentCheckPoints"],
+      "properties": {
+        "controlPointCount": { "type": "integer", "minimum": 3, "maximum": 256 },
+        "degreesOfFreedom": { "type": "integer", "minimum": 0 },
+        "rmsControlResidual": { "type": "number", "minimum": 0 },
+        "maximumControlResidual": { "type": "number", "minimum": 0 },
+        "units": { "enum": ["m", "ft", "US survey ft"] },
+        "sourceDesignRankRatio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "linearDeterminant": { "type": "number" },
+        "residualMeaning": { "type": "string" },
+        "independentCheckPoints": { "const": 0 }
+      },
+      "additionalProperties": false
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "provenance": {
+      "type": "object",
+      "required": ["controlPointClaimsVerified", "sourceRightsVerified", "sourcePageRasterMatchesPdfAttested", "localGeoreferencingAuthorizedAttested", "authorizationAttestedAt", "verticalDatum", "assetPromotionAllowed"],
+      "properties": {
+        "controlPointClaimsVerified": { "const": false },
+        "sourceRightsVerified": { "const": false },
+        "sourcePageRasterMatchesPdfAttested": { "type": "boolean" },
+        "localGeoreferencingAuthorizedAttested": { "type": "boolean" },
+        "authorizationAttestedAt": { "type": ["string", "null"], "format": "date-time" },
+        "verticalDatum": { "type": "null" },
+        "assetPromotionAllowed": { "const": false }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

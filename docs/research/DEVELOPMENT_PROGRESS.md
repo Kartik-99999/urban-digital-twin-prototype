@@ -413,3 +413,36 @@ Run browser acceptance of both local document review and the evidence-trace repo
 
 - The local Python pip cache, Homebrew cache, and `/private/tmp` contain no matching ANUGA/SWMM artifacts. Shell DNS still prevents retrieving package/source files; neither solver was installed or executed. No new solver result is claimed.
 - Once access is available, run the benchmark inputs, inspect full reports and numerical warnings, and preserve exact environment/version outputs before writing adapters or coupling code.
+
+## 27 Nov 2026 — page georeference control workflow
+
+### Completed and verified
+
+- Added a browser-local page georeferencing panel to the fingerprint-matched PDF review dialog. It accepts a separately rendered PNG/JPEG/WebP page image, hashes the exact selected bytes, records original raster dimensions, and limits input to 40 MiB, 25 megapixels, and 20,000 pixels per side.
+- The raster is previewed on a bounded canvas. Clicks map back to original image pixel coordinates; users can add named control points with projected coordinates and declared CRS, units, axes, renderer, page box, DPI, and rotation.
+- The current page number and source PDF SHA-256 come from the verified PDF review session. Page changes, clearing the review, and closing the dialog clear the local raster and control points. No file is uploaded or persisted.
+- Export requires at least three control points and an explicit user attestation for page correspondence and local processing authorization. Output remains `candidate-needs-human-review`; source rights, CRS and coordinate claims remain unverified, and asset promotion is disabled.
+- Added controller tests using mocked browser APIs for raster loading, canvas pixel selection, candidate export, PDF/raster fingerprint binding, attestation, and cleanup on page change. Added static checks that required UI IDs exist in `index.html`.
+- `node --test tests/page-georeferencing.test.mjs tests/page-georeferencing-ui.test.mjs`: 11 tests pass. `node --check` passes for the application, new UI module, and test module. `git diff --check` passes.
+- `npm test`: **78/78 pass**. The three analytical flat-grid cases pass with maximum absolute volume residual `1.8735590856522322e-10 m³`. These are accounting checks, not hydraulic validation.
+- `npm run test:pdf-ingest` passes local text/provenance and safety checks; Vision OCR is explicitly skipped because the sandbox denies access to the model cache.
+
+### Implemented but not browser-verified
+
+- Attempted browser acceptance with the installed Playwright 1.60.0 Chromium headless runtime. Chromium terminated before page creation with macOS `bootstrap_check_in org.chromium.Chromium.MachPortRendezvousServer … Permission denied (1100)`. A local HTTP server attempt also failed with `PermissionError: [Errno 1] Operation not permitted` while binding port 4173. The actual browser PDF viewer, image decoder, canvas rendering, responsive layout, dialog lifecycle, and download interaction therefore remain unverified. The controller test uses mocked browser APIs; it verifies state logic but does not establish browser compatibility or visual quality.
+- The UI does not render pages from PDFs; users must supply a separately rendered image. Raster-to-page correspondence, renderer settings, CRS, coordinate control sources, authorization, and source rights are user claims.
+
+### Limits and blockers
+
+- The affine fit and its residuals use synthetic test controls only. There are no independent check points, real georeferenced documents, coordinate reprojection, raster writer, or map-layer promotion path.
+- No authorized municipal infrastructure datasets or restricted Ward 58 drawing were used.
+- External ANUGA/SWMM installation and execution remain blocked by package-source access conditions recorded above; no solver result or physical hydraulic coupling is claimed.
+
+### Files created or modified
+
+- Added `src/page-georeferencing-ui.js`, `src/page-georeferencing.js`, `tests/page-georeferencing-ui.test.mjs`, `tests/page-georeferencing.test.mjs`, `docs/PAGE_GEOREFERENCING.md`, and `docs/schemas/page-georeference-candidate.schema.json`.
+- Updated `index.html`, `src/app.js`, `src/styles.css`, `README.md`, `docs/ARCHITECTURE.md`, `docs/DOCUMENT_INGESTION.md`, `docs/research/ROADMAP.md`, and `docs/research/DECISION_LOG.md` (D-031 and D-032).
+
+### Next engineering objective
+
+Run browser acceptance of PDF review and page georeferencing, including raster load, pixel selection, page-change cleanup, and candidate download. In parallel, continue the rendering workstream with a measurable camera/environment improvement or importable neighborhood data layer; keep solver work gated on a supported package source and never treat this local document workflow as verified geographic infrastructure.
