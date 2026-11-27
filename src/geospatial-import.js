@@ -1,3 +1,5 @@
+import { inverseWgs84Utm } from "./utm.js";
+
 const MAX_TEXT_LENGTH = 20_000_000;
 const MAX_FEATURES = 10_000;
 const MAX_POSITIONS = 250_000;
@@ -10,7 +12,9 @@ const EXTRACTION_METHODS = new Set([
   "unknown", "survey-export", "direct-gis-export", "manual-digitization",
   "ocr-vectorization", "remote-sensing", "osm-extract",
 ]);
-const PROCESSING_METHODS = new Set(["geojson-parser", "osm-xml-0.6-parser", "kml-2.2-parser"]);
+const PROCESSING_METHODS = new Set([
+  "geojson-parser", "geojson-utm44n-inverse-v1", "osm-xml-0.6-parser", "kml-2.2-parser",
+]);
 let importSequence = 0;
 
 function object(value, label) {
@@ -93,18 +97,78 @@ function normalizeCollection(parsed) {
 }
 
 function validateCrs(parsed) {
-  if (!parsed.crs) return "OGC:CRS84";
+  if (!parsed.crs) return { source: "OGC:CRS84", operation: "identity" };
   const name = parsed.crs?.properties?.name;
-  const acceptedNames = new Set([
+  const normalizedName = typeof name === "string" ? name.trim().toLowerCase() : "";
+  const crs84Names = new Set([
     "ogc:crs84",
     "crs:84",
     "urn:ogc:def:crs:ogc::crs84",
     "urn:ogc:def:crs:ogc:1.3:crs84",
   ]);
-  if (typeof name !== "string" || !acceptedNames.has(name.trim().toLowerCase())) {
-    throw new TypeError("Only WGS84 longitude/latitude GeoJSON is supported; reproject the layer before import.");
+  if (crs84Names.has(normalizedName)) return { source: "OGC:CRS84", operation: "identity" };
+  const utm44Names = new Set([
+    "epsg:32644",
+    "urn:ogc:def:crs:epsg::32644",
+    "http://www.opengis.net/def/crs/epsg/0/32644",
+    "https://www.opengis.net/def/crs/epsg/0/32644",
+  ]);
+  if (utm44Names.has(normalizedName)) {
+    return {
+      source: "EPSG:32644",
+      operation: "EPSG:32644 to OGC:CRS84 via inverse WGS 84 UTM zone 44N series (geojson-utm44n-inverse-v1)",
+      transform: (eastingM, northingM) => inverseWgs84Utm(eastingM, northingM, 44),
+      processingMethod: "geojson-utm44n-inverse-v1",
+      processingNote: "Converted declared EPSG:32644 easting/northing metres to OGC:CRS84 for display. Source bounding boxes were dropped and bounds recomputed from transformed features. Third ordinates were rejected because no vertical CRS was declared.",
+    };
   }
-  return "OGC:CRS84";
+  throw new TypeError("Only WGS84 longitude/latitude and explicitly declared EPSG:32644 GeoJSON are supported.");
+}
+
+function transformProjectedGeometry(geometry, transform, budget) {
+  if (!geometry || typeof geometry !== "object") return;
+  const visitPosition = (position) => {
+    budget.count += 1;
+    if (budget.count > MAX_POSITIONS) throw new RangeError(`GeoJSON exceeds the ${MAX_POSITIONS} position limit.`);
+    if (!Array.isArray(position) || position.length !== 2) {
+      throw new TypeError("EPSG:32644 import accepts only 2D easting/northing positions; declare a vertical CRS separately before importing Z values.");
+    }
+    const [longitude, latitude] = transform(position[0], position[1]);
+    position[0] = longitude;
+    position[1] = latitude;
+  };
+  const each = (value, visitor) => {
+    if (Array.isArray(value)) value.forEach(visitor);
+  };
+  const coordinates = geometry.coordinates;
+  switch (geometry.type) {
+    case "Point":
+      visitPosition(coordinates);
+      break;
+    case "MultiPoint":
+    case "LineString":
+      each(coordinates, visitPosition);
+      break;
+    case "MultiLineString":
+    case "Polygon":
+      each(coordinates, (line) => each(line, visitPosition));
+      break;
+    case "MultiPolygon":
+      each(coordinates, (polygon) => each(polygon, (line) => each(line, visitPosition)));
+      break;
+    default:
+      break;
+  }
+}
+
+function transformProjectedCollection(collection, transform) {
+  const budget = { count: 0 };
+  delete collection.bbox;
+  for (const feature of collection.features) {
+    if (!feature || typeof feature !== "object") continue;
+    delete feature.bbox;
+    transformProjectedGeometry(feature.geometry, transform, budget);
+  }
 }
 
 function normalizeMetadata(metadata, filename) {
@@ -163,7 +227,10 @@ function normalizeMetadata(metadata, filename) {
     accessReviewStatus: "pending-human-review",
     humanReviewedAt: null,
     userAttestedAuthorized: false,
+    sourceCoordinateReferenceSystem: String(metadata.sourceCoordinateReferenceSystem || "OGC:CRS84"),
     coordinateReferenceSystem: "OGC:CRS84",
+    coordinateTransformation: String(metadata.coordinateTransformation || "identity"),
+    verticalReferenceSystem: "unknown",
     importedAt: new Date().toISOString(),
     storageScope: "current browser session only; file is not uploaded or added to the repository",
   });
@@ -200,6 +267,7 @@ function summarizeFeatures(features) {
 export function parseGeoJsonImport(text, metadata = {}, filename = "import.geojson") {
   if (typeof text !== "string" || text.length === 0) throw new TypeError("GeoJSON file is empty.");
   if (text.length > MAX_TEXT_LENGTH) throw new RangeError(`GeoJSON exceeds the ${MAX_TEXT_LENGTH} character import limit.`);
+  object(metadata, "metadata");
   let parsed;
   try {
     parsed = JSON.parse(text);
@@ -211,19 +279,29 @@ export function parseGeoJsonImport(text, metadata = {}, filename = "import.geojs
   const collection = normalizeCollection(parsed);
   if (collection.features.length === 0) throw new TypeError("GeoJSON FeatureCollection is empty.");
   if (collection.features.length > MAX_FEATURES) throw new RangeError(`GeoJSON exceeds the ${MAX_FEATURES} feature limit.`);
+  for (const [index, feature] of collection.features.entries()) {
+    object(feature, `features[${index}]`);
+    if (feature.crs || feature.geometry?.crs) throw new TypeError(`features[${index}] must use the FeatureCollection's coordinate declaration.`);
+  }
+  if (crs.transform) transformProjectedCollection(collection, crs.transform);
   const budget = { count: 0 };
   collection.features.forEach((feature, index) => {
-    object(feature, `features[${index}]`);
     if (feature.type !== "Feature") throw new TypeError(`features[${index}] must be a GeoJSON Feature.`);
     if (feature.geometry === null) throw new TypeError(`features[${index}] has no geometry.`);
-    if (feature.crs || feature.geometry?.crs) throw new TypeError(`features[${index}] must use the FeatureCollection's WGS84 coordinate declaration.`);
     validateGeometry(feature.geometry, `features[${index}].geometry`, budget);
     if (feature.properties !== null && feature.properties !== undefined) object(feature.properties, `features[${index}].properties`);
   });
   const summary = summarizeFeatures(collection.features);
+  const processingNote = [metadata.processingNote, crs.processingNote].filter(Boolean).join(" ");
   return Object.freeze({
     metadata: Object.freeze({
-      ...normalizeMetadata({ ...metadata, coordinateReferenceSystem: crs }, filename),
+      ...normalizeMetadata({
+        ...metadata,
+        sourceCoordinateReferenceSystem: crs.source,
+        coordinateTransformation: crs.operation,
+        processingMethod: crs.processingMethod || metadata.processingMethod,
+        processingNote,
+      }, filename),
       geometryTypes: summary.geometryTypes,
       spatialExtentWgs84: summary.spatialExtentWgs84,
     }),

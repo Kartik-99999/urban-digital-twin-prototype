@@ -593,3 +593,38 @@ Run browser acceptance of relation polygons and courtyard rendering when Chromiu
 ### Next engineering objective
 
 Browser-accept an authorized, small OSM extract and verify layer grouping, attribution, hole rendering, line visibility, and fallback output. Keep the external ANUGA/SWMM execution gate independent; continue implementing geospatial and rendering functionality without allowing synthetic display context into scientific inputs.
+
+## 27 Nov 2026 — explicit EPSG:32644 GeoJSON transformation
+
+### Completed and verified
+
+- Added an inverse WGS 84 UTM implementation and enabled it only for GeoJSON that explicitly declares EPSG:32644, the projected CRS reported by the GCC candidate services. Supported CRS name forms are enumerated; missing, ambiguous, and other projected CRS declarations are rejected rather than inferred.
+- Converts 2D easting/northing metres to WGS 84 longitude/latitude for visual review, verifies output remains within the northern UTM zone 44 area, preserves feature IDs/properties, drops source projected bounding boxes, and recomputes geographic bounds.
+- Import provenance now records source CRS, scene CRS, coordinate operation, processing method, and unknown vertical reference. EPSG:32644 Z coordinates are rejected until a separate vertical CRS is declared. The transformed layers remain session-only and disconnected from simulation.
+- Added a numerical test against the published QGIS EPSG:32633 transform example, plus EPSG:32644 importer tests for transformed geometry and metadata, CRS rejection, zone bounds, bounding-box handling, and vertical-coordinate rejection.
+- `npm test`: **107/107 pass**.
+- `npm run benchmark`: **3/3 synthetic flat-grid accounting cases pass**; maximum absolute mass-balance residual is `1.8735590856522322e-10 m³`. These checks do not validate urban hydraulics.
+- `node --check` for changed JavaScript source/tests and `git diff --check`: pass.
+
+### Implemented but not browser-verified
+
+- The pure conversion and importer are tested in Node. A visual review of a transformed test feature, actual GCC service export, Cesium placement, and rendered location accuracy has not been performed. No municipal dataset or restricted Ward 58 drawing was read or imported.
+
+### Limits, data and security
+
+- The inverse UTM path is a narrow visual-ingestion operation, not a general CRS engine or certified survey transform. Test agreement with QGIS's documented example establishes one implementation check; it does not establish the accuracy or correct source CRS of any future file.
+- EPSG:32644 alone does not provide a vertical datum. 3D coordinates are rejected and vertical reference remains `unknown`; no `Z` value or inferred depth is created.
+- GCC's EPSG:32644 services remain blocked from use pending reuse and security review. The new transform does not authorize querying, exporting, redistributing, or using those records for model inputs.
+
+### Files created or modified
+
+- Added `src/utm.js` and `tests/utm.test.mjs`.
+- Updated `src/geospatial-import.js`, `src/app.js`, `tests/geospatial-import.test.mjs`, `README.md`, `docs/GEOSPATIAL_IMPORT.md`, `docs/DATA_REGISTER.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-037), and this log.
+
+### Research record
+
+- The implementation uses WGS 84 ellipsoid parameters and UTM zone behavior documented by PROJ. The inverse implementation is checked against the published QGIS sample converting geographic (18°, 5°) to EPSG:32633 projected coordinates and back. Links to PROJ, NGA WGS 84 parameters, QGIS, and RFC 7946 are recorded in `docs/GEOSPATIAL_IMPORT.md`.
+
+### Next engineering objective
+
+Run the new EPSG:32644 path in a browser with an authorized or synthetic labeled fixture, then continue toward a GDAL-backed or explicitly bounded GIS ingestion path once dependency access is available. Keep GCC data access permission and vertical-datum definition as separate gates; continue the renderer and solver workstreams independently.

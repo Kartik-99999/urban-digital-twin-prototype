@@ -146,7 +146,9 @@ function renderGeoJsonReview(parsed) {
     ["Declared positional accuracy", accuracy],
     ["Source extraction method", metadata.extractionMethod],
     ["Import processing", `${metadata.processingMethod}${metadata.processingNote ? ` · ${metadata.processingNote}` : ""}`],
-    ["Coordinate reference", metadata.coordinateReferenceSystem],
+    ["Source → scene CRS", `${metadata.sourceCoordinateReferenceSystem} → ${metadata.coordinateReferenceSystem}`],
+    ...(metadata.coordinateTransformation === "identity" ? [] : [["Coordinate operation", metadata.coordinateTransformation]]),
+    ["Vertical reference", metadata.verticalReferenceSystem],
     ["Source file SHA-256", metadata.sourceContentSha256],
   ];
   for (const [label, value] of rows) {
@@ -543,7 +545,10 @@ function renderImportedGeoJsonLayers() {
       `Document: ${layer.metadata.sourceDocument}`,
       `License: ${layer.metadata.license}`,
       `Attribution: ${layer.metadata.attribution}`,
-      `CRS: ${layer.metadata.coordinateReferenceSystem}`,
+      `Source CRS: ${layer.metadata.sourceCoordinateReferenceSystem}`,
+      `Scene CRS: ${layer.metadata.coordinateReferenceSystem}`,
+      `Coordinate operation: ${layer.metadata.coordinateTransformation}`,
+      `Vertical reference: ${layer.metadata.verticalReferenceSystem}`,
       `Accuracy basis: ${layer.metadata.positionalAccuracyBasis || "not supplied"}`,
       `Extraction: ${layer.metadata.extractionMethod}`,
       `Import processing: ${layer.metadata.processingMethod}${layer.metadata.processingNote ? ` · ${layer.metadata.processingNote}` : ""}`,

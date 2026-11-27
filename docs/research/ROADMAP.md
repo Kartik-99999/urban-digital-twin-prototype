@@ -10,6 +10,8 @@ The rainfall report now renders and exports a versioned evidence graph for synth
 
 **Geospatial intake update:** the local review-and-attest vector workflow includes GeoJSON, OSM XML 0.6, and a bounded OGC KML 2.2 subset. OSM tag-aware import now distinguishes a documented subset of closed land-cover/water areas from roads, rail, and waterway lines; supported multipolygon areas preserve inner rings and multiple outers. OSM semantic colors are presentation only, source rights remain per-file user claims, and imported features remain disconnected from calculators. KML converts Point, LineString, Polygon, and MultiGeometry Placemark contents into session-only visual GeoJSON; styles, raster overlays, tracks, and remote resources are not loaded, and KML altitude values do not enter simulation.
 
+**Coordinate ingestion update:** RFC 7946/CRS84 remains the default GeoJSON path. A separate legacy-GeoJSON route now transforms explicitly declared EPSG:32644 easting/northing coordinates for visual display, records the source and output CRS/operation, discards source projected bounding boxes, and keeps vertical reference unknown. This does not grant use rights to the GCC services listed in the data register.
+
 **Rendering update:** the Cesium scene now has a view-only solar lighting transition between 16:00 and 20:30 India Standard Time. It uses sun-driven globe and atmosphere lighting and a decorative fallback tint; it does not modify scenario or scientific data. The renderer remains browser-unverified and has no authored night lights, weather, or photogrammetric city assets.
 
 ## Phase 0 — permission and feasibility gates (1–2 weeks)

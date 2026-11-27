@@ -6,7 +6,7 @@
 
 - Choose a local `.geojson`/`.json`, OSM XML `.osm`/`.xml`, or KML `.kml`/KML-rooted `.xml` file from the top-bar import control.
 - Enter source, license/rights note, publication date, location label, asset category, optional declared positional accuracy and basis, extraction method, and attribution.
-- **Validate & review** computes a SHA-256 over the original file bytes, checks geometry and geographic coordinates, computes geometry types and WGS 84 bounds, and displays a review summary. Nothing is displayed at this stage.
+- **Validate & review** computes a SHA-256 over the original file bytes, checks geometry, applies only the explicitly supported coordinate conversion, computes geometry types and WGS 84 bounds, and displays a review summary. Nothing is displayed at this stage.
 - The user must attest that local display is authorized and review the source details and geographic extent before adding the layer. The recorded status means `user-attested-for-session-display`; it never changes the asset verification status from `unverified-user-import` and never marks the metadata claims verified.
 - Toggle visibility or remove a layer from the same dialog. Credits from visible imported layers appear in the map attribution strip; the full text is available on hover and in the import dialog. Layers are held in memory for the current page session only. The file is not uploaded, persisted, or added to the repository.
 - The UI retains source document name, source fingerprint, computed bounds, CRS, category, source date, declared accuracy/basis, extraction method, user review time, and the user's display authorization attestation. These are provenance records, not proof of ownership, source authority, or engineering accuracy. The application does not verify licensing or grant redistribution rights.
@@ -35,9 +35,10 @@ The UI defaults OSM metadata to “OpenStreetMap,” “Open Database License 1.
 - GeoJSON `Feature` or non-empty `FeatureCollection`.
 - `Point`, `MultiPoint`, `LineString`, `MultiLineString`, `Polygon`, and `MultiPolygon`.
 - WGS84 longitude/latitude in RFC 7946 axis order, either with no legacy `crs` property or with an explicit OGC CRS84 name.
+- Legacy GeoJSON with an explicit `EPSG:32644` CRS name (or the supported OGC URN/URL forms) is converted from easting/northing metres to OGC:CRS84 using the WGS 84 UTM zone 44N inverse. This is the only supported projected CRS.
 - Two-dimensional or three-dimensional positions, with finite longitude/latitude inside geographic bounds.
 
-Explicit `EPSG:4326` legacy `crs` members are rejected because axis-order behavior in older GeoJSON conventions can vary. Reproject into RFC 7946 longitude/latitude or OGC:CRS84 before import. `GeometryCollection`, TopoJSON, projected coordinate systems, raster formats, CAD, shapefiles, and reprojection are not supported by this workflow.
+Explicit `EPSG:4326` legacy `crs` members are rejected because axis-order behavior in older GeoJSON conventions can vary. The importer records source CRS, scene CRS, coordinate operation, and an unknown vertical reference. EPSG:32644 input must be 2D; its source `bbox` members are removed and the WGS 84 extent is recomputed from transformed features. Unsupported CRSs, coordinates outside the supported UTM zone, and undeclared Z values are rejected. The inverse series is bounded to the northern UTM area of zone 44 and is intended for visual layer placement, not survey correction or engineering measurement. `GeometryCollection`, TopoJSON, other projected coordinate systems, raster formats, CAD, and shapefiles are not supported by this workflow.
 
 The parser limits text to 20 million characters, features to 10,000, and positions to 250,000. The browser rejects files larger than 20 MB before reading them. Declared positional accuracy is optional, capped at 1,000,000 m, and remains a user-supplied value; blank means unknown. These are resource guards, not guarantees that a file is safe or authoritative.
 
@@ -46,20 +47,23 @@ The parser limits text to 20 million characters, features to 10,000, and positio
 - Imported positions are rendered geographically, but the app does not infer engineering meaning, depth, vertical datum, accuracy, validity period, or asset owner. WGS 84 bounds are calculated from the imported coordinates; they are not proof that the features belong to the labeled ward or neighborhood.
 - The user-attestation gate is a local workflow safeguard, not an access-control boundary or rights check. It does not establish that the uploader is authorized or that the metadata is true.
 - OSM height tags are used only for unverified visual building geometry. Their source, survey method, accuracy, terrain baseline, and currentness are not established by this importer; the resulting extrusion is never used by excavation or rainfall calculations.
-- Other imported Z values are passed through the source object; the present display clamps those features to the ground and does not interpret Z as underground depth.
+- For CRS84 GeoJSON and supported KML, source Z values are retained as unverified data; the present display clamps those features to the ground and does not interpret Z as underground depth. EPSG:32644 positions with Z are rejected because that horizontal CRS declaration does not establish a vertical CRS.
 - Imported layers are not used by excavation or rainfall calculations.
 - Do not import restricted or sensitive underground infrastructure into a shared or recorded demo. The app's session-only behavior is not a security boundary against local browser inspection or screen capture.
 - Obtain and review licensing and publication permissions before redistributing any data or screenshots containing it.
 
 ## Verification
 
-`tests/geospatial-import.test.mjs` covers accepted GeoJSON geometry, computed bounds, source fingerprint validation, metadata validation, pending-review state, authorization attestation, invalid CRS/coordinates/rings, date validation, and text-size limits. `tests/osm-area.test.mjs` and `tests/osm-visual-style.test.mjs` cover the documented tag subset and semantic display classes. `tests/osm-import.test.mjs` covers OSM node/way and area conversion, retained IDs/tags, ODbL defaults, processing provenance, height/min-height parsing and warnings, fragmented building/landuse multipolygons, hole assignment, resource bounds, incomplete geometry, malformed XML, external entity rejection, WGS84 bounds, and unsupported versions. `tests/kml-import.test.mjs` covers namespace handling, supported geometries, ring closure/holes, MultiGeometry splitting, coordinate order, altitude-mode preservation, ExtendedData, resource bounds, malformed XML, and non-fetch behavior. Actual layer-add/rendering and visual quality still require browser verification; parser tests run offline.
+`tests/geospatial-import.test.mjs` covers accepted GeoJSON geometry, WGS84 bounds, the EPSG:32644 visual transform, CRS/operation provenance, source fingerprint validation, metadata validation, pending-review state, authorization attestation, invalid CRS/coordinates/rings, date validation, and text-size limits. `tests/utm.test.mjs` checks the inverse UTM calculation against a published QGIS EPSG:32633 example and tests zone/domain rejection. `tests/osm-area.test.mjs` and `tests/osm-visual-style.test.mjs` cover the documented OSM tag subset and semantic display classes. `tests/osm-import.test.mjs` covers OSM node/way and area conversion, retained IDs/tags, ODbL defaults, processing provenance, height/min-height parsing and warnings, fragmented building/landuse multipolygons, hole assignment, resource bounds, incomplete geometry, malformed XML, external entity rejection, WGS84 bounds, and unsupported versions. `tests/kml-import.test.mjs` covers namespace handling, supported geometries, ring closure/holes, MultiGeometry splitting, coordinate order, altitude-mode preservation, ExtendedData, resource bounds, malformed XML, and non-fetch behavior. Actual layer-add/rendering and visual quality still require browser verification; parser tests run offline.
 
 ## References
 
 - [CesiumJS GeoJsonDataSource reference](https://cesium.com/learn/cesiumjs/ref-doc/GeoJsonDataSource.html)
 - [CesiumJS PolygonGraphics reference](https://cesium.com/learn/cesiumjs/ref-doc/PolygonGraphics.html)
 - [RFC 7946: The GeoJSON Format](https://www.rfc-editor.org/rfc/rfc7946)
+- [PROJ UTM projection documentation](https://proj.org/en/stable/operations/projections/utm.html) and [WGS 84 ellipsoid parameters](https://proj.org/en/stable/usage/ellipsoids.html)
+- [NGA WGS 84 defining parameters](https://earth-info.nga.mil/?action=wgs84&dir=wgs84)
+- [QGIS coordinate transformation example](https://docs.qgis.org/3.10/en/docs/pyqgis_developer_cookbook/crs.html) — published EPSG:4326 to EPSG:32633 test coordinates used to verify the inverse calculation.
 - [OGC KML 2.2 Standard](https://docs.ogc.org/is/07-147r2/07-147r2.pdf) and [OGC KML standards page](https://www.ogc.org/standards/kml/)
 - [OGC KML 2.3 Standard](https://docs.ogc.org/is/12-007r2/12-007r2.html) — coordinate and altitude semantics also document the KML model and `clampToGround` behavior.
 - [OpenStreetMap XML format notes](https://wiki.openstreetmap.org/wiki/Osm_format)

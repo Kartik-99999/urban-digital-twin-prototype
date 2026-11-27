@@ -88,6 +88,64 @@ test("GeoJSON import accepts supported geometries and no-CRS RFC 7946 coordinate
   assert.equal(parsed.featureCount, 2);
 });
 
+test("GeoJSON declared EPSG:32644 is transformed to WGS84 and records the operation", () => {
+  const source = JSON.stringify({
+    type: "FeatureCollection",
+    crs: { type: "name", properties: { name: "urn:ogc:def:crs:EPSG::32644" } },
+    bbox: [419_000, 1_444_000, 421_000, 1_446_000],
+    features: [{
+      type: "Feature",
+      id: "asset-1",
+      bbox: [419_000, 1_444_000, 421_000, 1_446_000],
+      properties: { asset: "synthetic test geometry" },
+      geometry: { type: "Point", coordinates: [420_000, 1_445_000] },
+    }, {
+      type: "Feature",
+      properties: {},
+      geometry: { type: "LineString", coordinates: [[419_000, 1_444_000], [421_000, 1_446_000]] },
+    }],
+  });
+  const parsed = parseGeoJsonImport(source, {}, "utm44-test.geojson");
+  const point = parsed.geojson.features[0];
+  const [longitude, latitude] = point.geometry.coordinates;
+
+  assert.equal(parsed.metadata.sourceCoordinateReferenceSystem, "EPSG:32644");
+  assert.equal(parsed.metadata.coordinateReferenceSystem, "OGC:CRS84");
+  assert.match(parsed.metadata.coordinateTransformation, /EPSG:32644 to OGC:CRS84/);
+  assert.equal(parsed.metadata.verticalReferenceSystem, "unknown");
+  assert.equal(parsed.metadata.processingMethod, "geojson-utm44n-inverse-v1");
+  assert.equal(parsed.metadata.verificationStatus, "unverified-user-import");
+  assert.ok(longitude > 80.25 && longitude < 80.28);
+  assert.ok(latitude > 13.05 && latitude < 13.09);
+  assert.equal(point.id, "asset-1");
+  assert.deepEqual(point.properties, { asset: "synthetic test geometry" });
+  assert.equal("bbox" in parsed.geojson, false);
+  assert.equal("bbox" in point, false);
+  assert.deepEqual(parsed.metadata.spatialExtentWgs84, [
+    parsed.geojson.features[1].geometry.coordinates[0][0],
+    parsed.geojson.features[1].geometry.coordinates[0][1],
+    parsed.geojson.features[1].geometry.coordinates[1][0],
+    parsed.geojson.features[1].geometry.coordinates[1][1],
+  ]);
+});
+
+test("projected GeoJSON rejects undeclared vertical coordinates and out-of-zone data", () => {
+  const makeSource = (coordinates) => JSON.stringify({
+    type: "Feature",
+    crs: { type: "name", properties: { name: "EPSG:32644" } },
+    properties: {},
+    geometry: { type: "Point", coordinates },
+  });
+  assert.throws(() => parseGeoJsonImport(makeSource([420_000, 1_445_000, 12])), /2D easting\/northing/);
+  assert.throws(() => parseGeoJsonImport(makeSource([850_000, 1_445_000])), /outside the northern area/);
+  assert.throws(() => parseGeoJsonImport(JSON.stringify({
+    type: "Feature",
+    crs: { type: "name", properties: { name: "EPSG:32643" } },
+    properties: {},
+    geometry: { type: "Point", coordinates: [420_000, 1_445_000] },
+  })), /explicitly declared EPSG:32644/);
+});
+
 test("GeoJSON import rejects unsupported CRS, out-of-range coordinates, and open polygon rings", () => {
   const unsupported = JSON.stringify({
     type: "FeatureCollection",
