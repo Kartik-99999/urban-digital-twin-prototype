@@ -809,3 +809,27 @@ Browser-verify this overlay and the existing timeline in a supported browser, th
 ### Next engineering objective
 
 Verify the scene in a supported browser and compare timeline update time and memory against the prior image-layer path. Keep the imagery fallback for larger grids until that profile exists. Do not relax the separate routing-sensitivity and external-solver verification gates.
+
+## 27 Nov 2026 — opt-in renderer timing diagnostics
+
+### Completed and verified
+
+- Added `src/render-metrics.js`, an opt-in Cesium `preRender`→`postRender` duration meter. It keeps the last 180 samples and reports min/median/nearest-rank p95/max/mean.
+- Enabled it only when the app URL includes `?renderMetrics=1`; the browser console then exposes `window.__urbanTwinRenderMetrics.snapshot()`. Normal sessions do not attach listeners or expose the debug object.
+- The metric metadata and documentation explicitly state it excludes asynchronous GPU time and is not end-to-end frame time or FPS. In `requestRenderMode`, sample cadence depends on scene invalidations.
+- Added three unit tests for bounded samples/statistics, invalid intervals and listener cleanup, and invalid configuration.
+- `npm test -- --test-reporter=spec`: **128/128 pass**. `node scripts/run-analytical-benchmarks.mjs`: all four declared suites pass their own checks; the slope timestep diagnostic still reports `l1ChangesDecreaseWithRefinement: false`, so no convergence claim is made. JavaScript syntax checks and `git diff --check` pass.
+
+### Implemented but browser-unverified
+
+- Tried a local HTTP server and Playwright 1.60.0 with the cached Chromium headless shell. Chromium exited before page creation with `bootstrap_check_in org.chromium.Chromium.MachPortRendezvousServer … Permission denied (1100)`. No screenshot or browser timing sample was produced.
+- The new unit tests use a mock Cesium event source. They verify metric accounting and cleanup, not Cesium integration, page behavior, visual rendering, GPU time, or device performance.
+
+### Files changed
+
+- Added `src/render-metrics.js` and `tests/render-metrics.test.mjs`.
+- Updated `src/map-scene.js`, `README.md`, `docs/SIMULATION_TO_RENDERING_CONTRACT.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-041), and this progress log.
+
+### Next engineering objective
+
+Run the page with `?renderMetrics=1` in a supported browser, verify the diagnostic lifecycle, and capture repeatable camera/timeline interactions on representative hardware. Record visual alignment, browser console errors, memory, and metric snapshots together. Keep external hydraulic solver execution and routing convergence as separate unresolved gates.

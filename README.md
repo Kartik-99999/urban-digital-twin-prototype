@@ -107,6 +107,8 @@ The reported water depths and affected areas describe only those synthetic input
 - `docs/SIMULATION_TO_RENDERING_CONTRACT.md` — implemented synthetic result path and still-open solver adapter requirements.
 - `scripts/run-analytical-benchmarks.mjs` — prints the reproducible benchmark report as JSON.
 - `src/map-scene.js` — Cesium scene, raster overlays, and local fallback renderer.
+- `src/water-grid-renderer.js` — batched per-cell Cesium water primitive for small raster outputs; synthetic depth values control color/show attributes and are not altered.
+- `src/render-metrics.js` — opt-in, bounded Cesium main-thread render-pass timing (`?renderMetrics=1`); excludes GPU completion and is not an FPS counter.
 - `src/app.js` — interaction state, scenario branch, timeline, local history, and export.
 - `src/styles.css` — responsive, city-first interface.
 - `tests/model.test.mjs` — calculation and geometry checks.

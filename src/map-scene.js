@@ -7,6 +7,7 @@ import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
 import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
 import { WaterGridPrimitive, waterCellLocalBounds } from "./water-grid-renderer.js";
+import { RenderPassMetrics } from "./render-metrics.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
 const STUDY_FRAME = createWgs84EnuFrame({
@@ -196,6 +197,7 @@ export class MapScene {
     this.buildingEntities = [];
     this.waterLayer = null;
     this.waterGridPrimitive = null;
+    this.renderMetrics = null;
     this.terrainLayer = null;
     this.fallbackVisible = false;
     this.streetMode = false;
@@ -267,6 +269,11 @@ export class MapScene {
         return localRectangleToCesiumRectangle(bounds.westM, bounds.southM, bounds.eastM, bounds.northM);
       },
     });
+    if (new URLSearchParams(window.location.search).get("renderMetrics") === "1") {
+      this.renderMetrics = new RenderPassMetrics({ scene: this.viewer.scene });
+      window.__urbanTwinRenderMetrics = this.renderMetrics;
+      console.info("Render diagnostics enabled. Inspect window.__urbanTwinRenderMetrics.snapshot(); values are main-thread render-pass durations, not GPU time or FPS.");
+    }
     this.viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#66726c");
     this.viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(this.environmentTimeMs));
     this.viewer.clock.shouldAnimate = false;
@@ -1311,6 +1318,9 @@ export class MapScene {
     this.environmentFrameHandle = null;
     this.resizeObserver.disconnect();
     this.waterGridPrimitive?.destroy();
+    this.renderMetrics?.destroy();
+    if (window.__urbanTwinRenderMetrics === this.renderMetrics) delete window.__urbanTwinRenderMetrics;
+    this.renderMetrics = null;
     window.removeEventListener("keydown", this.handleStreetKeyDown);
     window.removeEventListener("keyup", this.handleStreetKeyUp);
     window.removeEventListener("blur", this.handleStreetBlur);

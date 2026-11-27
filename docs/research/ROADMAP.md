@@ -14,6 +14,8 @@ The rainfall report now renders and exports a versioned evidence graph for synth
 
 **Rendering update:** the Cesium scene has a view-only solar lighting transition between 16:00 and 20:30 India Standard Time. Pilot water results up to 4,096 cells now update one batched per-cell primitive across timeline frames; larger result grids retain the single-tile imagery path. This path has unit-tested lifecycle/data mapping but remains unverified in a browser and has no measured performance result. The scene has no authored night lights or photogrammetric city assets.
 
+**Renderer profiling increment:** with `?renderMetrics=1`, the page exposes a bounded snapshot of Cesium main-thread `preRender`→`postRender` durations through `window.__urbanTwinRenderMetrics.snapshot()`. Browser visual/performance acceptance remains blocked by Chromium's sandbox startup failure; this instrumentation is a measurement hook, not evidence of a performance improvement.
+
 ## Phase 0 — permission and feasibility gates (1–2 weeks)
 
 **Goal:** confirm that a pilot can be built lawfully and with enough evidence to support a responsible demonstration.

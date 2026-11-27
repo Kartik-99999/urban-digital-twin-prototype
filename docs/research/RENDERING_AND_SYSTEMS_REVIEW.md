@@ -52,7 +52,7 @@ This remains a proposal under D-003/D-004, not an irreversible choice:
 5. Treat rain particles, wet-road reflections, clouds, and cinematic color treatment as decorative unless they are explicitly tied to model variables. Label the distinction.
 6. Benchmark a bounded neighborhood on representative hardware before committing to WebGPU, a second renderer, or server-side pixel streaming.
 
-The first-person camera and solar lighting are interaction increments rather than a new reality renderer. No photorealistic asset pipeline or rendering-performance benchmark has been implemented. The next visual engineering spike should use a licensed or deliberately synthetic asset set, expose rendering-performance measurements, and preserve the current prototype as the fallback.
+The first-person camera and solar lighting are interaction increments rather than a new reality renderer. No photorealistic asset pipeline or browser performance benchmark has been completed. An opt-in Cesium `preRender`→`postRender` main-thread duration meter is available at `?renderMetrics=1`; it excludes GPU completion, end-to-end frame time, and FPS. The next visual engineering spike should use a licensed or deliberately synthetic asset set, capture comparable repeated-interaction measurements on representative hardware, and preserve the current prototype as the fallback.
 
 ## Solver coupling discovery
 
