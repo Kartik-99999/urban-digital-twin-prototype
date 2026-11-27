@@ -12,7 +12,7 @@ The rainfall report now renders and exports a versioned evidence graph for synth
 
 **Coordinate ingestion update:** RFC 7946/CRS84 remains the default GeoJSON path. A separate legacy-GeoJSON route now transforms explicitly declared EPSG:32644 easting/northing coordinates for visual display, records the source and output CRS/operation, discards source projected bounding boxes, and keeps vertical reference unknown. This does not grant use rights to the GCC services listed in the data register.
 
-**Rendering update:** the Cesium scene now has a view-only solar lighting transition between 16:00 and 20:30 India Standard Time. It uses sun-driven globe and atmosphere lighting and a decorative fallback tint; it does not modify scenario or scientific data. The renderer remains browser-unverified and has no authored night lights, weather, or photogrammetric city assets.
+**Rendering update:** the Cesium scene has a view-only solar lighting transition between 16:00 and 20:30 India Standard Time. Pilot water results up to 4,096 cells now update one batched per-cell primitive across timeline frames; larger result grids retain the single-tile imagery path. This path has unit-tested lifecycle/data mapping but remains unverified in a browser and has no measured performance result. The scene has no authored night lights or photogrammetric city assets.
 
 ## Phase 0 — permission and feasibility gates (1–2 weeks)
 

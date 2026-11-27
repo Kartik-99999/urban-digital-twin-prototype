@@ -785,3 +785,27 @@ Run OCR verification on a supported macOS environment with Vision model access, 
 ### Next engineering objective
 
 Browser-verify this overlay and the existing timeline in a supported browser, then replace per-frame raster-layer recreation with a renderer path that can update water visuals efficiently while preserving the canonical simulation output. Continue keeping external solver execution as a separate gate.
+
+## 27 Nov 2026 — persistent pilot water-grid rendering
+
+### Completed and verified
+
+- Replaced the 32 × 32 pilot's per-frame data-URL imagery-layer replacement with one Cesium `Primitive` containing per-cell rectangles. Each output frame updates the primitive's per-instance `color` and `show` attributes after Cesium reports the primitive ready.
+- Preserved the prior 4 mm visibility threshold, color-depth mapping, and 0.72 imagery-opacity factor. The render-result frame arrays are read-only inputs to this display path; simulation outputs and scenario fingerprints do not change.
+- Reused the primitive geometry when switching baseline/branch results with the same grid, removed it when clearing the result or changing grid geometry, and retained the single-tile imagery path for grids above 4,096 cells.
+- Added four tests for display color mapping, raster row order, async readiness/latest-frame behavior, same-grid reuse, changed-grid replacement, and cleanup using a mocked Cesium scene.
+- `npm test -- --test-reporter=dot`: **125 tests pass**. `node scripts/run-analytical-benchmarks.mjs`: all four suites pass their declared checks; the timestep-sensitivity diagnostic still reports non-decreasing field differences and does not establish convergence. Module syntax checks and `git diff --check` pass.
+
+### Implemented but unverified
+
+- Cesium primitive construction, raster alignment, visual parity with the prior layer, and actual frame-time/memory effects have not been checked in a browser. The mocked scene tests verify lifecycle and attribute writes only. The 4,096-cell cap is a conservative implementation boundary, not a measured hardware limit.
+- The 0.08 m ellipsoid offset is for display overlap only. It does not represent surveyed road height or terrain. This renderer still consumes synthetic screening-model output, not ANUGA/SWMM results.
+
+### Files changed
+
+- Added `src/water-grid-renderer.js` and `tests/water-grid-renderer.test.mjs`.
+- Updated `src/map-scene.js`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-040), and this progress log.
+
+### Next engineering objective
+
+Verify the scene in a supported browser and compare timeline update time and memory against the prior image-layer path. Keep the imagery fallback for larger grids until that profile exists. Do not relax the separate routing-sensitivity and external-solver verification gates.

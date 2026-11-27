@@ -6,6 +6,7 @@ import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM 
 import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
 import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
+import { WaterGridPrimitive, waterCellLocalBounds } from "./water-grid-renderer.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
 const STUDY_FRAME = createWgs84EnuFrame({
@@ -194,6 +195,7 @@ export class MapScene {
     this.importedLayers = [];
     this.buildingEntities = [];
     this.waterLayer = null;
+    this.waterGridPrimitive = null;
     this.terrainLayer = null;
     this.fallbackVisible = false;
     this.streetMode = false;
@@ -256,6 +258,14 @@ export class MapScene {
       requestRenderMode: true,
       maximumRenderTimeChange: Number.POSITIVE_INFINITY,
       sceneMode: Cesium.SceneMode.SCENE3D,
+    });
+    this.waterGridPrimitive = new WaterGridPrimitive({
+      Cesium,
+      scene: this.viewer.scene,
+      rectangleForCell: (grid, row, column) => {
+        const bounds = waterCellLocalBounds(grid, row, column);
+        return localRectangleToCesiumRectangle(bounds.westM, bounds.southM, bounds.eastM, bounds.northM);
+      },
     });
     this.viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#66726c");
     this.viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(this.environmentTimeMs));
@@ -733,6 +743,7 @@ export class MapScene {
         .withAlpha(underground ? 0.18 : mode === "terrain" ? 0.26 : 0.68);
     }
     if (this.waterLayer) this.waterLayer.show = mode === "rainfall";
+    this.waterGridPrimitive?.setVisible(mode === "rainfall" && Boolean(this.result));
     if (this.terrainLayer) this.terrainLayer.show = mode === "terrain";
     this.viewer.scene.requestRender();
   }
@@ -857,7 +868,25 @@ export class MapScene {
   }
 
   async refreshWaterLayer() {
-    if (!this.viewer || !this.result || this.fallbackVisible) return;
+    if (!this.viewer || this.fallbackVisible) return;
+    if (!this.result) {
+      this.frameGeneration += 1;
+      this.waterGridPrimitive?.setResult(null);
+      if (this.waterLayer) this.viewer.imageryLayers.remove(this.waterLayer, true);
+      this.waterLayer = null;
+      return;
+    }
+
+    if (this.waterGridPrimitive && WaterGridPrimitive.supportsGrid(this.result.grid)) {
+      this.frameGeneration += 1;
+      if (this.waterLayer) this.viewer.imageryLayers.remove(this.waterLayer, true);
+      this.waterLayer = null;
+      this.waterGridPrimitive.setVisible(this.mode === "rainfall");
+      this.waterGridPrimitive.setResult(this.result, this.frameIndex);
+      return;
+    }
+
+    this.waterGridPrimitive?.setResult(null);
     const priorLayer = this.waterLayer;
     this.waterLayer = null;
     const addPromise = this.addRasterLayer(this.makeWaterRaster(), "synthetic-water", this.waterRectangle());
@@ -1281,6 +1310,7 @@ export class MapScene {
     if (this.environmentFrameHandle !== null) cancelAnimationFrame(this.environmentFrameHandle);
     this.environmentFrameHandle = null;
     this.resizeObserver.disconnect();
+    this.waterGridPrimitive?.destroy();
     window.removeEventListener("keydown", this.handleStreetKeyDown);
     window.removeEventListener("keyup", this.handleStreetKeyUp);
     window.removeEventListener("blur", this.handleStreetBlur);
