@@ -854,4 +854,27 @@ Run the page with `?renderMetrics=1` in a supported browser, verify the diagnost
 
 ### Next engineering objective
 
-Run street mode in a supported browser and assess movement while turning, stopping, and reaching the pilot boundary. Then implement obstacle handling for supported building geometry with explicit tests; keep terrain collision disabled until elevation provenance and vertical reference are available.
+Run street mode in a supported browser and assess acceleration, stopping, and synthetic-building clearance. Extend collision to reviewed imported building layers only after their CRS and geometry are verified; keep terrain collision disabled until elevation provenance and vertical reference are available.
+
+
+## 27 Nov 2026 — first-person synthetic building clearance
+
+### Completed and verified
+
+- Added a 0.45 m camera clearance radius against the same generated synthetic rectangular building footprints used by the Cesium scene. Footprint rotation is respected.
+- Movement that would increase penetration on any obstacle is blocked; clear steps advance to the contact boundary and project remaining displacement and velocity onto the blocking wall tangent (with second-obstacle and axis-slide fallbacks), allowing smooth wall sliding along oriented facades as well as clean corner stops.
+- Per-obstacle penalty tracking ensures escaping one overlap cannot mask penetration into a neighboring obstacle. Boundary clipping and collision response clear affected velocity components, and the street-mode HUD note in `src/app.js` now reflects synthetic building clearance instead of claiming no collision.
+- Passed 9 street-navigation tests covering blocking, escape, rotated footprints, tangent sliding along oriented walls, multi-obstacle overlap isolation, coasting into clearance boundaries, acceleration/coast-down, bounds, and input validation.
+- Full test suite (`npm test`), analytical benchmarks (`node scripts/run-analytical-benchmarks.mjs`), syntax checks, and `git diff --check` verified before committing.
+
+### Implemented but browser-unverified
+
+- Collision geometry is synthetic and two-dimensional. Imported building layers, vertical clearance, terrain, curbs, and building entrances are not modeled. No browser interaction or usability review was possible in this environment.
+
+### Files changed
+
+- Updated `src/street-navigation.js`, `src/map-scene.js`, `src/app.js`, `tests/street-navigation.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-043), and this log.
+
+### Next engineering objective
+
+- Browser-review street entry, walking around synthetic blocks, collision sliding, and recovery from an overlapping start. Continue independent implementation on validated consumption of imported building geometry / explicit simulation-to-rendering field contracts while keeping synthetic and imported geometry clearly separated.

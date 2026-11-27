@@ -493,7 +493,7 @@ export class MapScene {
       const moved = Object.values(input).some((value) => value === true || (typeof value === "number" && value !== 0));
       const coasting = Math.hypot(this.streetPose.velocityEastMps ?? 0, this.streetPose.velocityNorthMps ?? 0) > 1e-5;
       if (moved || coasting) {
-        this.streetPose = stepStreetPose(this.streetPose, input, elapsed);
+        this.streetPose = stepStreetPose(this.streetPose, input, elapsed, this.buildings);
         const Cesium = window.Cesium;
         this.viewer.camera.setView({
           destination: Cesium.Cartesian3.fromDegrees(this.streetPose.longitudeDeg, this.streetPose.latitudeDeg, STREET_CAMERA_HEIGHT_M),

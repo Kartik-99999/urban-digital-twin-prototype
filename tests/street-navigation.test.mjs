@@ -54,6 +54,94 @@ test("street movement accelerates smoothly and coasts to rest after input releas
   assert.ok(studyFrame.geographicToEnu(stopped.longitudeDeg, stopped.latitudeDeg).northM > releasedNorth);
 });
 
+test("street camera clearance blocks building penetration and allows escape from an overlap", () => {
+  const building = { x: 0, y: 0, widthM: 10, lengthM: 10 };
+  const atSouthWall = {
+    ...centerPose,
+    ...studyFrame.groundToGeographic(0, -5.3),
+    velocityNorthMps: 1,
+  };
+  const blocked = stepStreetPose(atSouthWall, { forward: true }, 0.05, [building]);
+  const blockedLocal = studyFrame.geographicToEnu(blocked.longitudeDeg, blocked.latitudeDeg);
+  assert.ok(blockedLocal.northM <= -5.3 + 1e-7);
+  assert.equal(blocked.velocityNorthMps, 0);
+
+  const insideBuilding = { ...centerPose, ...studyFrame.groundToGeographic(0, 0) };
+  const escaping = stepStreetPose(insideBuilding, { backward: true }, 0.05, [building]);
+  const escapingLocal = studyFrame.geographicToEnu(escaping.longitudeDeg, escaping.latitudeDeg);
+  assert.ok(escapingLocal.northM < 0);
+});
+
+test("street camera clearance permits movement around oriented building footprints", () => {
+  const building = { x: 0, y: 0, widthM: 10, lengthM: 4, rotationRad: Math.PI / 4 };
+  const onClearSide = { ...centerPose, ...studyFrame.groundToGeographic(6, 0) };
+  const moved = stepStreetPose(onClearSide, { forward: true }, 0.05, [building]);
+  const local = studyFrame.geographicToEnu(moved.longitudeDeg, moved.latitudeDeg);
+  assert.ok(local.northM > 0);
+
+  const outwardLocal = { eastM: 0, northM: -2.3 };
+  const angle = building.rotationRad;
+  const outwardWorld = studyFrame.groundToGeographic(
+    outwardLocal.eastM * Math.cos(angle) - outwardLocal.northM * Math.sin(angle),
+    outwardLocal.eastM * Math.sin(angle) + outwardLocal.northM * Math.cos(angle),
+  );
+  const facingBuilding = {
+    ...centerPose,
+    ...outwardWorld,
+    headingRad: Math.PI * 7 / 4,
+    velocityEastMps: -0.7,
+    velocityNorthMps: 0.7,
+  };
+  const blocked = stepStreetPose(facingBuilding, { forward: true }, 0.05, [building]);
+  const blockedWorld = studyFrame.geographicToEnu(blocked.longitudeDeg, blocked.latitudeDeg);
+  const relativeEast = blockedWorld.eastM - building.x;
+  const relativeNorth = blockedWorld.northM - building.y;
+  const blockedLocalNorth = -relativeEast * Math.sin(angle) + relativeNorth * Math.cos(angle);
+  assert.ok(blockedLocalNorth <= outwardLocal.northM + 1e-7);
+  assert.equal(blocked.velocityEastMps, 0);
+  assert.equal(blocked.velocityNorthMps, 0);
+});
+
+test("street camera slides smoothly along oriented walls and avoids second-obstacle masking", () => {
+  const angled = { x: 0, y: 0, widthM: 10, lengthM: 4, rotationRad: Math.PI / 4 };
+  const angle = angled.rotationRad;
+  const startLocal = { eastM: 0, northM: -2.46 };
+  const startWorld = studyFrame.groundToGeographic(
+    startLocal.eastM * Math.cos(angle) - startLocal.northM * Math.sin(angle),
+    startLocal.eastM * Math.sin(angle) + startLocal.northM * Math.cos(angle),
+  );
+  // Walking straight north into a 45-degree rotated face slides NE along the wall tangent without penetrating.
+  const sliding = stepStreetPose(
+    { ...centerPose, ...startWorld, headingRad: 0, velocityNorthMps: 1.6 },
+    { forward: true },
+    0.05,
+    [angled],
+  );
+  const slidingWorld = studyFrame.geographicToEnu(sliding.longitudeDeg, sliding.latitudeDeg);
+  const slidingLocalEast = slidingWorld.eastM * Math.cos(angle) + slidingWorld.northM * Math.sin(angle);
+  const slidingLocalNorth = -slidingWorld.eastM * Math.sin(angle) + slidingWorld.northM * Math.cos(angle);
+  assert.ok(slidingLocalEast > 0.03);
+  assert.ok(slidingLocalNorth <= -2.45 + 1e-7);
+  assert.ok(sliding.velocityEastMps > 0.5 && sliding.velocityNorthMps > 0.5);
+
+  // Overlapping building A must not allow entering a separate building B.
+  const overlapA = { x: -4, y: 0, widthM: 10, lengthM: 10 };
+  const neighborB = { x: 2, y: 0, widthM: 2, lengthM: 10 };
+  const insideA = { ...centerPose, ...studyFrame.groundToGeographic(0.5, 0), headingRad: Math.PI / 2, velocityEastMps: 1.6 };
+  const blockedAtB = stepStreetPose(insideA, { forward: true }, 0.05, [overlapA, neighborB]);
+  const blockedBLocal = studyFrame.geographicToEnu(blockedAtB.longitudeDeg, blockedAtB.latitudeDeg);
+  assert.ok(blockedBLocal.eastM <= 0.55 + 1e-7);
+  assert.equal(blockedAtB.velocityEastMps, 0);
+
+  // Coasting into an obstacle stops cleanly at the clearance boundary.
+  const approaching = { ...centerPose, ...studyFrame.groundToGeographic(0, -5.6), velocityNorthMps: 4.8 };
+  const coastBlocked = stepStreetPose(approaching, {}, 0.05, [{ x: 0, y: 0, widthM: 10, lengthM: 10 }]);
+  const coastLocal = studyFrame.geographicToEnu(coastBlocked.longitudeDeg, coastBlocked.latitudeDeg);
+  assert.ok(coastLocal.northM <= -5.45 + 1e-7);
+  assert.ok(coastLocal.northM > -5.59);
+  assert.equal(coastBlocked.velocityNorthMps, 0);
+});
+
 test("look controls wrap heading, clamp pitch, and keep movement inside the pilot extent", () => {
   const looked = stepStreetPose(centerPose, { lookDeltaX: -1000, lookDeltaY: 1000 }, 0.01);
   assert.ok(looked.headingRad >= 0 && looked.headingRad < 2 * Math.PI);
@@ -70,4 +158,5 @@ test("look controls wrap heading, clamp pitch, and keep movement inside the pilo
 test("street navigation rejects invalid poses and non-finite frame durations", () => {
   assert.throws(() => stepStreetPose({ ...centerPose, latitudeDeg: 91 }, {}, 0.01), /outside valid bounds/);
   assert.throws(() => stepStreetPose(centerPose, {}, Number.NaN), /deltaSeconds must be finite/);
+  assert.throws(() => stepStreetPose(centerPose, {}, 0.01, [{ x: 0, y: 0, widthM: -1, lengthM: 5 }]), /dimensions must be positive/);
 });

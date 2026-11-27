@@ -1064,8 +1064,8 @@ scene = new MapScene({
         scene.cancelPick();
       }
       elements.modeNote.textContent = details.reason === "pointer-lock-denied"
-        ? "Street view · mouse look unavailable; use WASD and arrow keys"
-        : "Street view · WASD move · Shift run · click for mouse look · Escape exit · synthetic ground, no collision";
+        ? "Street view · mouse look unavailable; use WASD and arrow keys · synthetic building clearance only"
+        : "Street view · WASD move · Shift run · click for mouse look · Escape exit · synthetic building clearance only";
     } else if (state.mode) {
       updateMode(state.mode, { skipDialog: true });
     }
