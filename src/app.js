@@ -602,7 +602,7 @@ function updateMode(mode, options = {}) {
     surface: "Surface view · synthetic building massing",
     underground: "X-ray · diagram lines float above ground; depth is not to scale",
     terrain: "Elevation · synthetic 8 m grid; no surveyed DEM",
-    rainfall: "Surface water · coarse 5 minute screening model",
+    rainfall: "Water · synthetic screen; results change with time step",
   };
   elements.modeNote.textContent = notes[mode];
   scene.setMode(mode);

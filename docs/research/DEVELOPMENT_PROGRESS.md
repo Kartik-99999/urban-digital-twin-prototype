@@ -714,3 +714,27 @@ Expand numerical verification only where defensible: test wet/dry behavior, slop
 ### Next engineering objective
 
 Do not expand use of this screen model as a scientific result source. Restore access to reviewed ANUGA/SWMM artifacts and run their prepared benchmarks; then choose a surface-routing engine that can demonstrate timestep and mesh refinement against independent analytical or published reference cases. Keep the browser animation tied to these limitations until then.
+
+## 27 Nov 2026 — expose sensitivity finding in the interface and solver-access recheck
+
+### Completed and verified
+
+- Rechecked ANUGA package access with `python3.14 -m pip index versions anuga`; pip exhausted retries because `pypi.org` name resolution failed. No `uv`, Conda/Mamba, Pixi, `runswmm`, `swmm5`, or Docker daemon is available; pip has no locally built wheels. The existing isolated environment remains unable to install or execute the external solvers.
+- Made the observed timestep limitation visible in the rainfall setup instructions, the active water-mode note, and the exported-result dialog. The warning now appears in the renderer quality payload and in the user-facing flow, rather than being hidden in metadata.
+- `npm test -- --test-reporter=tap`: **117/117 pass**.
+- `npm run benchmark`: all declared accounting/output acceptance checks pass; the recorded timestep trend remains false (`l1ChangesDecreaseWithRefinement: false`) and is explicitly not represented as convergence.
+- `node --check src/app.js` and `git diff --check`: pass.
+
+### Not verified
+
+- Browser rendering and interaction remain unverified; no screenshot or runtime browser claim is made.
+- No ANUGA/SWMM result, physical coupling, real-world asset, or new external dataset was produced.
+
+### Files changed
+
+- Updated `index.html` and `src/app.js` for visible limitations.
+- Updated this progress log with the latest package-access diagnostics.
+
+### Next engineering objective
+
+Continue the surface-solver gate when reviewed artifacts or network access are available. Until then, keep the measured timestep sensitivity visible and keep synthetic raster results outside physical flood claims.

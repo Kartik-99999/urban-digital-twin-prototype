@@ -221,7 +221,7 @@
     <dialog class="modal" id="rainfallDialog">
       <form method="dialog" class="modal-card">
         <div class="modal-heading"><div><span class="eyebrow-small">SURFACE WATER SCREEN</span><h2>Rainfall scenario</h2></div><button class="modal-close" aria-label="Close">×</button></div>
-        <p class="modal-intro">Rainfall is uniform across the synthetic study grid. Select how the event total is distributed over six time intervals. This screening model is not calibrated for flood forecasting.</p>
+        <p class="modal-intro">Rainfall is uniform across the synthetic study grid. Select how the event total is distributed over six time intervals. Calculated depths change substantially when the model time step changes. Use this synthetic output for algorithm exploration only; it cannot support flood or engineering decisions.</p>
         <div class="rain-intensity-preview"><div><span>MEAN EVENT INTENSITY</span><b id="intensityPreview">50.0 <i>mm / h</i></b></div><div class="rain-bars" aria-label="Six-interval rainfall pattern preview"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
         <div class="input-grid rainfall-inputs">
           <label>Total rainfall <span><input id="rainTotal" type="number" min="0" max="500" step="5" value="150" /> <i>mm</i></span></label>
@@ -241,7 +241,7 @@
         <div class="mass-balance"><span>WATER BALANCE CHECK</span><b id="reportBalance">—</b></div>
         <div class="run-manifest"><span>RUN</span><code id="reportRunId">—</code><span>PARENT</span><code id="reportParentId">—</code></div>
         <section class="report-evidence" id="reportEvidence" aria-live="polite" aria-label="Evidence-linked hydrology trace"></section>
-        <p class="report-limit">This output only describes the synthetic screening model shown here. It does not establish real flood depth, drainage performance, or safe access. Terrain, infiltration, drains and utilities are illustrative.</p>
+        <p class="report-limit">This output describes the synthetic screening model only. Calculated depths and flow paths change substantially when the model time step changes, so they cannot support flood or engineering decisions. The results do not establish real flood depth, drainage performance, or safe access. Terrain, infiltration, drains and utilities are illustrative.</p>
         <div class="modal-actions"><button type="button" class="text-button" id="reportClose">Close</button><button type="button" class="text-button" id="reportBundleExport">Export bundle</button><button type="button" class="modal-primary" id="reportExport">Export summary <span>↗</span></button></div>
         <div class="history-status" id="reportBundleStatus" aria-live="polite"></div>
       </form>
