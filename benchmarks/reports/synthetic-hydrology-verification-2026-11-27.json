@@ -1,0 +1,429 @@
+{
+  "suites": [
+    {
+      "suite": "analytical-flat-grid-accounting",
+      "suiteVersion": 1,
+      "modelVersion": "synthetic-runoff-screen-0.2.0",
+      "studyGrid": {
+        "rows": 32,
+        "cols": 32,
+        "cellSizeM": 8,
+        "areaM2": 65536,
+        "provenance": "synthetic benchmark grid; elevations replaced with a flat plane"
+      },
+      "scope": "Checks volume accounting and rainfall timing in flat, closed limiting cases only. It does not validate surface routing, drain hydraulics, urban flooding, or Chennai conditions.",
+      "cases": [
+        {
+          "id": "flat-closed-impermeable",
+          "description": "Flat closed grid, no infiltration, no drains: rainfall must remain in surface storage.",
+          "expected": {
+            "rainfallVolumeM3": 3276.8,
+            "infiltrationVolumeM3": 0,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": 3276.8,
+            "peakDepthM": 0.05,
+            "massBalanceErrorM3": 0
+          },
+          "observed": {
+            "rainfallVolumeM3": 3276.7999999999997,
+            "infiltrationVolumeM3": 0,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": 3276.7999999999506,
+            "peakDepthM": 0.049999999999999996,
+            "massBalanceErrorM3": 4.9112713895738125e-11,
+            "firstFrameDepthM": 0.004166666883975267
+          },
+          "errors": {
+            "rainfallVolumeM3": -4.547473508864641e-13,
+            "infiltrationVolumeM3": 0,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": -4.956746124662459e-11,
+            "peakDepthM": -6.938893903907228e-18,
+            "massBalanceErrorM3": 4.9112713895738125e-11
+          },
+          "tolerances": {
+            "rainfallVolumeM3": 1e-7,
+            "infiltrationVolumeM3": 1e-7,
+            "drainedVolumeM3": 1e-7,
+            "finalStoredVolumeM3": 1e-7,
+            "peakDepthM": 1e-7,
+            "massBalanceErrorM3": 1e-7,
+            "firstFrameDepthM": 1e-7
+          },
+          "pass": true
+        },
+        {
+          "id": "flat-closed-fixed-infiltration",
+          "description": "Flat closed grid with constant infiltration below rainfall: infiltration and residual storage have exact volume totals.",
+          "expected": {
+            "rainfallVolumeM3": 655.36,
+            "infiltrationVolumeM3": 131.072,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": 524.288,
+            "peakDepthM": 0.008,
+            "massBalanceErrorM3": 0
+          },
+          "observed": {
+            "rainfallVolumeM3": 655.36,
+            "infiltrationVolumeM3": 131.0719999999918,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": 524.287999999999,
+            "peakDepthM": 0.008000000000000002,
+            "massBalanceErrorM3": 9.208633855450898e-12,
+            "firstFrameDepthM": 0.0006666666595265269
+          },
+          "errors": {
+            "rainfallVolumeM3": 0,
+            "infiltrationVolumeM3": -8.213874025386758e-12,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": -1.0231815394945443e-12,
+            "peakDepthM": 1.734723475976807e-18,
+            "massBalanceErrorM3": 9.208633855450898e-12
+          },
+          "tolerances": {
+            "rainfallVolumeM3": 1e-7,
+            "infiltrationVolumeM3": 1e-7,
+            "drainedVolumeM3": 1e-7,
+            "finalStoredVolumeM3": 1e-7,
+            "peakDepthM": 1e-7,
+            "massBalanceErrorM3": 1e-7,
+            "firstFrameDepthM": 1e-7
+          },
+          "pass": true
+        },
+        {
+          "id": "flat-closed-early-burst",
+          "description": "Flat closed grid, no infiltration, no drains: total storage and the first five-minute pulse must match the six-interval hyetograph.",
+          "expected": {
+            "rainfallVolumeM3": 9830.4,
+            "infiltrationVolumeM3": 0,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": 9830.4,
+            "peakDepthM": 0.15,
+            "firstFrameDepthM": 0.008823529411764706,
+            "massBalanceErrorM3": 0
+          },
+          "observed": {
+            "rainfallVolumeM3": 9830.400000000001,
+            "infiltrationVolumeM3": 0,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": 9830.400000000189,
+            "peakDepthM": 0.15000000000000002,
+            "massBalanceErrorM3": -1.8735590856522322e-10,
+            "firstFrameDepthM": 0.008823529817163944
+          },
+          "errors": {
+            "rainfallVolumeM3": 1.8189894035458565e-12,
+            "infiltrationVolumeM3": 0,
+            "drainedVolumeM3": 0,
+            "finalStoredVolumeM3": 1.8917489796876907e-10,
+            "peakDepthM": 2.7755575615628914e-17,
+            "firstFrameDepthM": 4.053992384844829e-10,
+            "massBalanceErrorM3": -1.8735590856522322e-10
+          },
+          "tolerances": {
+            "rainfallVolumeM3": 1e-7,
+            "infiltrationVolumeM3": 1e-7,
+            "drainedVolumeM3": 1e-7,
+            "finalStoredVolumeM3": 1e-7,
+            "peakDepthM": 1e-7,
+            "massBalanceErrorM3": 1e-7,
+            "firstFrameDepthM": 1e-7
+          },
+          "pass": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "suite": "synthetic-slope-routing-invariants",
+      "suiteVersion": 1,
+      "modelVersion": "synthetic-runoff-screen-0.2.0",
+      "studyGrid": {
+        "rows": 32,
+        "cols": 32,
+        "cellSizeM": 8,
+        "areaM2": 65536,
+        "provenance": "synthetic grid; zero infiltration and drains; planar east-west slope"
+      },
+      "forcing": {
+        "rainfallMm": 50,
+        "durationHours": 0.5,
+        "timeStepMinutes": 5,
+        "slopeMagnitudeMPerM": 0.01
+      },
+      "expectedRainfallVolumeM3": 3276.8,
+      "observed": {
+        "eastDownhillStorageCentroidXM": 7.994216340147185,
+        "westDownhillStorageCentroidXM": -7.994216340147185,
+        "mirroredCentroidErrorM": 0,
+        "maximumAbsoluteMassBalanceErrorM3": 1.2278178473934531e-11,
+        "maximumRainfallStorageErrorM3": 1.1823431123048067e-11,
+        "minimumFinalDepthM": 0.017156824469566345,
+        "eastStoredVolumeM3": 3276.800000000012,
+        "westStoredVolumeM3": 3276.8000000000116
+      },
+      "checks": {
+        "eastDownhillShift": true,
+        "westDownhillShift": true,
+        "mirroredSlopeResponse": true,
+        "closedDomainVolumeBalance": true,
+        "rainfallStoredWithoutLoss": true,
+        "nonNegativeDepths": true
+      },
+      "scope": "Checks downhill direction, slope-reversal symmetry, nonnegative depth, and closed-domain volume accounting for the synthetic screen model. Does not validate hydraulic equations, wetting fronts, timestep convergence, drainage, or real terrain.",
+      "passed": true
+    },
+    {
+      "suite": "synthetic-wet-dry-known-answer",
+      "suiteVersion": 1,
+      "modelVersion": "synthetic-runoff-screen-0.2.0",
+      "forcing": {
+        "rainfallMm": 50,
+        "durationHours": 1,
+        "timeStepMinutes": 5,
+        "rainfallWeights": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "infiltrationMmHr": 60,
+        "drainCount": 0,
+        "terrain": "flat, closed boundary"
+      },
+      "expected": {
+        "frameTimesSeconds": [
+          0,
+          300,
+          600,
+          900,
+          1200,
+          1500,
+          1800,
+          2100,
+          2400,
+          2700,
+          3000,
+          3300,
+          3600
+        ],
+        "spatiallyUniformDepthM": [
+          0,
+          0.02,
+          0.04,
+          0.035,
+          0.03,
+          0.025,
+          0.02,
+          0.015,
+          0.01,
+          0.005,
+          0,
+          0,
+          0
+        ],
+        "rainfallVolumeM3": 3276.8,
+        "infiltrationVolumeM3": 3276.8,
+        "finalStoredVolumeM3": 0
+      },
+      "observed": {
+        "frameCount": 13,
+        "frameTimesSeconds": [
+          0,
+          300,
+          600,
+          900,
+          1200,
+          1500,
+          1800,
+          2100,
+          2400,
+          2700,
+          3000,
+          3300,
+          3600
+        ],
+        "spatialDepthRangesM": [
+          {
+            "minimum": 0,
+            "maximum": 0
+          },
+          {
+            "minimum": 0.019999999552965164,
+            "maximum": 0.019999999552965164
+          },
+          {
+            "minimum": 0.03999999910593033,
+            "maximum": 0.03999999910593033
+          },
+          {
+            "minimum": 0.03500000014901161,
+            "maximum": 0.03500000014901161
+          },
+          {
+            "minimum": 0.029999999329447746,
+            "maximum": 0.029999999329447746
+          },
+          {
+            "minimum": 0.02500000037252903,
+            "maximum": 0.02500000037252903
+          },
+          {
+            "minimum": 0.019999999552965164,
+            "maximum": 0.019999999552965164
+          },
+          {
+            "minimum": 0.014999999664723873,
+            "maximum": 0.014999999664723873
+          },
+          {
+            "minimum": 0.009999999776482582,
+            "maximum": 0.009999999776482582
+          },
+          {
+            "minimum": 0.004999999888241291,
+            "maximum": 0.004999999888241291
+          },
+          {
+            "minimum": 2.0816681711721685e-17,
+            "maximum": 2.0816681711721685e-17
+          },
+          {
+            "minimum": 0,
+            "maximum": 0
+          },
+          {
+            "minimum": 0,
+            "maximum": 0
+          }
+        ],
+        "maximumDepthErrorM": 8.940696724635266e-10,
+        "rainfallVolumeM3": 3276.8,
+        "infiltrationVolumeM3": 3276.8000000004954,
+        "drainedVolumeM3": 0,
+        "finalStoredVolumeM3": 0,
+        "massBalanceErrorM3": -4.952198651153594e-10,
+        "maximumAbsoluteVolumeTermErrorM3": 4.952198651153594e-10
+      },
+      "tolerances": {
+        "frameDepthM": 1e-7,
+        "volumeM3": 1e-7
+      },
+      "checks": {
+        "knownAnswerDepthSequence": true,
+        "frameTimesMatchForcing": true,
+        "volumeTermsClose": true,
+        "depthsRemainFiniteAndNonNegative": true
+      },
+      "scope": "Known-answer dry-to-wet-to-dry pulse on a flat synthetic grid with fixed infiltration. Does not test infiltration physics, spatial wetting fronts, or real soils.",
+      "passed": true
+    },
+    {
+      "suite": "synthetic-slope-time-step-sensitivity",
+      "suiteVersion": 1,
+      "modelVersion": "synthetic-runoff-screen-0.2.0",
+      "forcing": {
+        "rainfallMm": 50,
+        "durationHours": 0.5,
+        "slopeMagnitudeMPerM": 0.01,
+        "infiltrationMmHr": 0,
+        "drainCount": 0,
+        "boundary": "closed"
+      },
+      "acceptanceCriteria": {
+        "massBalanceToleranceM3": 1e-7,
+        "rainfallAndStorageToleranceM3": 1e-7,
+        "finalTimeSeconds": 1800,
+        "convergenceThreshold": null,
+        "convergenceReason": "No independent reference solution is available; timestep differences are reported as sensitivity, not accuracy."
+      },
+      "runs": [
+        {
+          "timeStepMinutes": 10,
+          "finalTimeSeconds": 1800,
+          "frameCount": 4,
+          "rainfallVolumeM3": 3276.8,
+          "finalStoredVolumeM3": 3276.8000000000056,
+          "peakDepthM": 0.1113268937868517,
+          "minimumFinalDepthM": 0.025550000369548798,
+          "massBalanceErrorM3": -5.4569682106375694e-12,
+          "finiteAndNonNegative": true
+        },
+        {
+          "timeStepMinutes": 5,
+          "finalTimeSeconds": 1800,
+          "frameCount": 7,
+          "rainfallVolumeM3": 3276.7999999999997,
+          "finalStoredVolumeM3": 3276.800000000012,
+          "peakDepthM": 0.13384860822855998,
+          "minimumFinalDepthM": 0.017156824469566345,
+          "massBalanceErrorM3": -1.2278178473934531e-11,
+          "finiteAndNonNegative": true
+        },
+        {
+          "timeStepMinutes": 2.5,
+          "finalTimeSeconds": 1800,
+          "frameCount": 13,
+          "rainfallVolumeM3": 3276.7999999999997,
+          "finalStoredVolumeM3": 3276.799999999991,
+          "peakDepthM": 0.1807343875515771,
+          "minimumFinalDepthM": 0.009587653912603855,
+          "massBalanceErrorM3": 8.640199666842818e-12,
+          "finiteAndNonNegative": true
+        },
+        {
+          "timeStepMinutes": 1.25,
+          "finalTimeSeconds": 1800,
+          "frameCount": 25,
+          "rainfallVolumeM3": 3276.7999999999997,
+          "finalStoredVolumeM3": 3276.8,
+          "peakDepthM": 0.29009174663255005,
+          "minimumFinalDepthM": 0.004860179964452982,
+          "massBalanceErrorM3": -4.547473508864641e-13,
+          "finiteAndNonNegative": true
+        }
+      ],
+      "successiveRefinements": [
+        {
+          "coarseTimeStepMinutes": 10,
+          "fineTimeStepMinutes": 5,
+          "finalFrameL1DifferenceM3": 107.06080484390259,
+          "maximumCellDepthDifferenceM": 0.07159682363271713,
+          "peakDepthDifferenceM": 0.02252171444170828
+        },
+        {
+          "coarseTimeStepMinutes": 5,
+          "fineTimeStepMinutes": 2.5,
+          "finalFrameL1DifferenceM3": 189.3992018699646,
+          "maximumCellDepthDifferenceM": 0.059295617043972015,
+          "peakDepthDifferenceM": 0.04688577932301713
+        },
+        {
+          "coarseTimeStepMinutes": 2.5,
+          "fineTimeStepMinutes": 1.25,
+          "finalFrameL1DifferenceM3": 377.286657333374,
+          "maximumCellDepthDifferenceM": 0.1529383584856987,
+          "peakDepthDifferenceM": 0.10935735908097294
+        }
+      ],
+      "diagnostic": {
+        "l1ChangesDecreaseWithRefinement": false,
+        "interpretation": "Diagnostic only; no convergence or accuracy claim is made."
+      },
+      "checks": {
+        "endpointAndFrameCount": true,
+        "rainfallVolumePreserved": true,
+        "finalStorageMatchesClosedDomainInput": true,
+        "massBalanceCloses": true,
+        "finiteNonNegativeDepths": true,
+        "differencesAreFinite": true
+      },
+      "scope": "Measures final-field sensitivity to timestep refinement for a synthetic slope and closed domain. Acceptance covers finite output, time endpoints, and volume accounting only; field differences have no pass threshold and do not establish convergence.",
+      "passed": true
+    }
+  ],
+  "passed": true
+}

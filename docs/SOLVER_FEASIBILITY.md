@@ -65,6 +65,22 @@ Implementation: `src/solver-benchmarks.js`; executable: `scripts/run-analytical-
 
 The same command also runs a separate `synthetic-slope-routing-invariants` suite. It applies 50 mm over 30 minutes to a closed 32 × 32 grid with zero infiltration and drains, first with a planar slope descending east and then with its exact reversal. The checks require the final storage centroid to shift downhill in both runs, the two centroid shifts to mirror within 1 mm, final depths to remain nonnegative, input rainfall to remain stored, and the model's volume residual to remain within 1e-7 m³. This verifies algorithmic direction, symmetry, and bookkeeping for this controlled synthetic setup. It is not an analytical hydraulic solution, a wetting-front test, timestep-convergence evidence, or validation of real terrain. The observed JSON report from this run is checked in at [`benchmarks/reports/synthetic-routing-invariants-2026-11-27.json`](../benchmarks/reports/synthetic-routing-invariants-2026-11-27.json).
 
+### Additional verification criteria defined before execution
+
+The next synthetic wet/dry case uses a flat closed grid, a 50 mm event concentrated in the first 10 minutes, 60 mm/h fixed infiltration, and 5-minute output steps. Its known-answer depth sequence is 0, 20, 40, 35, 30, 25, 20, 15, 10, 5, 0, 0, 0 mm at elapsed times 0–60 minutes. Acceptance tolerances are 1e-7 m for each frame depth, 1e-7 m³ for rainfall/infiltration/storage accounting, and exact elapsed-frame count/times as declared by the request. No negative/non-finite depth is accepted.
+
+The timestep sensitivity diagnostic uses the same closed 1%-slope domain and 50 mm / 30-minute forcing at 10, 5, 2.5, and 1.25-minute model steps. Each run must end at 1,800 seconds, retain rainfall volume, contain only finite nonnegative depths, and close model mass balance within 1e-7 m³. Final-frame L1 volume difference, maximum cell-depth difference, and peak-depth difference are reported between successive refinements. Those differences have no pass threshold and no convergence claim: without an independent reference solution, refinement behavior is a sensitivity measurement only.
+
+### Timestep sensitivity finding (27 November 2026)
+
+For the v0.2.0 synthetic screen model, the diagnostic passes its declared bookkeeping and finite-output checks, but the final raster changes materially as the step is reduced. Peak depth changes from 0.1113 m at 10 minutes to 0.1338 m at 5 minutes, 0.1807 m at 2.5 minutes, and 0.2901 m at 1.25 minutes. The successive final-frame L1 differences are 107.06, 189.40, and 377.29 m³; the trend does not decrease over this interval. This is a substantive numerical sensitivity issue, even though mass balance remains below 1e-10 m³.
+
+The routing loop's current limiter moves at most 30% of each donor cell's available water **per outer timestep**. Because that bound is independent of timestep duration, it can permit more cumulative movement when the event is split into more steps. A trial replacing it with a full-availability cap was rejected: under the same 1%-slope forcing it produced increasingly concentrated peaks, reaching 0.887 m at a 0.625-minute step; it also did not establish convergence. The checked-in model therefore remains v0.2.0, and the timestep issue remains open rather than being hidden by an unverified adjustment.
+
+This diagnostic follows the general verification practice in the [USACE HEC-RAS 2D guidance](https://www.hec.usace.army.mil/confluence/rasdocs/r2dum/latest/running-a-model-with-2d-flow-areas/selecting-an-appropriate-grid-size-and-time-step): timestep selection depends on cell size and flow velocity, and timestep/mesh consistency should be tested. That guidance is not a governing equation or acceptance threshold for this prototype, which is not a shallow-water solver. Until routing is replaced or independently verified and demonstrates timestep/grid convergence against a suitable reference, the screen model's depths and flow paths must not be interpreted as physical predictions.
+
+The complete current run is recorded in [`benchmarks/reports/synthetic-hydrology-verification-2026-11-27.json`](../benchmarks/reports/synthetic-hydrology-verification-2026-11-27.json). The preceding slope-only report remains available as a historical run artifact.
+
 ## Local execution status
 
 - The execution environment is macOS 27.3 on arm64, with Python 3.14.5 available through `python3.14` and default `python3` at 3.9.6. Node 24.16.0 and CMake 4.3.3 are available.

@@ -29,6 +29,7 @@ test("synthetic output maps to a versioned, explicit raster/time contract", asyn
   assert.equal(result.spatialReference.horizontal.transform, WGS84_LOCAL_FRAME_TRANSFORM);
   assert.equal(result.spatialReference.horizontal.anchorWgs84.ellipsoidHeightM, 0);
   assert.equal(result.quality.classification, "synthetic-screening-output");
+  assert.ok(result.quality.warnings.some((warning) => /timestep sensitivity/.test(warning)));
   assert.ok(Object.isFrozen(result.frames[0].waterDepthM));
 });
 

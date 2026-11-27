@@ -63,7 +63,7 @@ Optional external solver smoke checks are prepared but need separately installed
 
 ## What the simulation means
 
-The rainfall model is an **illustrative screening calculation**. It routes water over a closed synthetic grid using a coarse explicit Manning-style flow approximation. Infiltration is a fixed synthetic cell rate. Drains remove water through capacity sinks; the prototype does not model an actual pipe network. Rain is uniform in space, while its event total is distributed over six equal time intervals using the selected profile. The model has not been calibrated or validated against a surveyed terrain surface, measured storm, drainage inventory, or observed flood event.
+The rainfall model is an **illustrative screening calculation**. It routes water over a closed synthetic grid using a coarse explicit Manning-style flow approximation. Infiltration is a fixed synthetic cell rate. Drains remove water through capacity sinks; the prototype does not model an actual pipe network. Rain is uniform in space, while its event total is distributed over six equal time intervals using the selected profile. A controlled planar-slope test shows material timestep sensitivity, so the current routing output must not be interpreted as a physical flood prediction. The model has not been calibrated or validated against a surveyed terrain surface, measured storm, drainage inventory, or observed flood event.
 
 The reported water depths and affected areas describe only those synthetic inputs. They are not flood forecasts, engineering estimates, evidence of drainage deficiency, or statements about actual Chennai conditions. The excavation check only reports intersections with the lines in its synthetic asset list. A clear result is not an excavation safety clearance.
 
@@ -81,7 +81,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/scenario.js` — canonical input manifest, content-addressed run ID, and model execution wrapper.
 - `src/scenario-store.js` — browser-local IndexedDB scenario history.
 - `src/scenario-bundle.js` — bounded JSON bundle import/export, manifest checks, and deterministic model replay.
-- `src/solver-benchmarks.js` — analytical flat-grid accounting cases plus separate synthetic slope-routing direction/symmetry invariants; neither validates urban hydraulics.
+- `src/solver-benchmarks.js` — analytical flat-grid accounting and wet/dry cases, plus synthetic slope-direction invariants and a timestep-sensitivity diagnostic; these do not validate urban hydraulics.
 - `src/inlet-exchange.js` — caller-parameterized single-inlet weir/orifice exchange estimate and surface-availability cap; not a solver adapter.
 - `src/coupling-ledger.js` — per-step surface/network volume accounting contract for future solver adapters.
 - `src/hydrology-evidence.js` and `docs/HYDROLOGY_EVIDENCE_GRAPH.md` — versioned evidence links from synthetic run inputs to computed outputs and exact branch comparisons; not a city-wide consequence engine.

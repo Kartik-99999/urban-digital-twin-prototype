@@ -686,3 +686,31 @@ Restore or provision reviewed offline solver artifacts, then execute the existin
 ### Next engineering objective
 
 Expand numerical verification only where defensible: test wet/dry behavior, slope magnitudes and time-step sensitivity, and compare against an independent analytical or published benchmark after external solver access is restored. Continue to label all current results as synthetic screening behavior.
+
+## 27 Nov 2026 — wet/dry known answer and timestep-sensitivity audit
+
+### Completed and verified
+
+- Added a flat-grid known-answer wet-to-dry case: a 50 mm event is concentrated in the first 10 minutes, fixed infiltration is 60 mm/h, and the model emits 5-minute frames through 60 minutes. Before execution, the expected per-frame depth sequence and `1e-7 m` / `1e-7 m³` tolerances were written in `docs/SOLVER_FEASIBILITY.md`. All 13 frame depths match the known sequence within `8.95e-10 m`; all rainfall infiltrates by minute 50 and the final three frames are dry.
+- Added a 1%-slope time-step sensitivity sweep at 10, 5, 2.5, and 1.25 minutes with matching rainfall, boundary, and cell inputs. All runs preserve rainfall, close mass balance, end at 1,800 seconds, and produce finite nonnegative depth arrays.
+- Recorded final-field L1 differences of 107.06, 189.40, and 377.29 m³ for successive step halvings. The diagnostic is non-monotonic and peak depth rises from 0.1113 m to 0.2901 m across the tested steps. No convergence threshold is declared without an independent reference solution.
+- An exploratory edit removing the model's 30%-per-step outflow cap was rejected: finer steps concentrated water further (peak 0.887 m at 0.625 min) and did not establish convergence. The source and model version were restored to v0.2.0; the original cap's step dependence remains an open model limitation.
+- Added the timestep-sensitivity limitation to the renderer quality warnings, README, architecture, roadmap, solver notes, and decision D-039. Saved the complete v0.2.0 JSON output at `benchmarks/reports/synthetic-hydrology-verification-2026-11-27.json`.
+- Official USACE HEC-RAS 2D guidance was reviewed for the general practice of checking cell-size/time-step consistency and Courant behavior. This is numerical-method context only; it does not certify this simplified screen model.
+
+### Verification and limits
+
+- `npm test -- --test-reporter=tap`: **117/117 pass**.
+- `npm run benchmark`: all four suites satisfy their declared acceptance checks (three flat-grid analytical cases, six slope invariants, four wet/dry checks, and six timestep accounting/output checks). The time-step diagnostic itself reports that refinement differences do **not** decrease; this is an unresolved numerical sensitivity finding, not a successful convergence result.
+- JavaScript syntax checks, JSON report parsing, and `git diff --check`: pass.
+- No external hydraulic solver or real-world data was used. These cases verify the synthetic calculation's arithmetic and expose its numerical sensitivity; they do not validate flood depths, flow paths, or infiltration physics.
+
+### Files created or modified
+
+- Updated `src/solver-benchmarks.js`, `scripts/run-analytical-benchmarks.mjs`, `tests/solver-benchmarks.test.mjs`, `src/simulation-result.js`, and `tests/simulation-result.test.mjs`.
+- Updated `README.md`, `docs/ARCHITECTURE.md`, `docs/SOLVER_FEASIBILITY.md`, `docs/research/DECISION_LOG.md` (D-039), `docs/research/ROADMAP.md`, and this progress log.
+- Added `benchmarks/reports/synthetic-hydrology-verification-2026-11-27.json`.
+
+### Next engineering objective
+
+Do not expand use of this screen model as a scientific result source. Restore access to reviewed ANUGA/SWMM artifacts and run their prepared benchmarks; then choose a surface-routing engine that can demonstrate timestep and mesh refinement against independent analytical or published reference cases. Keep the browser animation tied to these limitations until then.

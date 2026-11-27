@@ -129,6 +129,7 @@ export function createSyntheticRenderResult(output, manifest) {
       warnings: [
         "Horizontal coordinates use a WGS 84 local ENU transform; the pilot geometry and vertical reference remain synthetic and unsurveyed.",
         "Water depth is a coarse screening-model output, not a calibrated flood prediction.",
+        "A controlled planar-slope test shows material timestep sensitivity in surface routing; this result is not suitable as a physical flood prediction.",
         "No flow velocity or direction field is emitted by this model.",
       ],
     },
