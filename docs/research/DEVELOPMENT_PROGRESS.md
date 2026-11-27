@@ -760,3 +760,28 @@ Continue the surface-solver gate when reviewed artifacts or network access are a
 ### Next engineering objective
 
 Run OCR verification on a supported macOS environment with Vision model access, then test the browser transcript-review workflow against a generated fingerprint-matched fixture. Keep asset extraction and georeferencing as separate human-verified stages.
+
+## 27 Nov 2026 — rainfall-profile-driven decorative weather overlay
+
+### Completed and verified
+
+- Added a canvas rain overlay that is active only in Water mode and derives its display intensity from the active run's stored rainfall total, event duration, six interval weights, and selected result frame time. The overlay uses no depth values and does not write to simulation output.
+- Added deterministic forcing conversion tests for uniform and weighted profiles, event-total integration, event-end behavior, and invalid inputs. The overlay honors `prefers-reduced-motion` by drawing a static frame rather than starting an animation loop.
+- Corrected the scenario panel to retain the label `Synthetic baseline` after UI refreshes and changed the metadata label to `MODEL GEOMETRY · SYNTHETIC GRID`, avoiding a false claim that all inputs or coverage are synthetic.
+- `npm test`: **121/121 pass**.
+- `node scripts/run-analytical-benchmarks.mjs`: all four suites pass their declared analytical/accounting checks. The timestep sensitivity report still says `l1ChangesDecreaseWithRefinement: false`; no convergence claim is made.
+- JavaScript syntax checks and `git diff --check`: pass.
+
+### Implemented but not visually verified
+
+- The screen-space rain canvas is connected to the app's Water mode and timeline callbacks. No browser executable or browser automation tool is available in this environment, so canvas appearance, layering, reduced-motion behavior, and animation performance remain unverified in a real browser.
+- No external solver, physical rainfall simulation, real terrain, or surveyed geometry was used. Rain streaks are decorative visualization of the user-entered forcing profile.
+
+### Files changed
+
+- Added `src/weather-effects.js` and `tests/weather-effects.test.mjs`.
+- Updated `index.html`, `src/app.js`, `src/styles.css`, `README.md`, `docs/ARCHITECTURE.md`, this progress log, and `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`.
+
+### Next engineering objective
+
+Browser-verify this overlay and the existing timeline in a supported browser, then replace per-frame raster-layer recreation with a renderer path that can update water visuals efficiently while preserving the canonical simulation output. Continue keeping external solver execution as a separate gate.

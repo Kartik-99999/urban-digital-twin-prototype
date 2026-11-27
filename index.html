@@ -17,6 +17,7 @@
     <main class="app-shell">
       <section class="viewport" aria-label="Interactive Chennai neighborhood digital twin">
         <div id="cesiumContainer"></div>
+        <canvas id="weatherCanvas" aria-hidden="true"></canvas>
         <div class="viewport-wash" aria-hidden="true"></div>
 
         <header class="topbar">
@@ -70,10 +71,10 @@
 
         <aside class="scenario-panel" aria-label="Scenario controls">
           <div class="panel-topline"><span>SCENARIO WORKSPACE</span><span class="scenario-index">01 <i>/</i> 01</span></div>
-          <div class="scenario-title-row"><div><span class="scenario-type">BASELINE SNAPSHOT</span><h2>Current conditions</h2></div><span class="snapshot-icon">◷</span></div>
+          <div class="scenario-title-row"><div><span class="scenario-type">BASELINE SNAPSHOT</span><h2>Synthetic baseline</h2></div><span class="snapshot-icon">◷</span></div>
           <div class="scenario-rule"></div>
           <div class="scenario-meta"><span>MODEL STATE</span><span class="state-value"><i></i><b id="scenarioState">BASELINE</b></span></div>
-          <div class="scenario-meta"><span>DATA COVERAGE</span><span class="coverage-value">SYNTHETIC · 100%</span></div>
+          <div class="scenario-meta"><span>MODEL GEOMETRY</span><span class="coverage-value">SYNTHETIC GRID</span></div>
           <div class="scenario-meta"><span>RUN ID</span><span class="coverage-value" id="runIdentifier">NO RUN</span></div>
           <div class="scenario-actions">
             <button class="action-button action-primary" id="excavateButton"><span class="crosshair">⌖</span> Test excavation <span class="action-key">E</span></button>
@@ -86,7 +87,7 @@
         <div class="bottom-left-note"><span class="note-pip"></span> <span id="modeNote">Surface view · illustrative building massing</span></div>
 
         <section class="bottom-dock" aria-label="Simulation timeline">
-          <div class="dock-heading"><div><span class="eyebrow-small">LIVE MODEL</span><b id="timelineTitle">Ready to simulate</b></div><span class="model-clock"><i></i> <span id="clockReadout">00:00</span></span></div>
+          <div class="dock-heading"><div><span class="eyebrow-small">MODEL OUTPUT</span><b id="timelineTitle">Ready to simulate</b></div><span class="model-clock"><i></i> <span id="clockReadout">00:00</span></span></div>
           <div class="timeline-wrap">
             <span class="timeline-start">T+00</span>
             <input id="timeSlider" type="range" min="0" max="36" value="36" aria-label="Simulation time" />
@@ -238,7 +239,7 @@
         <div class="modal-heading"><div><span class="eyebrow-small">SCREENING OUTPUT · SYNTHETIC INPUTS</span><h2>Scenario summary</h2></div><button class="modal-close" aria-label="Close">×</button></div>
         <div class="report-stat-grid"><div><span>PEAK DEPTH</span><b id="reportPeak">—</b></div><div><span>PEAK AREA &gt; 5 CM</span><b id="reportArea">—</b></div><div><span>WATER RETAINED</span><b id="reportStored">—</b></div></div>
         <div class="comparison-row" id="comparisonRow" hidden><span>TRIAL DRAINS VS BASELINE</span><b id="reportDelta">—</b></div>
-        <div class="mass-balance"><span>WATER BALANCE CHECK</span><b id="reportBalance">—</b></div>
+        <div class="mass-balance"><span>VOLUME ACCOUNTING · NOT MODEL VALIDATION</span><b id="reportBalance">—</b></div>
         <div class="run-manifest"><span>RUN</span><code id="reportRunId">—</code><span>PARENT</span><code id="reportParentId">—</code></div>
         <section class="report-evidence" id="reportEvidence" aria-live="polite" aria-label="Evidence-linked hydrology trace"></section>
         <p class="report-limit">This output describes the synthetic screening model only. Calculated depths and flow paths change substantially when the model time step changes, so they cannot support flood or engineering decisions. The results do not establish real flood depth, drainage performance, or safe access. Terrain, infiltration, drains and utilities are illustrative.</p>

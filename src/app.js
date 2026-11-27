@@ -26,6 +26,7 @@ import {
 } from "./document-review.js";
 import { initializePageGeoreferencingUI } from "./page-georeferencing-ui.js";
 import { formatIndiaLocalTime } from "./environment-cycle.js";
+import { RainOverlay, rainfallIntensityMmHr } from "./weather-effects.js";
 
 const $ = (selector) => document.querySelector(selector);
 const grid = createSyntheticGrid();
@@ -80,6 +81,7 @@ const dialogs = {
 };
 
 let scene;
+const rainOverlay = new RainOverlay($("#weatherCanvas"));
 let pendingGeoJsonImport = null;
 let documentReviewSession = null;
 let documentReviewLoadEpoch = 0;
@@ -418,7 +420,7 @@ function showRunInScene(runRecord, frameIndex = runRecord.output.steps) {
 function updateScenarioPanel() {
   const hasBranch = Boolean(state.resultSet && state.resultSet.branch);
   const viewingBranch = hasBranch && state.activeScenario === "branch";
-  elements.scenarioTitle.textContent = viewingBranch ? "Trial drains · 02" : "Current conditions";
+  elements.scenarioTitle.textContent = viewingBranch ? "Trial drains · 02" : "Synthetic baseline";
   elements.scenarioType.textContent = viewingBranch ? "VIRTUAL MITIGATION" : "BASELINE SNAPSHOT";
   elements.scenarioIndex.innerHTML = hasBranch ? "0" + (viewingBranch ? "2" : "1") + " <i>/</i> 02" : "01 <i>/</i> 01";
   elements.scenarioState.textContent = viewingBranch ? "MITIGATION BRANCH" : "BASELINE";
@@ -602,11 +604,26 @@ function updateMode(mode, options = {}) {
     surface: "Surface view · synthetic building massing",
     underground: "X-ray · diagram lines float above ground; depth is not to scale",
     terrain: "Elevation · synthetic 8 m grid; no surveyed DEM",
-    rainfall: "Water · synthetic screen; results change with time step",
+    rainfall: "Water · synthetic depths are time-step sensitive; rain is decorative",
   };
   elements.modeNote.textContent = notes[mode];
   scene.setMode(mode);
+  updateRainOverlay(Number(elements.timeSlider.value) || 0);
   if (mode === "rainfall" && !state.currentResult && !options.skipDialog) openDialog(dialogs.rainfall);
+}
+
+function updateRainOverlay(frameIndex) {
+  const rainfall = state.currentRunRecord?.manifest?.inputs?.rainfall;
+  const frame = state.currentResult?.frames?.[frameIndex];
+  let intensityMmHr = 0;
+  if (rainfall && frame) {
+    intensityMmHr = rainfallIntensityMmHr({
+      totalMm: rainfall.total_mm,
+      durationMinutes: rainfall.duration_hours * 60,
+      weights: rainfall.hyetograph_interval_weights,
+    }, frame.minute);
+  }
+  rainOverlay.setState({ active: state.mode === "rainfall", intensityMmHr });
 }
 
 function formatClock(minute) {
@@ -618,6 +635,7 @@ function formatClock(minute) {
 function updateTimeline(frameIndex) {
   const result = state.currentResult;
   if (!result) {
+    updateRainOverlay(0);
     elements.clockReadout.textContent = "00:00";
     elements.stepReadout.textContent = "— / —";
     elements.timeSlider.disabled = true;
@@ -631,6 +649,7 @@ function updateTimeline(frameIndex) {
   }
 
   const index = Math.max(0, Math.min(result.steps, frameIndex));
+  updateRainOverlay(index);
   const minute = result.frames[index].minute;
   const progress = result.steps ? index / result.steps * 100 : 0;
   elements.timeSlider.disabled = false;
