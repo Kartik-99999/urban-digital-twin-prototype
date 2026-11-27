@@ -53,11 +53,11 @@ Optional external solver smoke checks are prepared but need separately installed
 - JSON screening summary with manifests, outputs, provenance, and limits.
 - Evidence-linked hydrology trace for rainfall inputs, water-balance terms, sampled depth/area outputs, and branch deltas. Road access, real pipe performance, groundwater, and downstream service effects are explicitly shown as not modeled.
 - Versioned synthetic simulation-to-rendering payload with explicit grid geometry, CRS/vertical-reference declarations, time axis, validation flags, and sample-based depth statistics.
-- Local, session-only GeoJSON and OpenStreetMap XML 0.6 vector import, with a validate-and-review gate, original-file SHA-256, computed WGS 84 bounds, source/license/date/category/accuracy metadata, user-attested local-display authorization, and explicit unverified data status. Imported vectors remain visual-only. OSM building ways use explicit supported `height`/`min_height` tags for display-only extrusion; no floor-based heights are inferred.
+- Local, session-only GeoJSON, OpenStreetMap XML 0.6, and OGC KML 2.2 vector import, with a validate-and-review gate, original-file SHA-256, computed WGS 84 bounds, source/license/date/category/accuracy metadata, user-attested local-display authorization, and explicit unverified data status. Imported vectors remain visual-only. OSM building ways use explicit supported `height`/`min_height` tags for display-only extrusion; no floor-based heights are inferred. KML Point/LineString/Polygon and MultiGeometry members are supported; styles, raster overlays, tracks, and remote links are not.
 - A macOS local-PDF candidate-record CLI using PDFKit text extraction and a Vision OCR fallback. It hashes the source PDF, retains per-page source anchors and text candidates, and marks records pending human review. It does not create infrastructure features, coordinates, dimensions, depths, or georeferencing. Native text extraction is verified; OCR execution is blocked by this environment's Vision model-cache sandbox restriction.
 - A browser-local page transcript review flow that requires the original PDF fingerprint to match the candidate record, records user decisions/corrections in a separate sidecar, and leaves both inputs unchanged. The review module is unit-tested; browser interactions have not been exercised here.
 - A local PDF-page georeferencing workflow inside document review. It requires a fingerprint-matched source PDF, accepts a separately rendered page raster, hashes the exact raster bytes locally, maps canvas clicks to original-image pixels, fits a projected affine transform from named control points, and exports a pending-review candidate after a user attestation. It does not render the PDF, verify the page match/CRS/rights, reproject, create a georeferenced raster, or promote map assets; browser interaction is not yet verified.
-- Water-balance, geometry, hyetograph, OSM/GeoJSON import, street-camera movement, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
+- Water-balance, geometry, hyetograph, OSM/GeoJSON/KML import, street-camera movement, lineage, bundle tamper-detection, and storage-record tests using Node's built-in test runner.
 
 ## What the simulation means
 
@@ -86,6 +86,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/simulation-result.js` — validated synthetic raster result boundary consumed by the map renderer.
 - `src/geospatial-import.js` — bounded local GeoJSON parser, computed spatial extent, source metadata, and explicit human-review attestation.
 - `src/osm-import.js` — bounded OSM XML 0.6 node/way parser that produces visual-only GeoJSON and explicit-tag building height metadata.
+- `src/kml-import.js` — bounded, entity-safe OGC KML 2.2 vector parser; maps geometry, ExtendedData, and altitude-mode declarations into visual-only GeoJSON without following links.
 - `src/excavation-geometry.js` — shared local-metre excavation footprint and cutaway geometry used by conflict screening and rendering.
 - `src/street-navigation.js` — deterministic first-person movement in the shared WGS 84 local ENU frame with pilot-area bounds.
 - `src/geodesy.js` — dependency-free WGS 84 geodetic, ECEF, and local ENU transformations.

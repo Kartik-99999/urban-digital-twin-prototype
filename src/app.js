@@ -16,6 +16,7 @@ import { createSyntheticRenderResult } from "./simulation-result.js";
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
+import { KML_IMPORT_LIMITS, parseKmlImport } from "./kml-import.js";
 import {
   createDocumentReviewRecord,
   DOCUMENT_REVIEW_LIMITS,
@@ -112,6 +113,18 @@ function clearPendingGeoJsonImport(message = null) {
   $("#geoJsonRightsConfirmed").checked = false;
   $("#addGeoJsonLayer").disabled = true;
   if (message) $("#geoJsonStatus").textContent = message;
+}
+
+function xmlRootLocalName(text) {
+  let source = text.replace(/^\uFEFF/, "").trimStart();
+  while (source.startsWith("<?") || source.startsWith("<!--")) {
+    const endMarker = source.startsWith("<?") ? "?>" : "-->";
+    const end = source.indexOf(endMarker);
+    if (end < 0) return null;
+    source = source.slice(end + endMarker.length).trimStart();
+  }
+  const match = /^<([A-Za-z_][\w:.-]*)\b/.exec(source);
+  return match ? match[1].split(":").at(-1).toLowerCase() : null;
 }
 
 function renderGeoJsonReview(parsed) {
@@ -1080,7 +1093,9 @@ $("#geoJsonFile").addEventListener("change", (event) => {
   const file = event.currentTarget.files?.[0];
   $("#geoJsonFileName").textContent = file ? file.name : "No file selected";
   if (file) {
-    const format = /\.(?:osm|xml)$/i.test(file.name) ? "OSM XML 0.6" : "GeoJSON";
+    const format = /\.osm$/i.test(file.name) ? "OSM XML 0.6"
+      : /\.kml$/i.test(file.name) ? "KML 2.2"
+        : /\.xml$/i.test(file.name) ? "XML · detected from root element" : "GeoJSON";
     $("#geoJsonStatus").textContent = `${(file.size / 1024).toFixed(1)} KB · detected as ${format} · input limits apply`;
   }
 });
@@ -1110,13 +1125,15 @@ $("#reviewGeoJsonButton").addEventListener("click", async () => {
   clearPendingGeoJsonImport();
   status.textContent = "Validating coordinates and geometry, computing file fingerprint and geographic bounds…";
   try {
-    const maximumCharacters = Math.max(GEOJSON_IMPORT_LIMITS.maxCharacters, OSM_IMPORT_LIMITS.maxCharacters);
+    const maximumCharacters = Math.max(GEOJSON_IMPORT_LIMITS.maxCharacters, OSM_IMPORT_LIMITS.maxCharacters, KML_IMPORT_LIMITS.maxCharacters);
     if (file.size > maximumCharacters) {
       throw new RangeError(`Selected file exceeds the ${maximumCharacters} byte import limit.`);
     }
     const { bytes, sha256 } = await fingerprintFile(file);
     const sourceText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    const isOsm = /\.(?:osm|xml)$/i.test(file.name) || /^\s*(?:<\?xml[^?]*\?>\s*)?<osm\b/i.test(sourceText);
+    const xmlRoot = xmlRootLocalName(sourceText);
+    const isOsm = xmlRoot ? xmlRoot === "osm" : /\.osm$/i.test(file.name);
+    const isKml = xmlRoot ? xmlRoot === "kml" : /\.kml$/i.test(file.name);
     const metadata = {
       layerName: $("#geoJsonLayerName").value || file.name,
       sourceName: $("#geoJsonSourceName").value || (isOsm ? "OpenStreetMap" : file.name),
@@ -1132,7 +1149,9 @@ $("#reviewGeoJsonButton").addEventListener("click", async () => {
     };
     const parsed = isOsm
       ? parseOsmXmlImport(sourceText, metadata, file.name)
-      : parseGeoJsonImport(sourceText, metadata, file.name);
+      : isKml
+        ? parseKmlImport(sourceText, metadata, file.name)
+        : parseGeoJsonImport(sourceText, metadata, file.name);
     pendingGeoJsonImport = parsed;
     renderGeoJsonReview(parsed);
     $("#addGeoJsonLayer").disabled = !$("#geoJsonRightsConfirmed").checked;
@@ -1166,9 +1185,11 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
     });
     const layer = await scene.addGeoJsonLayer(reviewed);
     const conversionWarnings = reviewed.conversionSummary?.warnings || [];
-    const heightSummary = reviewed.conversionSummary
+    const heightSummary = reviewed.metadata.dataFormat === "OpenStreetMap XML 0.6"
       ? ` ${reviewed.conversionSummary.heightTaggedBuildings} OSM footprints use explicit height tags; ${reviewed.conversionSummary.buildingFootprintsWithoutHeight} have no supported height. No heights are inferred.`
-      : "";
+      : reviewed.metadata.dataFormat === "KML 2.2"
+        ? ` Parsed ${reviewed.conversionSummary.placemarks} Placemarks as ${reviewed.conversionSummary.renderedFeatures} vector features; KML styles and vertical interpretation are not applied.`
+        : "";
     const warningText = conversionWarnings.length ? ` Conversion notes: ${conversionWarnings.join(" ")}` : "";
     renderImportedGeoJsonLayers();
     status.textContent = `Added ${layer.featureCount} visual features to this session. The source is user-attested for local display; data claims remain unverified.${heightSummary}${warningText}`;

@@ -103,8 +103,8 @@
     <dialog class="modal history-modal" id="geoJsonDialog">
       <form method="dialog" class="modal-card" id="geoJsonForm">
         <div class="modal-heading"><div><span class="eyebrow-small">LOCAL DATA · SESSION ONLY</span><h2>Import a vector layer</h2></div><button class="modal-close" aria-label="Close">×</button></div>
-        <p class="modal-intro">Review a local GeoJSON layer or OSM XML 0.6 extract before it enters the scene. Files remain in this browser session and are never uploaded. Imported geometry is visual context only; it does not become a verified utility record or simulation input.</p>
-        <input id="geoJsonFile" type="file" accept=".geojson,.json,.osm,.xml,application/geo+json,application/json,application/xml,text/xml" hidden />
+        <p class="modal-intro">Review a local GeoJSON, OSM XML 0.6, or OGC KML 2.2 vector layer before it enters the scene. Files remain in this browser session and are never uploaded. Imported geometry is visual context only; it does not become a verified utility record or simulation input.</p>
+        <input id="geoJsonFile" type="file" accept=".geojson,.json,.osm,.xml,.kml,application/geo+json,application/json,application/xml,text/xml,application/vnd.google-earth.kml+xml" hidden />
         <div class="geojson-file-row"><span id="geoJsonFileName">No file selected</span><button type="button" class="history-export" id="chooseGeoJsonButton">Choose file</button></div>
         <div class="geojson-metadata-grid">
           <label>Layer name<input id="geoJsonLayerName" type="text" maxlength="100" placeholder="Drainage survey, land use…" /></label>
@@ -118,7 +118,7 @@
           <label>Source extraction method<select id="geoJsonExtractionMethod"><option value="unknown">Unknown</option><option value="survey-export">Survey export</option><option value="direct-gis-export">Direct GIS export</option><option value="manual-digitization">Manual digitization</option><option value="ocr-vectorization">OCR / map vectorization</option><option value="remote-sensing">Remote sensing</option><option value="osm-extract">OpenStreetMap extract</option></select></label>
           <label class="geojson-attribution">Attribution<input id="geoJsonAttribution" type="text" maxlength="180" placeholder="Required credit, if applicable" /></label>
         </div>
-        <div class="history-status" id="geoJsonStatus" aria-live="polite">GeoJSON supports OGC:CRS84 only; OSM XML 0.6 uses WGS84 lon/lat. Reproject other data before importing.</div>
+        <div class="history-status" id="geoJsonStatus" aria-live="polite">GeoJSON and KML use WGS84 longitude/latitude; OSM XML 0.6 uses WGS84 lon/lat. Reproject other data before importing.</div>
         <section class="import-review" id="geoJsonReview" hidden aria-live="polite">
           <span class="eyebrow-small">HUMAN REVIEW · BEFORE DISPLAY</span>
           <div id="geoJsonReviewSummary" class="import-review-summary"></div>

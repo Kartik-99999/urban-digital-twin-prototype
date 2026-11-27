@@ -446,3 +446,41 @@ Run browser acceptance of both local document review and the evidence-trace repo
 ### Next engineering objective
 
 Run browser acceptance of PDF review and page georeferencing, including raster load, pixel selection, page-change cleanup, and candidate download. In parallel, continue the rendering workstream with a measurable camera/environment improvement or importable neighborhood data layer; keep solver work gated on a supported package source and never treat this local document workflow as verified geographic infrastructure.
+
+## 27 Nov 2026 — bounded KML vector import
+
+### Completed and verified
+
+- Added a dependency-free KML XML reader with namespace-aware parsing, DTD/custom-entity rejection, malformed-XML checks, and limits for input size, XML depth/elements, Placemarks, features, and coordinate positions.
+- Connected `.kml` and KML-rooted `.xml` files to the existing local validate/review/attest/import flow. The existing original-file SHA-256, source metadata, WGS 84 bounds, session-only storage, and visual-only gate still apply.
+- Converts KML Point, LineString, Polygon rings/holes, and nested MultiGeometry into GeoJSON features. Retains Placemark IDs/names/descriptions, ExtendedData, altitude-mode declarations, and source Z where the KML mode uses it. Clamp modes discard altitude as specified. MultiGeometry children become separate features.
+- Detects but does not load NetworkLinks, GroundOverlay imagery, Models, gx:Track, KML styles, or temporal elements. Conversion warnings tell the user when those constructs are present; the parser never fetches remote resources. Imported KML Z values remain unverified and the viewer drapes the visual layer to ground; no KML property enters simulation.
+- Added six KML parser tests covering default/prefixed namespaces, coordinates, holes, MultiGeometry, provenance, authorization, altitude semantics, ExtendedData, malformed XML, entity rejection, resource guards, and unsupported constructs.
+- `node --test tests/kml-import.test.mjs tests/geospatial-import.test.mjs tests/osm-import.test.mjs`: **19/19 pass** after the final style/time-warning assertions.
+- `npm test`: **84/84 pass** across the complete regression suite.
+- `npm run benchmark`: **3/3 synthetic analytical accounting cases pass**. Largest observed absolute mass-balance residual: `1.8735590856522322e-10 m³`. These flat, closed-grid checks are not hydraulic validation.
+- `node --check src/kml-import.js`, `node --check src/app.js`, and `git diff --check`: pass.
+
+### Implemented but not browser-verified
+
+- The importer is unit-tested with synthetic KML only. The browser dialog, Cesium GeoJSON rendering, KML-to-layer review flow, attribution display, and fallback scene have not been exercised because Chromium process startup and local HTTP binding are denied in this environment.
+
+### Limits and blockers
+
+- This is a bounded vector subset, not a full KML implementation or XML Schema validator. It does not support KMZ, styles, ground imagery, gx:Track, models, temporal filtering, or preserving Folder organization.
+- KML altitude fields use their declared mode, which can refer to terrain, sea floor, or sea level. This prototype has no verified vertical datum or terrain model, so Z remains metadata and is not interpreted as utility depth, building height, or simulation elevation.
+- User-supplied source, license, authorization, location, date, and accuracy remain unverified. No government/municipal data or KML source dataset was added.
+- ANUGA/SWMM execution and hydraulic coupling remain unresolved from earlier package access constraints; this importer is independent of those solvers.
+
+### Files created or modified
+
+- Added `src/kml-import.js` and `tests/kml-import.test.mjs`.
+- Updated `src/app.js`, `src/geospatial-import.js`, `index.html`, `README.md`, `docs/ARCHITECTURE.md`, `docs/GEOSPATIAL_IMPORT.md`, `docs/DATA_REGISTER.md`, `docs/research/ROADMAP.md`, and `docs/research/DECISION_LOG.md` (D-033).
+
+### Research record
+
+- The OGC KML 2.2 Standard specifies longitude, latitude, optional altitude coordinate tuples and the supported geometry model; the official OGC KML standards page identifies KML 2.2 and 2.3 as published standards. The importer is deliberately a vector-visualization subset. References are linked from `docs/GEOSPATIAL_IMPORT.md`.
+
+### Next engineering objective
+
+Use the importer to make the pilot data workflow more practical without inventing a dataset: add offline format conformance fixtures derived from specification examples, then continue the renderer workstream toward an importable editable neighborhood scene. Browser acceptance should be repeated only when the environment can launch Chromium and bind localhost; solver installation should be retried only when a supported package source becomes available.

@@ -8,6 +8,8 @@ The browser vertical slice includes synthetic excavation checks, coarse rainfall
 
 The rainfall report now renders and exports a versioned evidence graph for synthetic inputs, water-balance terms, sampled depth/area summaries, and exact branch differences. This is limited run traceability: road access, actual pipe performance, soil/groundwater, and cascading service effects remain explicitly unevaluated. Unit tests cover the graph contract; the report UI remains browser-unverified.
 
+**Geospatial intake update:** the local review-and-attest vector workflow now includes a bounded OGC KML 2.2 subset alongside GeoJSON and OSM XML. It converts Point, LineString, Polygon, and MultiGeometry Placemark contents into session-only visual GeoJSON. Source rights remain per-file user claims; styles, raster overlays, tracks, and remote resources are not loaded, and KML altitude values do not enter simulation.
+
 ## Phase 0 — permission and feasibility gates (1–2 weeks)
 
 **Goal:** confirm that a pilot can be built lawfully and with enough evidence to support a responsible demonstration.

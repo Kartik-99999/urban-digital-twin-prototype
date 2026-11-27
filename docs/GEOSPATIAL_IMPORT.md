@@ -1,10 +1,10 @@
 # Local geospatial layer import
 
-**Status:** implemented for session-only GeoJSON and OpenStreetMap XML vector display. No government or municipal dataset is bundled or implied.
+**Status:** implemented for session-only GeoJSON, OpenStreetMap XML 0.6, and a bounded subset of OGC KML 2.2 vector display. No government or municipal dataset is bundled or implied.
 
 ## Current workflow
 
-- Choose a local `.geojson`/`.json` or OSM XML `.osm`/`.xml` file from the top-bar import control.
+- Choose a local `.geojson`/`.json`, OSM XML `.osm`/`.xml`, or KML `.kml`/KML-rooted `.xml` file from the top-bar import control.
 - Enter source, license/rights note, publication date, location label, asset category, optional declared positional accuracy and basis, extraction method, and attribution.
 - **Validate & review** computes a SHA-256 over the original file bytes, checks geometry and geographic coordinates, computes geometry types and WGS 84 bounds, and displays a review summary. Nothing is displayed at this stage.
 - The user must attest that local display is authorized and review the source details and geographic extent before adding the layer. The recorded status means `user-attested-for-session-display`; it never changes the asset verification status from `unverified-user-import` and never marks the metadata claims verified.
@@ -14,13 +14,21 @@
 
 The Cesium path uses `GeoJsonDataSource.load(data, options)`. Ordinary imported geometry and OSM footprints without height tags clamp to the ground. Closed OSM building ways with supported explicit height tags load separately as polygon extrusions. The local canvas fallback draws those same tagged footprints as simple extruded masses.
 
+## OGC KML 2.2
+
+`src/kml-import.js` accepts XML with the KML 2.2 namespace and converts `Placemark` `Point`, `LineString`, `Polygon`, and recursively nested `MultiGeometry` members to GeoJSON. A `MultiGeometry` is split into separate features with the source Placemark ID, name, description text, geometry index, altitude-mode declaration, and `ExtendedData` values retained as properties. Polygon outer and inner rings are retained. KML coordinates are parsed in the OGC-defined longitude, latitude, optional altitude order and checked against WGS 84 bounds. The source specification defines whitespace-separated coordinate tuples with comma-separated ordinates.
+
+The importer is a vector-context reader, not a full KML earth browser. It does not apply KML styles or time spans, render `GroundOverlay` images, load KMZ archives, decode `Model` or `gx:Track`, or fetch `NetworkLink` or any other remote resource. Skipped links/overlays/geometry produce conversion warnings. For KML `clampToGround` and `clampToSeaFloor`, the altitude ordinate is discarded because those modes ignore it. Relative/absolute altitude Z values are retained as source data with their declared mode, but this app clamps imported visual layers to its ground surface and does not interpret a vertical datum or display those values as engineering elevation. No KML value enters the simulation.
+
+The XML reader rejects DTDs and custom entities, requires declared namespaces, and caps input at 20 million characters, 300,000 elements, depth 64, 10,000 Placemarks/features, and 250,000 positions. The shared browser file-size check limits the file to 20 MB. This XML parser is purpose-built for the described subset; it is not a validating implementation of the entire OGC schema.
+
 ## OpenStreetMap XML
 
 The importer accepts bounded OpenStreetMap XML API version 0.6. It reads WGS84 nodes and way references, preserves OSM object type, ID, and tags, emits tagged nodes as points, `highway=*` ways as lines, and closed `building=*`/`building:part=*` ways as footprint polygons. An extract's `<meta osm_base>` date is retained when present. It does not reconstruct multipolygon relations or parse OSM PBF. A closed building way can be extruded for display only when it has a parseable explicit `height=*` tag; `min_height=*` sets the raised base when present. Numeric values without units or with `m`, `meter(s)`, or `metre(s)`, and numeric feet/inches notation such as 7 feet 4 inches in OSM quote notation, are converted to meters. Values over 1,000 m, malformed values, and incomplete vertical ranges are not rendered as 3D; they produce a conversion warning. Buildings without a valid height remain flat footprints. Floor counts are never converted to estimated height. Ways with missing node references or unclosed building rings are skipped with visible conversion warnings.
 
 The UI defaults OSM metadata to “OpenStreetMap,” “Open Database License 1.0 (ODbL),” and “© OpenStreetMap contributors,” but still records it as unverified because the app cannot authenticate the local file's origin. Public use of OSM data requires readable attribution and an indication of ODbL availability. The existing visible OSM copyright link supports that attribution; review OSM's [official attribution and copyright requirements](https://www.openstreetmap.org/copyright/attribution-guide) before publishing derived datasets. This local importer does not download from OSM servers or change the OSM tile service's usage policy.
 
-## Accepted data
+## Accepted GeoJSON data
 
 - GeoJSON `Feature` or non-empty `FeatureCollection`.
 - `Point`, `MultiPoint`, `LineString`, `MultiLineString`, `Polygon`, and `MultiPolygon`.
@@ -43,13 +51,15 @@ The parser limits text to 20 million characters, features to 10,000, and positio
 
 ## Verification
 
-`tests/geospatial-import.test.mjs` covers accepted GeoJSON geometry, computed bounds, source fingerprint validation, metadata validation, pending-review state, authorization attestation, invalid CRS/coordinates/rings, date validation, and text-size limits. `tests/osm-import.test.mjs` covers OSM node/way conversion, retained IDs/tags, ODbL defaults, processing provenance, height/min-height parsing and warnings, relation and incomplete-way warnings, malformed XML, external entity rejection, WGS84 bounds, and unsupported versions. Actual Cesium review/add interactions, extrusion, and fallback appearance still require browser verification; parser tests run offline.
+`tests/geospatial-import.test.mjs` covers accepted GeoJSON geometry, computed bounds, source fingerprint validation, metadata validation, pending-review state, authorization attestation, invalid CRS/coordinates/rings, date validation, and text-size limits. `tests/osm-import.test.mjs` covers OSM node/way conversion, retained IDs/tags, ODbL defaults, processing provenance, height/min-height parsing and warnings, relation and incomplete-way warnings, malformed XML, external entity rejection, WGS84 bounds, and unsupported versions. `tests/kml-import.test.mjs` covers namespace handling, supported geometries, ring closure/holes, MultiGeometry splitting, coordinate order, altitude-mode preservation, ExtendedData, resource bounds, malformed XML, and non-fetch behavior. Actual layer-add/rendering and visual quality still require browser verification; parser tests run offline.
 
 ## References
 
 - [CesiumJS GeoJsonDataSource reference](https://cesium.com/learn/cesiumjs/ref-doc/GeoJsonDataSource.html)
 - [CesiumJS PolygonGraphics reference](https://cesium.com/learn/cesiumjs/ref-doc/PolygonGraphics.html)
 - [RFC 7946: The GeoJSON Format](https://www.rfc-editor.org/rfc/rfc7946)
+- [OGC KML 2.2 Standard](https://docs.ogc.org/is/07-147r2/07-147r2.pdf) and [OGC KML standards page](https://www.ogc.org/standards/kml/)
+- [OGC KML 2.3 Standard](https://docs.ogc.org/is/12-007r2/12-007r2.html) — coordinate and altitude semantics also document the KML model and `clampToGround` behavior.
 - [OpenStreetMap XML format notes](https://wiki.openstreetmap.org/wiki/Osm_format)
 - [OpenStreetMap height key](https://wiki.openstreetmap.org/wiki/Key:height) and [Simple 3D Buildings](https://wiki.openstreetmap.org/wiki/Simple_3D_buildings)
 - [OpenStreetMap copyright and attribution guide](https://www.openstreetmap.org/copyright/attribution-guide)

@@ -10,7 +10,7 @@ const EXTRACTION_METHODS = new Set([
   "unknown", "survey-export", "direct-gis-export", "manual-digitization",
   "ocr-vectorization", "remote-sensing", "osm-extract",
 ]);
-const PROCESSING_METHODS = new Set(["geojson-parser", "osm-xml-0.6-parser"]);
+const PROCESSING_METHODS = new Set(["geojson-parser", "osm-xml-0.6-parser", "kml-2.2-parser"]);
 let importSequence = 0;
 
 function object(value, label) {
