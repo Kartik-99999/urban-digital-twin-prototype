@@ -1196,7 +1196,7 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
     const layer = await scene.addGeoJsonLayer(reviewed);
     const conversionWarnings = reviewed.conversionSummary?.warnings || [];
     const heightSummary = reviewed.metadata.dataFormat === "OpenStreetMap XML 0.6"
-      ? ` ${reviewed.conversionSummary.heightTaggedBuildings} OSM footprints use explicit height tags; ${reviewed.conversionSummary.buildingFootprintsWithoutHeight} have no supported height. No heights are inferred.`
+      ? ` ${reviewed.conversionSummary.heightTaggedBuildings} OSM footprints use explicit height tags; ${reviewed.conversionSummary.buildingFootprintsWithoutHeight} have no supported height. Reconstructed ${reviewed.conversionSummary.multipolygonRelationsRendered} building multipolygon relation(s); skipped ${reviewed.conversionSummary.multipolygonRelationsSkipped} eligible relation(s). Other relation types are not imported; no heights are inferred.`
       : reviewed.metadata.dataFormat === "KML 2.2"
         ? ` Parsed ${reviewed.conversionSummary.placemarks} Placemarks as ${reviewed.conversionSummary.renderedFeatures} vector features; KML styles and vertical interpretation are not applied.`
         : "";

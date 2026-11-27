@@ -519,3 +519,41 @@ Use the importer to make the pilot data workflow more practical without inventin
 ### Next engineering objective
 
 Browser-review the lighting control at globe and neighborhood scales when the browser environment is available. Continue with an editable, clearly attributed pilot neighborhood and improve the renderer using licensed or explicitly synthetic geometry, then measure visual performance on actual hardware. Keep the external solver gate and authorized Chennai data access independent from this workstream.
+
+## 27 Nov 2026 — bounded OSM building multipolygon reconstruction
+
+### Completed and verified
+
+- Extended the local OSM XML 0.6 importer to reconstruct eligible building `type=multipolygon` relations from complete way members with `outer` and `inner` roles. Fragments can arrive in arbitrary order and direction; endpoint-node adjacency joins them into closed rings in linear traversal time.
+- Reconstructed multiple outer rings and retained courtyard rings. Inner-ring assignment checks all vertices and rejects boundary crossings, ambiguous assignments, missing member ways/nodes, unsupported member types/roles, invalid rings, antimeridian-spanning rings, and topology work beyond the explicit cap. Other relation types remain ignored.
+- Corrected relation telemetry so the UI distinguishes visible ignored relations from eligible building multipolygons that were skipped. Relation and member counts and topology comparisons are bounded. Relation height tags use the existing explicit-tag display-only policy.
+- Updated the local canvas extrusion fallback to draw `Polygon` and `MultiPolygon` geometry, including inner rings with even-odd cap filling. This is visual-only imported geometry.
+- Added synthetic fixtures for unordered fragments, courtyard holes, multiple outers, incomplete and branched rings, concave-boundary crossing, relation summary counts, 70,000-vertex assembly, and relation/member/topology limits.
+- Updated the geospatial import guide, data register, architecture, README, and decision log (D-035).
+
+### Verification results
+
+- `npm test`: **97/97 pass**.
+- `npm run benchmark`: **3/3 analytical flat-grid accounting cases pass**; largest absolute mass-balance residual is `1.8735590856522322e-10 m³`. These are synthetic accounting checks, not flood-model validation.
+- `node --check src/osm-import.js`, `src/map-scene.js`, `src/app.js`, and `tests/osm-import.test.mjs`: pass.
+- `git diff --check`: pass.
+
+### Implemented but not browser-verified
+
+- The importer and canvas geometry code pass Node-level checks, but Cesium rendering of OSM MultiPolygon holes and extrusions, canvas even-odd filling, import status text, and pointer interactions have not been exercised in a browser. No OSM file was loaded for visual acceptance.
+
+### Limits, data and security
+
+- This remains a user-supplied file import. No OSM extract, municipal record, or government drawing was downloaded or added. The restricted Ward 58 drawing remains excluded. OSM provenance and rights claims remain unverified until the user reviews them.
+- The importer supports only building multipolygon relations composed of complete way members with `outer`/`inner` roles. It does not parse PBF or nested relation members and is not a full OSM topology validator. Unsupported/ambiguous geometry is omitted with conversion notes.
+- Imported geometry is session-only visual context, disconnected from excavation and rainfall calculations. It does not establish building completeness, survey accuracy, engineering suitability, or a real-world height datum.
+
+### Files changed
+
+- `src/osm-import.js`, `src/map-scene.js`, and `src/app.js`.
+- `tests/osm-import.test.mjs`.
+- `README.md`, `docs/GEOSPATIAL_IMPORT.md`, `docs/DATA_REGISTER.md`, `docs/ARCHITECTURE.md`, `docs/research/RENDERING_AND_SYSTEMS_REVIEW.md`, this progress log, and `docs/research/DECISION_LOG.md` (D-035).
+
+### Next engineering objective
+
+Run browser acceptance of relation polygons and courtyard rendering when Chromium/local-host access is available. Continue advancing the pilot geometry and rendering independently; do not feed imported OSM features into the scientific model without separate data semantics, provenance review, and validation.

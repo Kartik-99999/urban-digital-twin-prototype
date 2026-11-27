@@ -63,43 +63,51 @@ function paintImportedGeometry(context, geometry, project, color, baseHeightM = 
     }
     return;
   }
-  if (geometry.type === "Polygon" && Number.isFinite(baseHeightM) && Number.isFinite(topHeightM)
-      && topHeightM > baseHeightM && geometry.coordinates[0]?.length >= 4) {
-    const ring = geometry.coordinates[0].slice(0, -1).map((position) => toLocal(position[0], position[1]));
+  if (["Polygon", "MultiPolygon"].includes(geometry.type) && Number.isFinite(baseHeightM) && Number.isFinite(topHeightM)
+      && topHeightM > baseHeightM) {
+    const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
     context.save();
-    ring.forEach((point, index) => {
-      const next = ring[(index + 1) % ring.length];
-      const baseA = project(point.x, point.y, baseHeightM);
-      const baseB = project(next.x, next.y, baseHeightM);
-      const topB = project(next.x, next.y, topHeightM);
-      const topA = project(point.x, point.y, topHeightM);
+    for (const polygon of polygons) {
+      if (!Array.isArray(polygon?.[0]) || polygon[0].length < 4) continue;
+      const rings = polygon.map((ring) => ring.slice(0, -1).map((position) => toLocal(position[0], position[1])));
+      for (const ring of rings) {
+        ring.forEach((point, index) => {
+          const next = ring[(index + 1) % ring.length];
+          const baseA = project(point.x, point.y, baseHeightM);
+          const baseB = project(next.x, next.y, baseHeightM);
+          const topB = project(next.x, next.y, topHeightM);
+          const topA = project(point.x, point.y, topHeightM);
+          context.beginPath();
+          context.moveTo(baseA[0], baseA[1]);
+          context.lineTo(baseB[0], baseB[1]);
+          context.lineTo(topB[0], topB[1]);
+          context.lineTo(topA[0], topA[1]);
+          context.closePath();
+          context.globalAlpha = index % 2 ? 0.42 : 0.62;
+          context.fillStyle = color;
+          context.fill();
+          context.strokeStyle = color;
+          context.lineWidth = 0.7;
+          context.stroke();
+        });
+      }
       context.beginPath();
-      context.moveTo(baseA[0], baseA[1]);
-      context.lineTo(baseB[0], baseB[1]);
-      context.lineTo(topB[0], topB[1]);
-      context.lineTo(topA[0], topA[1]);
-      context.closePath();
-      context.globalAlpha = index % 2 ? 0.42 : 0.62;
+      for (const ring of rings) {
+        ring.forEach((point, index) => {
+          const projected = project(point.x, point.y, topHeightM);
+          if (index) context.lineTo(projected[0], projected[1]);
+          else context.moveTo(projected[0], projected[1]);
+        });
+        context.closePath();
+      }
+      context.globalAlpha = 0.76;
       context.fillStyle = color;
-      context.fill();
+      context.fill("evenodd");
+      context.globalAlpha = 1;
       context.strokeStyle = color;
-      context.lineWidth = 0.7;
+      context.lineWidth = 1.1;
       context.stroke();
-    });
-    context.beginPath();
-    ring.forEach((point, index) => {
-      const projected = project(point.x, point.y, topHeightM);
-      if (index) context.lineTo(projected[0], projected[1]);
-      else context.moveTo(projected[0], projected[1]);
-    });
-    context.closePath();
-    context.globalAlpha = 0.76;
-    context.fillStyle = color;
-    context.fill();
-    context.globalAlpha = 1;
-    context.strokeStyle = color;
-    context.lineWidth = 1.1;
-    context.stroke();
+    }
     context.restore();
     return;
   }
