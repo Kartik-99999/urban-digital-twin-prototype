@@ -1009,3 +1009,28 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 ### Next engineering objective
 
 - Add a spatial before-and-after difference overlay (`Δdepth = branch - baseline`) across `src/simulation-result.js`, `src/water-grid-renderer.js`, `src/map-scene.js`, and the water mode controls, while keeping browser acceptance and external ANUGA/SWMM execution explicitly tracked as open blockers.
+
+
+## 27 Nov 2026 — spatially aligned before-and-after depth delta overlay (`Δ Branch`)
+
+### Completed and verified
+
+- Added `createComparisonRenderDelta` and `sampleComparisonDeltaAtLocal` (sharing grid bounds/cell resolution with `sampleSimulationFieldAtLocal` via `locateLocalGridCell`) in `src/simulation-result.js`, validating matching horizontal CRS, raster grids, and frame timestamps before computing exact frame-by-frame `branch - baseline` water-depth differences.
+- Extended `src/water-grid-renderer.js` (`WATER_FIELD_MODES = ["depth", "stage", "delta"]`, `WATER_DELTA_VISIBILITY_THRESHOLD_M = 0.002 m`, diverging `waterDeltaColorBytes`, `WaterGridPrimitive.setComparisonDelta`) to color branch depth reductions in mint/cyan (`−Δ`) and depth increases in coral/red (`+Δ`) without altering canonical model outputs.
+- Extended `MapScene` (`src/map-scene.js`) with `setComparisonResults(baseline, branch)`, integrated `delta` rendering across `WaterGridPrimitive`, the Cesium imagery raster path, and the fallback canvas, appended comparison values to cell inspection (`inspectSimulationAtLocal`), and automatically cleared stale `delta` mode when switching to an unrelated run.
+- Wired `#waterFieldModeButton` (`Depth` / `Stage` / `Δ Branch`), `#waterDeltaLegend` (`Mint −Δ · Coral +Δ`), `syncComparisonInScene()` on scenario run and history reload, and cell-level `Δ` probe formatting in `index.html`, `src/styles.css`, and `src/app.js`.
+- Added unit tests in `tests/simulation-result.test.mjs` and `tests/water-grid-renderer.test.mjs` covering delta calculation, non-extrapolating delta sampling, grid/time mismatch rejection, diverging color mapping, primitive mode fallback, and `MapScene` comparison lifecycle.
+- `npm test`: **157/157 pass**. Syntax checks across all `src/*.js`, `tests/*.mjs`, and `scripts/*.mjs` files, `node scripts/run-analytical-benchmarks.mjs` (4/4 analytical suites; `l1ChangesDecreaseWithRefinement: false`), and `git diff --check` all pass cleanly.
+
+### Implemented but browser-unverified
+
+- Interactive `Depth` / `Stage` / `Δ Branch` cycling, diverging overlay contrast across timeline playback, and cell inspection readouts remain unverified in a running browser because Chromium startup (`MachPortRendezvousServer: Permission denied (1100)`) remains blocked in this sandbox.
+- External solvers (ANUGA and EPA SWMM) remain uninstalled/unexecuted due to blocked DNS/socket egress and inactive Docker daemon; local HTTP server (`127.0.0.1:4173`) remains up for manual external inspection.
+
+### Files changed
+
+- Updated `src/simulation-result.js`, `src/water-grid-renderer.js`, `src/map-scene.js`, `src/app.js`, `index.html`, `src/styles.css`, `tests/simulation-result.test.mjs`, `tests/water-grid-renderer.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`, `docs/SIMULATION_TO_RENDERING_CONTRACT.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-049), and this log.
+
+### Next engineering objective
+
+- Complete interactive browser verification on `http://127.0.0.1:4173` (custom virtual drain picking, synthetic inlet blockage colors, `Δ Branch` diverging overlay, Depth/Stage cell inspection, street collision against synthetic and imported buildings, `?renderMetrics=1` baseline) and external ANUGA/SWMM solver execution once network/browser sandbox restrictions are lifted, alongside Phase 0 data-permission acquisition.

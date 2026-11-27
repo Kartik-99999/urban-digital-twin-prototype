@@ -366,6 +366,25 @@ export function validateSimulationResult(result) {
   return result;
 }
 
+function locateLocalGridCell(grid, eastM, northM) {
+  const maxEastM = grid.originEastM + grid.columns * grid.cellSizeM;
+  const maxNorthM = grid.originNorthM + grid.rows * grid.cellSizeM;
+  if (eastM < grid.originEastM || eastM > maxEastM || northM < grid.originNorthM || northM > maxNorthM) {
+    return { inBounds: false, eastM, northM };
+  }
+  const column = Math.min(grid.columns - 1, Math.floor((eastM - grid.originEastM) / grid.cellSizeM));
+  const southwardRow = Math.min(grid.rows - 1, Math.floor((northM - grid.originNorthM) / grid.cellSizeM));
+  const row = grid.rowOrder === "south-to-north" ? southwardRow : grid.rows - southwardRow - 1;
+  return {
+    inBounds: true,
+    row,
+    column,
+    cellIndex: row * grid.columns + column,
+    cellCenterEastM: grid.originEastM + (column + 0.5) * grid.cellSizeM,
+    cellCenterNorthM: grid.originNorthM + (southwardRow + 0.5) * grid.cellSizeM,
+  };
+}
+
 /**
  * Sample exact source-frame field quantities at one local ENU location.
  * Never extrapolates outside the grid and never fabricates missing fields.
@@ -385,17 +404,12 @@ export function sampleSimulationFieldAtLocal(
   finite(northM, "northM");
   finite(displayThresholdM, "displayThresholdM");
 
-  const { grid } = validated;
-  const maxEastM = grid.originEastM + grid.columns * grid.cellSizeM;
-  const maxNorthM = grid.originNorthM + grid.rows * grid.cellSizeM;
-  if (eastM < grid.originEastM || eastM > maxEastM || northM < grid.originNorthM || northM > maxNorthM) {
-    return Object.freeze({ inBounds: false, eastM, northM });
+  const located = locateLocalGridCell(validated.grid, eastM, northM);
+  if (!located.inBounds) {
+    return Object.freeze(located);
   }
 
-  const column = Math.min(grid.columns - 1, Math.floor((eastM - grid.originEastM) / grid.cellSizeM));
-  const southwardRow = Math.min(grid.rows - 1, Math.floor((northM - grid.originNorthM) / grid.cellSizeM));
-  const row = grid.rowOrder === "south-to-north" ? southwardRow : grid.rows - southwardRow - 1;
-  const cellIndex = row * grid.columns + column;
+  const { row, column, cellIndex, cellCenterEastM, cellCenterNorthM } = located;
   const frame = validated.frames[frameIndex];
   const waterDepthM = frame.waterDepthM[cellIndex];
 
@@ -437,8 +451,8 @@ export function sampleSimulationFieldAtLocal(
     row,
     column,
     cellIndex,
-    cellCenterEastM: grid.originEastM + (column + 0.5) * grid.cellSizeM,
-    cellCenterNorthM: grid.originNorthM + (southwardRow + 0.5) * grid.cellSizeM,
+    cellCenterEastM,
+    cellCenterNorthM,
     waterDepthM,
     bedElevationM,
     waterSurfaceStageM,
@@ -453,5 +467,120 @@ export function sampleSimulationFieldAtLocal(
     aboveReportingThreshold: reportingThresholdM !== null ? waterDepthM >= reportingThresholdM : null,
     displayThresholdM,
     visibleInRenderer: waterDepthM >= displayThresholdM,
+  });
+}
+
+/**
+ * Compute an exact cell-by-cell before-and-after depth delta (branch - baseline)
+ * over spatially aligned and time-aligned simulation results.
+ */
+export function createComparisonRenderDelta(baselineResult, branchResult) {
+  const baseline = validateSimulationResult(baselineResult);
+  const branch = validateSimulationResult(branchResult);
+
+  if (JSON.stringify(baseline.spatialReference.horizontal) !== JSON.stringify(branch.spatialReference.horizontal)) {
+    throw new TypeError("Baseline and branch horizontal spatial references must match to compute spatial delta.");
+  }
+  const gA = baseline.grid;
+  const gB = branch.grid;
+  if (gA.rows !== gB.rows || gA.columns !== gB.columns || gA.cellSizeM !== gB.cellSizeM
+      || gA.originEastM !== gB.originEastM || gA.originNorthM !== gB.originNorthM || gA.rowOrder !== gB.rowOrder) {
+    throw new TypeError("Baseline and branch grids must match exactly to compute spatial delta.");
+  }
+  if (baseline.frames.length !== branch.frames.length) {
+    throw new RangeError("Baseline and branch results must contain identical frame counts to compute spatial delta.");
+  }
+
+  let maximumIncreaseM = 0;
+  let maximumDecreaseM = 0;
+  let maximumAbsDeltaM = 0;
+  const cellCount = gA.rows * gA.columns;
+  const frames = baseline.frames.map((baseFrame, index) => {
+    const branchFrame = branch.frames[index];
+    if (Math.abs(branchFrame.timeSeconds - baseFrame.timeSeconds) > 1e-6) {
+      throw new RangeError(`Frame ${index} timestamp mismatch between baseline (${baseFrame.timeSeconds} s) and branch (${branchFrame.timeSeconds} s).`);
+    }
+    const deltaDepthM = new Float32Array(cellCount);
+    let frameMaxIncreaseM = 0;
+    let frameMaxDecreaseM = 0;
+    let frameMaxAbsDeltaM = 0;
+    for (let cell = 0; cell < cellCount; cell += 1) {
+      const diff = branchFrame.waterDepthM[cell] - baseFrame.waterDepthM[cell];
+      deltaDepthM[cell] = diff;
+      if (diff > frameMaxIncreaseM) frameMaxIncreaseM = diff;
+      if (diff < frameMaxDecreaseM) frameMaxDecreaseM = diff;
+      const absDiff = Math.abs(diff);
+      if (absDiff > frameMaxAbsDeltaM) frameMaxAbsDeltaM = absDiff;
+    }
+    maximumIncreaseM = Math.max(maximumIncreaseM, frameMaxIncreaseM);
+    maximumDecreaseM = Math.min(maximumDecreaseM, frameMaxDecreaseM);
+    maximumAbsDeltaM = Math.max(maximumAbsDeltaM, frameMaxAbsDeltaM);
+    return Object.freeze({
+      index,
+      timeSeconds: baseFrame.timeSeconds,
+      deltaDepthM,
+      maximumIncreaseM: frameMaxIncreaseM,
+      maximumDecreaseM: frameMaxDecreaseM,
+      maximumAbsDeltaM: frameMaxAbsDeltaM,
+    });
+  });
+
+  return Object.freeze({
+    format: "urban-simulation-comparison-delta",
+    version: 1,
+    baselineRunId: baseline.run.runId,
+    branchRunId: branch.run.runId,
+    grid: Object.freeze({ ...gA }),
+    time: Object.freeze({ ...baseline.time }),
+    frames: Object.freeze(frames),
+    statistics: Object.freeze({
+      maximumIncreaseM,
+      maximumDecreaseM,
+      maximumAbsDeltaM,
+      source: "exact frame-aligned branch minus baseline waterDepthM",
+    }),
+  });
+}
+
+/** Sample exact branch-minus-baseline depth delta at one local ENU location without extrapolating. */
+export function sampleComparisonDeltaAtLocal(
+  comparisonDelta,
+  frameIndex,
+  eastM,
+  northM,
+  { baselineResult = null, branchResult = null } = {},
+) {
+  assertObject(comparisonDelta, "comparisonDelta");
+  if (comparisonDelta.format !== "urban-simulation-comparison-delta" || comparisonDelta.version !== 1) {
+    throw new TypeError("Unsupported simulation comparison delta payload.");
+  }
+  if (!Number.isInteger(frameIndex) || frameIndex < 0 || frameIndex >= comparisonDelta.frames.length) {
+    throw new RangeError("Comparison frame index is out of range.");
+  }
+  finite(eastM, "eastM");
+  finite(northM, "northM");
+
+  const located = locateLocalGridCell(comparisonDelta.grid, eastM, northM);
+  if (!located.inBounds) {
+    return Object.freeze(located);
+  }
+  const frame = comparisonDelta.frames[frameIndex];
+  const depthDeltaM = frame.deltaDepthM[located.cellIndex];
+  const baselineDepthM = baselineResult?.frames?.[frameIndex]?.waterDepthM?.[located.cellIndex] ?? null;
+  const branchDepthM = branchResult?.frames?.[frameIndex]?.waterDepthM?.[located.cellIndex] ?? null;
+  return Object.freeze({
+    inBounds: true,
+    baselineRunId: comparisonDelta.baselineRunId,
+    branchRunId: comparisonDelta.branchRunId,
+    frameIndex,
+    timeSeconds: frame.timeSeconds,
+    row: located.row,
+    column: located.column,
+    cellIndex: located.cellIndex,
+    cellCenterEastM: located.cellCenterEastM,
+    cellCenterNorthM: located.cellCenterNorthM,
+    depthDeltaM,
+    baselineDepthM,
+    branchDepthM,
   });
 }

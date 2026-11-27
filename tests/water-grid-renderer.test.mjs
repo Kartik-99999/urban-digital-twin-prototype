@@ -2,11 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_PRIMITIVE_WATER_CELLS,
+  WATER_DELTA_VISIBILITY_THRESHOLD_M,
   WATER_LAYER_OPACITY,
   WATER_DEPTH_VISIBILITY_THRESHOLD_M,
   WaterGridPrimitive,
   extractVelocityArrows,
   waterCellLocalBounds,
+  waterDeltaColorBytes,
   waterDepthColorBytes,
   waterResultCellColorBytes,
   waterStageColorBytes,
@@ -276,10 +278,72 @@ test("MapScene inspects source cells across frames and resets invalid stage fiel
     scene.setFrame(0);
     assert.equal(inspected.at(-1).waterDepthM, 0.01);
     assert.equal(inspected.at(-1).waterSurfaceStageM, 8.01);
+
+    const branchResult = structuredClone(result);
+    branchResult.run.runId = "run-b";
+    branchResult.frames[0].waterDepthM = [0.03, 0.01];
+    branchResult.frames[1].waterDepthM = [0.01, 0.06];
+    branchResult.statistics.maximumWaterDepthM = 0.06;
+    branchResult.statistics.minimumWaterSurfaceStageM = 8.03;
+    branchResult.statistics.maximumWaterSurfaceStageM = 9.06;
+
+    const delta = scene.setComparisonResults(result, branchResult);
+    assert.ok(delta);
+    assert.equal(scene.setWaterFieldMode("delta"), "delta");
+    scene.setFrame(1);
+    const deltaSample = scene.inspectSimulationAtLocal(-5, 0);
+    assert.ok(Math.abs(deltaSample.depthDeltaM + 0.04) < 1e-6);
+    assert.equal(deltaSample.baselineDepthM, 0.05);
+    assert.equal(deltaSample.branchDepthM, 0.01);
+
+    scene.setComparisonResults(null, null);
+    assert.equal(scene.waterFieldMode, "depth");
+    assert.equal(scene.inspectSimulationAtLocal(-5, 0).depthDeltaM, undefined);
     scene.destroy();
   } finally {
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;
     globalThis.ResizeObserver = prevResizeObserver;
   }
+});
+
+test("diverging delta color mapping and primitive delta mode distinguish depth gain vs reduction", () => {
+  assert.equal(waterDeltaColorBytes(WATER_DELTA_VISIBILITY_THRESHOLD_M / 2, 0.05), null);
+  const reduced = waterDeltaColorBytes(-0.04, 0.05);
+  const increased = waterDeltaColorBytes(0.04, 0.05);
+  assert.ok(reduced && increased);
+  assert.ok(reduced[1] > reduced[0]);
+  assert.ok(increased[0] > increased[2]);
+
+  const base = {
+    run: { runId: "base" },
+    grid: { rows: 1, columns: 2, rowOrder: "south-to-north", cellSizeM: 8, originEastM: -8, originNorthM: -4 },
+    fields: { waterDepth: { available: true, units: "m", location: "cell-center" } },
+    frames: [{ index: 0, timeSeconds: 0, waterDepthM: [0.05, 0.02] }],
+    statistics: { maximumWaterDepthM: 0.05 },
+  };
+  const delta = {
+    format: "urban-simulation-comparison-delta",
+    version: 1,
+    baselineRunId: "base",
+    branchRunId: "branch",
+    grid: base.grid,
+    frames: [{ index: 0, timeSeconds: 0, deltaDepthM: Float32Array.from([-0.03, 0.04]) }],
+    statistics: { maximumIncreaseM: 0.04, maximumDecreaseM: -0.03, maximumAbsDeltaM: 0.04 },
+  };
+  const negCell = waterResultCellColorBytes(base, 0, 0, "delta", delta);
+  const posCell = waterResultCellColorBytes(base, 0, 1, "delta", delta);
+  assert.ok(negCell[1] > negCell[0]);
+  assert.ok(posCell[0] > posCell[2]);
+
+  const { Cesium, scene, primitives } = makeCesiumScene();
+  const renderer = new WaterGridPrimitive({ Cesium, scene, rectangleForCell: (_, row, column) => [row, column] });
+  renderer.setResult(base, 0);
+  primitives[0].ready = true;
+  renderer.setComparisonDelta(delta);
+  renderer.setFieldMode("delta");
+  assert.deepEqual(Uint8Array.from(primitives[0].attributes.get("water-cell-1").color), posCell);
+  renderer.setComparisonDelta(null);
+  assert.equal(renderer.fieldMode, "depth");
+  renderer.destroy();
 });

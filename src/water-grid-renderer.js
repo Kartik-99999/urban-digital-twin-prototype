@@ -1,7 +1,8 @@
 export const WATER_DEPTH_VISIBILITY_THRESHOLD_M = 0.004;
+export const WATER_DELTA_VISIBILITY_THRESHOLD_M = 0.002;
 export const WATER_LAYER_OPACITY = 0.72;
 export const MAX_PRIMITIVE_WATER_CELLS = 4096;
-export const WATER_FIELD_MODES = Object.freeze(["depth", "stage"]);
+export const WATER_FIELD_MODES = Object.freeze(["depth", "stage", "delta"]);
 
 function assertFiniteNonNegative(value, label) {
   if (!Number.isFinite(value) || value < 0) throw new RangeError(`${label} must be finite and non-negative.`);
@@ -65,10 +66,34 @@ export function waterStageColorBytes(depthM, stageM, minStageM, maxStageM) {
   ]);
 }
 
-/** Resolve the cell color for either depth or stage display mode without altering model values. */
-export function waterResultCellColorBytes(result, frameIndex, cellIndex, fieldMode = "depth") {
+/**
+ * Convert a branch-minus-baseline depth delta into a diverging display-only cell color:
+ * cool mint/cyan for depth reduction (< 0), coral/red for depth increase (> 0).
+ */
+export function waterDeltaColorBytes(deltaM, maxAbsDeltaM) {
+  if (!Number.isFinite(deltaM)) throw new TypeError("Water depth delta must be finite.");
+  assertFiniteNonNegative(maxAbsDeltaM, "Maximum absolute water depth delta");
+  if (Math.abs(deltaM) < WATER_DELTA_VISIBILITY_THRESHOLD_M) return null;
+  const intensity = Math.min(1, Math.abs(deltaM) / Math.max(maxAbsDeltaM, WATER_DELTA_VISIBILITY_THRESHOLD_M));
+  const hue = deltaM < 0 ? 168 : 12;
+  const saturation = deltaM < 0 ? 0.86 : 0.9;
+  const lightness = (deltaM < 0 ? 54 - intensity * 14 : 58 - intensity * 12) / 100;
+  const alpha = (0.28 + 0.64 * Math.sqrt(intensity)) * WATER_LAYER_OPACITY;
+  return Uint8Array.from([
+    ...hslToRgb(hue, saturation, lightness).map((channel) => Math.round(channel * 255)),
+    Math.round(alpha * 255),
+  ]);
+}
+
+/** Resolve the cell color for depth, stage, or delta display mode without altering model values. */
+export function waterResultCellColorBytes(result, frameIndex, cellIndex, fieldMode = "depth", comparisonDelta = null) {
   if (!WATER_FIELD_MODES.includes(fieldMode)) {
     throw new TypeError(`Unsupported water display field mode: ${String(fieldMode)}.`);
+  }
+  if (fieldMode === "delta" && comparisonDelta?.frames?.[frameIndex]?.deltaDepthM) {
+    const deltaM = comparisonDelta.frames[frameIndex].deltaDepthM[cellIndex];
+    const maxAbsDeltaM = Math.max(comparisonDelta.statistics?.maximumAbsDeltaM ?? 0, WATER_DELTA_VISIBILITY_THRESHOLD_M);
+    return waterDeltaColorBytes(deltaM, maxAbsDeltaM);
   }
   const frame = result.frames[frameIndex];
   const depthM = frame.waterDepthM[cellIndex];
@@ -175,6 +200,7 @@ export class WaterGridPrimitive {
     this.scene = scene;
     this.rectangleForCell = rectangleForCell;
     this.result = null;
+    this.comparisonDelta = null;
     this.frameIndex = 0;
     this.fieldMode = "depth";
     this.primitive = null;
@@ -189,12 +215,21 @@ export class WaterGridPrimitive {
       && grid.rows * grid.columns <= MAX_PRIMITIVE_WATER_CELLS;
   }
 
+  setComparisonDelta(delta) {
+    this.comparisonDelta = delta ?? null;
+    if (this.fieldMode === "delta" && !this.comparisonDelta) {
+      this.fieldMode = "depth";
+    }
+    this.applyFrameIfReady();
+  }
+
   setFieldMode(mode) {
     if (!WATER_FIELD_MODES.includes(mode)) {
       throw new TypeError(`Unsupported water display field mode: ${String(mode)}.`);
     }
-    if (this.fieldMode === mode) return;
-    this.fieldMode = mode;
+    const nextMode = mode === "delta" && !this.comparisonDelta ? "depth" : mode;
+    if (this.fieldMode === nextMode) return;
+    this.fieldMode = nextMode;
     this.applyFrameIfReady();
   }
 
@@ -290,7 +325,7 @@ export class WaterGridPrimitive {
     for (let index = 0; index < frame.waterDepthM.length; index += 1) {
       const attributes = this.primitive.getGeometryInstanceAttributes(`water-cell-${index}`);
       if (!attributes) throw new Error(`Cesium water cell ${index} is missing from the batched primitive.`);
-      const color = waterResultCellColorBytes(this.result, this.frameIndex, index, this.fieldMode);
+      const color = waterResultCellColorBytes(this.result, this.frameIndex, index, this.fieldMode, this.comparisonDelta);
       attributes.show = Uint8Array.of(color ? 1 : 0);
       if (color) attributes.color = color;
     }
@@ -307,6 +342,7 @@ export class WaterGridPrimitive {
 
   destroy() {
     this.result = null;
+    this.comparisonDelta = null;
     this.removePrimitive();
   }
 }

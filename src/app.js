@@ -419,6 +419,16 @@ function drainsFromRunRecord(runRecord) {
   }));
 }
 
+function syncComparisonInScene() {
+  if (state.resultSet?.baseline && state.resultSet?.branch) {
+    const baselineRender = createSyntheticRenderResult(state.resultSet.baseline.output, state.resultSet.baseline.manifest, { cells: grid });
+    const branchRender = createSyntheticRenderResult(state.resultSet.branch.output, state.resultSet.branch.manifest, { cells: grid });
+    scene.setComparisonResults(baselineRender, branchRender);
+  } else {
+    scene.setComparisonResults(null, null);
+  }
+}
+
 function showRunInScene(runRecord, frameIndex = runRecord.output.steps) {
   scene.setDrains(drainsFromRunRecord(runRecord));
   const renderResult = createSyntheticRenderResult(runRecord.output, runRecord.manifest, { cells: grid });
@@ -431,10 +441,15 @@ function updateFieldModeButton(renderResult = scene?.result) {
   const button = $("#waterFieldModeButton");
   if (!button) return;
   const stageAvailable = Boolean(renderResult?.fields?.waterSurfaceStage?.available);
-  button.hidden = !stageAvailable || state.mode !== "rainfall";
-  const stageActive = scene?.waterFieldMode === "stage";
-  button.setAttribute("aria-pressed", String(stageActive));
-  button.textContent = stageActive ? "Field: Stage (rel.)" : "Field: Depth";
+  const deltaAvailable = Boolean(scene?.comparisonDelta);
+  button.hidden = (!stageAvailable && !deltaAvailable) || state.mode !== "rainfall";
+  const activeMode = scene?.waterFieldMode || "depth";
+  const legend = $("#waterDeltaLegend");
+  if (legend) legend.hidden = activeMode !== "delta" || state.mode !== "rainfall";
+  button.setAttribute("aria-pressed", String(activeMode !== "depth"));
+  button.textContent = activeMode === "delta"
+    ? "Field: Δ Branch"
+    : (activeMode === "stage" ? "Field: Stage (rel.)" : "Field: Depth");
 }
 
 function renderFieldInspection(sample) {
@@ -455,13 +470,20 @@ function renderFieldInspection(sample) {
   const stageText = sample.waterSurfaceStageM !== null
     ? ` · stage ${sample.waterSurfaceStageM.toFixed(2)} m (${sample.verticalDatum})`
     : "";
+  const deltaText = Number.isFinite(sample.depthDeltaM)
+    ? ` · Δ ${sample.depthDeltaM >= 0 ? "+" : ""}${(sample.depthDeltaM * 100).toFixed(2)} cm (${
+      sample.baselineDepthM !== null && sample.branchDepthM !== null
+        ? `${(sample.baselineDepthM * 100).toFixed(1)}→${(sample.branchDepthM * 100).toFixed(1)} cm`
+        : "branch − baseline"
+    })`
+    : "";
   const wetText = sample.wetBySolverThreshold
     ? (sample.visibleInRenderer ? "wet (above 4 mm display)" : "wet (below 4 mm display)")
     : "dry (< 0.1 mm routing cutoff)";
   const velocityText = sample.speedMps !== null
     ? ` · speed ${sample.speedMps.toFixed(2)} m/s @ ${Math.round(sample.flowAzimuthDeg ?? 0)}°`
     : " · velocity not emitted";
-  readout.textContent = `Cell [${sample.column},${sample.row}] · depth ${depthText}${bedText}${stageText} · ${wetText}${velocityText} · ${sample.classification}`;
+  readout.textContent = `Cell [${sample.column},${sample.row}] · depth ${depthText}${bedText}${stageText}${deltaText} · ${wetText}${velocityText} · ${sample.classification}`;
 }
 
 function updateScenarioPanel() {
@@ -659,6 +681,7 @@ function loadHistoryRecord(record) {
   state.activeScenario = record.branch && record.activeScenario === "branch" ? "branch" : "baseline";
   state.currentRunRecord = state.resultSet[state.activeScenario];
   state.currentResult = state.currentRunRecord.output;
+  syncComparisonInScene();
   showRunInScene(state.currentRunRecord);
   updateMode("rainfall", { skipDialog: true });
   updateScenarioPanel();
@@ -1121,6 +1144,7 @@ async function runRainfallScenario() {
     state.activeScenario = branch ? "branch" : "baseline";
     state.currentRunRecord = branch || baseline;
     state.currentResult = state.currentRunRecord.output;
+    syncComparisonInScene();
     scene.setDrains(drainsFromRunRecord(state.currentRunRecord));
     const renderResult = createSyntheticRenderResult(state.currentResult, state.currentRunRecord.manifest, { cells: grid });
     scene.setSimulationResult(renderResult);
@@ -1756,7 +1780,11 @@ $("#zoomOut").addEventListener("click", () => scene.zoom(-1));
 $("#resetView").addEventListener("click", () => scene.resetView());
 $("#lightingToggle").addEventListener("click", () => scene.toggleSolarLighting());
 $("#waterFieldModeButton").addEventListener("click", () => {
-  const next = scene.waterFieldMode === "stage" ? "depth" : "stage";
+  const modes = ["depth"];
+  if (scene.result?.fields?.waterSurfaceStage?.available) modes.push("stage");
+  if (scene.comparisonDelta) modes.push("delta");
+  const currentIndex = modes.indexOf(scene.waterFieldMode);
+  const next = modes[(currentIndex + 1) % modes.length];
   scene.setWaterFieldMode(next);
   updateFieldModeButton();
 });

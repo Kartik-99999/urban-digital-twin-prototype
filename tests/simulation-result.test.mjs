@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { createSyntheticGrid, createSyntheticDrains } from "../src/model.js";
 import { runRainfallScenario } from "../src/scenario.js";
 import {
+  createComparisonRenderDelta,
   createSyntheticRenderResult,
+  sampleComparisonDeltaAtLocal,
   sampleSimulationFieldAtLocal,
   validateSimulationResult,
 } from "../src/simulation-result.js";
@@ -152,4 +154,67 @@ test("render contract validates external-style stage/velocity payloads and rejec
   const missingVelocityComponent = structuredClone(payload);
   delete missingVelocityComponent.frames[0].velocityNorthMps;
   assert.throws(() => validateSimulationResult(missingVelocityComponent), /must be a numeric array/);
+});
+
+test("comparison render delta aligns frames and cells without extrapolating outside bounds", () => {
+  const makePairPayload = (runId, frames) => ({
+    format: "urban-simulation-result",
+    version: 2,
+    run: { runId, scenarioId: "scen-delta", scenarioName: runId, modelId: "m", modelVersion: "1", producerKind: "synthetic" },
+    spatialReference: {
+      horizontal: {
+        id: WGS84_LOCAL_FRAME_ID,
+        axisOrder: ["east", "north"],
+        units: "m",
+        anchorWgs84: { longitudeDeg: 80.265, latitudeDeg: 13.075, ellipsoidHeightM: 0 },
+        transform: WGS84_LOCAL_FRAME_TRANSFORM,
+      },
+      vertical: { datum: "unknown-relative-synthetic", units: "m", description: "Relative" },
+    },
+    grid: { kind: "regular-raster", rows: 1, columns: 2, cellSizeM: 10, originEastM: -10, originNorthM: -5, rowOrder: "south-to-north", cellValueLocation: "cell-center" },
+    time: { unit: "s", epoch: "relative-to-simulation-start", frameCount: frames.length, nominalStepSeconds: 60 },
+    fields: { waterDepth: { available: true, units: "m", location: "cell-center", wetDryThresholdM: 0.0001 } },
+    frames,
+    statistics: { maximumWaterDepthM: Math.max(...frames.flatMap((frame) => frame.waterDepthM)) },
+    quality: { classification: "synthetic-screening-output", validationStatus: "not-calibrated-or-field-validated", warnings: [] },
+  });
+
+  const baseline = makePairPayload("base-1", [
+    { index: 0, timeSeconds: 0, waterDepthM: [0.02, 0.05] },
+    { index: 1, timeSeconds: 60, waterDepthM: [0.06, 0.04] },
+  ]);
+  const branch = makePairPayload("branch-1", [
+    { index: 0, timeSeconds: 0, waterDepthM: [0.02, 0.03] },
+    { index: 1, timeSeconds: 60, waterDepthM: [0.02, 0.09] },
+  ]);
+
+  const delta = createComparisonRenderDelta(baseline, branch);
+  assert.equal(delta.format, "urban-simulation-comparison-delta");
+  assert.equal(delta.baselineRunId, "base-1");
+  assert.equal(delta.branchRunId, "branch-1");
+  assert.ok(Math.abs(delta.statistics.maximumIncreaseM - 0.05) < 1e-6);
+  assert.ok(Math.abs(delta.statistics.maximumDecreaseM + 0.04) < 1e-6);
+  assert.ok(Math.abs(delta.statistics.maximumAbsDeltaM - 0.05) < 1e-6);
+
+  const westSample = sampleComparisonDeltaAtLocal(delta, 1, -5, 0, { baselineResult: baseline, branchResult: branch });
+  assert.equal(westSample.inBounds, true);
+  assert.ok(Math.abs(westSample.depthDeltaM + 0.04) < 1e-6);
+  assert.equal(westSample.baselineDepthM, 0.06);
+  assert.equal(westSample.branchDepthM, 0.02);
+
+  const eastSample = sampleComparisonDeltaAtLocal(delta, 1, 5, 0, { baselineResult: baseline, branchResult: branch });
+  assert.ok(Math.abs(eastSample.depthDeltaM - 0.05) < 1e-6);
+  assert.deepEqual(sampleComparisonDeltaAtLocal(delta, 1, 99, 0), { inBounds: false, eastM: 99, northM: 0 });
+
+  const mismatchedGrid = structuredClone(branch);
+  mismatchedGrid.grid.columns = 3;
+  mismatchedGrid.frames = [
+    { index: 0, timeSeconds: 0, waterDepthM: [0.02, 0.03, 0] },
+    { index: 1, timeSeconds: 60, waterDepthM: [0.02, 0.09, 0] },
+  ];
+  assert.throws(() => createComparisonRenderDelta(baseline, mismatchedGrid), /grids must match/);
+
+  const mismatchedTime = structuredClone(branch);
+  mismatchedTime.frames[1].timeSeconds = 120;
+  assert.throws(() => createComparisonRenderDelta(baseline, mismatchedTime), /timestamp mismatch/);
 });

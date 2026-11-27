@@ -1,5 +1,10 @@
 import { STUDY, SYNTHETIC_ROAD_CORRIDORS, SYNTHETIC_UTILITIES } from "./model.js";
-import { sampleSimulationFieldAtLocal, validateSimulationResult } from "./simulation-result.js";
+import {
+  createComparisonRenderDelta,
+  sampleComparisonDeltaAtLocal,
+  sampleSimulationFieldAtLocal,
+  validateSimulationResult,
+} from "./simulation-result.js";
 import { stepStreetPose } from "./street-navigation.js";
 import { createExcavationAssetTraces, createExcavationCutaway } from "./excavation-geometry.js";
 import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
@@ -200,6 +205,9 @@ export class MapScene {
     this.waterFieldMode = "depth";
     this.drains = [];
     this.result = null;
+    this.comparisonBaseline = null;
+    this.comparisonBranch = null;
+    this.comparisonDelta = null;
     this.frameIndex = 0;
     this.frameGeneration = 0;
     this.inspectedLocalPoint = null;
@@ -918,12 +926,46 @@ export class MapScene {
     this.viewer.scene.requestRender();
   }
 
+  setComparisonResults(baselineResult, branchResult) {
+    if (!baselineResult || !branchResult) {
+      this.comparisonBaseline = null;
+      this.comparisonBranch = null;
+      this.comparisonDelta = null;
+      this.waterGridPrimitive?.setComparisonDelta(null);
+      if (this.waterFieldMode === "delta") {
+        this.waterFieldMode = "depth";
+        this.waterGridPrimitive?.setFieldMode("depth");
+      }
+      if (this.result && !WaterGridPrimitive.supportsGrid(this.result.grid)) this.refreshWaterLayer();
+      if (this.inspectedLocalPoint && this.result) {
+        this.inspectSimulationAtLocal(this.inspectedLocalPoint.eastM, this.inspectedLocalPoint.northM);
+      }
+      this.drawFallback();
+      return null;
+    }
+    const delta = createComparisonRenderDelta(baselineResult, branchResult);
+    this.comparisonBaseline = baselineResult;
+    this.comparisonBranch = branchResult;
+    this.comparisonDelta = delta;
+    this.waterGridPrimitive?.setComparisonDelta(delta);
+    if (this.result && !WaterGridPrimitive.supportsGrid(this.result.grid)) this.refreshWaterLayer();
+    if (this.inspectedLocalPoint && this.result) {
+      this.inspectSimulationAtLocal(this.inspectedLocalPoint.eastM, this.inspectedLocalPoint.northM);
+    }
+    this.drawFallback();
+    return delta;
+  }
+
   setWaterFieldMode(mode) {
     if (!WATER_FIELD_MODES.includes(mode)) {
       throw new TypeError(`Unsupported water display field mode: ${String(mode)}.`);
     }
-    this.waterFieldMode = mode;
-    this.waterGridPrimitive?.setFieldMode(mode);
+    const nextMode = (mode === "delta" && !this.comparisonDelta)
+      || (mode === "stage" && this.result && !this.result?.fields?.waterSurfaceStage?.available)
+      ? "depth"
+      : mode;
+    this.waterFieldMode = nextMode;
+    this.waterGridPrimitive?.setFieldMode(nextMode);
     if (this.result && !WaterGridPrimitive.supportsGrid(this.result.grid)) {
       this.refreshWaterLayer();
     }
@@ -937,7 +979,22 @@ export class MapScene {
       this.onFieldInspect(null);
       return null;
     }
-    const sample = sampleSimulationFieldAtLocal(this.result, this.frameIndex, eastM, northM);
+    const baseSample = sampleSimulationFieldAtLocal(this.result, this.frameIndex, eastM, northM);
+    let sample = baseSample;
+    if (baseSample.inBounds && this.comparisonDelta) {
+      const deltaSample = sampleComparisonDeltaAtLocal(this.comparisonDelta, this.frameIndex, eastM, northM, {
+        baselineResult: this.comparisonBaseline,
+        branchResult: this.comparisonBranch,
+      });
+      if (deltaSample.inBounds) {
+        sample = Object.freeze({
+          ...baseSample,
+          depthDeltaM: deltaSample.depthDeltaM,
+          baselineDepthM: deltaSample.baselineDepthM,
+          branchDepthM: deltaSample.branchDepthM,
+        });
+      }
+    }
     this.inspectedLocalPoint = sample.inBounds ? { eastM, northM } : null;
     this.onFieldInspect(sample);
     return sample;
@@ -1023,7 +1080,20 @@ export class MapScene {
     }
     this.result = normalized;
     this.frameIndex = this.result ? this.result.frames.length - 1 : 0;
-    if (this.waterFieldMode === "stage" && !this.result?.fields?.waterSurfaceStage?.available) {
+    const matchesComparison = Boolean(
+      this.comparisonDelta
+      && this.result
+      && (this.result.run.runId === this.comparisonDelta.baselineRunId
+        || this.result.run.runId === this.comparisonDelta.branchRunId),
+    );
+    if (!matchesComparison && this.comparisonDelta) {
+      this.comparisonBaseline = null;
+      this.comparisonBranch = null;
+      this.comparisonDelta = null;
+      this.waterGridPrimitive?.setComparisonDelta(null);
+    }
+    if ((this.waterFieldMode === "stage" && !this.result?.fields?.waterSurfaceStage?.available)
+        || (this.waterFieldMode === "delta" && !this.comparisonDelta)) {
       this.waterFieldMode = "depth";
       this.waterGridPrimitive?.setFieldMode("depth");
     }
@@ -1054,7 +1124,13 @@ export class MapScene {
     if (!this.result) return canvas.toDataURL();
     const frame = this.result.frames[this.frameIndex];
     for (let index = 0; index < frame.waterDepthM.length; index += 1) {
-      const color = waterResultCellColorBytes(this.result, this.frameIndex, index, this.waterFieldMode);
+      const color = waterResultCellColorBytes(
+        this.result,
+        this.frameIndex,
+        index,
+        this.waterFieldMode,
+        this.comparisonDelta,
+      );
       if (!color) continue;
       const alpha = Math.min(1, color[3] / 255 / WATER_LAYER_OPACITY);
       context.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${alpha.toFixed(3)})`;
@@ -1370,7 +1446,13 @@ export class MapScene {
       } else if (this.mode === "rainfall" && this.result) {
         const sample = sampleSimulationFieldAtLocal(this.result, this.frameIndex, cell.x, cell.y);
         if (sample.inBounds) {
-          const color = waterResultCellColorBytes(this.result, this.frameIndex, sample.cellIndex, this.waterFieldMode);
+          const color = waterResultCellColorBytes(
+            this.result,
+            this.frameIndex,
+            sample.cellIndex,
+            this.waterFieldMode,
+            this.comparisonDelta,
+          );
           if (color) {
             context.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${(color[3] / 255).toFixed(3)})`;
             context.fill();
@@ -1592,6 +1674,9 @@ export class MapScene {
     this.environmentFrameHandle = null;
     this.resizeObserver.disconnect();
     this.waterGridPrimitive?.destroy();
+    this.comparisonBaseline = null;
+    this.comparisonBranch = null;
+    this.comparisonDelta = null;
     this.renderMetrics?.destroy();
     if (window.__urbanTwinRenderMetrics === this.renderMetrics) delete window.__urbanTwinRenderMetrics;
     this.renderMetrics = null;

@@ -91,7 +91,7 @@
         <div class="bottom-left-note"><span class="note-pip"></span> <span id="modeNote">Surface view · illustrative building massing</span></div>
 
         <section class="bottom-dock" aria-label="Simulation timeline">
-          <div class="dock-heading"><div><span class="eyebrow-small">MODEL OUTPUT</span><b id="timelineTitle">Ready to simulate</b></div><div class="dock-heading-right"><button type="button" id="waterFieldModeButton" class="field-mode-toggle" hidden aria-pressed="false" title="Switch display field between water depth and derived water-surface stage">Field: Depth</button><span class="model-clock"><i></i> <span id="clockReadout">00:00</span></span></div></div>
+          <div class="dock-heading"><div><span class="eyebrow-small">MODEL OUTPUT</span><b id="timelineTitle">Ready to simulate</b></div><div class="dock-heading-right"><span id="waterDeltaLegend" class="delta-legend" hidden>Mint −Δ · Coral +Δ</span><button type="button" id="waterFieldModeButton" class="field-mode-toggle" hidden aria-pressed="false" title="Cycle water display field: Depth, derived relative Stage, or Δ Branch minus baseline">Field: Depth</button><span class="model-clock"><i></i> <span id="clockReadout">00:00</span></span></div></div>
           <div class="timeline-wrap">
             <span class="timeline-start">T+00</span>
             <input id="timeSlider" type="range" min="0" max="36" value="36" aria-label="Simulation time" />
