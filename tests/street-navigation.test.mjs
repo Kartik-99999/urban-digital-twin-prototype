@@ -142,6 +142,35 @@ test("street camera slides smoothly along oriented walls and avoids second-obsta
   assert.equal(coastBlocked.velocityNorthMps, 0);
 });
 
+test("street camera slides along angled polygon edges and stops in concave corners", () => {
+  const lShape = {
+    kind: "polygon",
+    rings: [[
+      [-10, 0], [0, 0], [0, -10], [10, -10], [10, 10], [-10, 10],
+    ]],
+  };
+  // Walking diagonally NE into the inner concave corner (-0.45, -0.45) stops cleanly without entering either wall.
+  const atNook = {
+    ...centerPose,
+    ...studyFrame.groundToGeographic(-0.5, -0.5),
+    headingRad: Math.PI / 4,
+    velocityEastMps: 1.1,
+    velocityNorthMps: 1.1,
+  };
+  const stoppedAtCorner = stepStreetPose(atNook, { forward: true }, 0.05, [lShape]);
+  const cornerLocal = studyFrame.geographicToEnu(stoppedAtCorner.longitudeDeg, stoppedAtCorner.latitudeDeg);
+  assert.ok(cornerLocal.eastM <= -0.45 + 1e-7);
+  assert.ok(cornerLocal.northM <= -0.45 + 1e-7);
+  assert.equal(stoppedAtCorner.velocityEastMps, 0);
+  assert.equal(stoppedAtCorner.velocityNorthMps, 0);
+
+  // Escaping from inside a polygon moves toward the nearest boundary without sticking.
+  const insideL = { ...centerPose, ...studyFrame.groundToGeographic(2, 2), headingRad: Math.PI };
+  const escaped = stepStreetPose(insideL, { forward: true }, 0.05, [lShape]);
+  const escapedLocal = studyFrame.geographicToEnu(escaped.longitudeDeg, escaped.latitudeDeg);
+  assert.ok(escapedLocal.northM < 2);
+});
+
 test("look controls wrap heading, clamp pitch, and keep movement inside the pilot extent", () => {
   const looked = stepStreetPose(centerPose, { lookDeltaX: -1000, lookDeltaY: 1000 }, 0.01);
   assert.ok(looked.headingRad >= 0 && looked.headingRad < 2 * Math.PI);

@@ -542,7 +542,8 @@ function renderImportedGeoJsonLayers() {
       ? "accuracy unknown"
       : `declared ${layer.metadata.positionalAccuracyM} m`;
     const digestLabel = layer.metadata.sourceContentSha256?.slice(0, 19) || "hash unavailable";
-    provenance.textContent = `${layer.featureCount} ${layer.metadata.assetCategory} · ${layer.metadata.sourceName} · ${layer.metadata.sourceDate || "date unknown"} · ${layer.metadata.sourceLocation || "location unspecified"} · ${accuracyLabel} · ${reviewStatus} · ${digestLabel}`;
+    const navNote = layer.importedObstacleCount > 0 ? ` · ${layer.importedObstacleCount} nav footprint(s)` : "";
+    provenance.textContent = `${layer.featureCount} ${layer.metadata.assetCategory} · ${layer.metadata.sourceName} · ${layer.metadata.sourceDate || "date unknown"} · ${layer.metadata.sourceLocation || "location unspecified"} · ${accuracyLabel} · ${reviewStatus}${navNote} · ${digestLabel}`;
     provenance.title = [
       `Document: ${layer.metadata.sourceDocument}`,
       `License: ${layer.metadata.license}`,
@@ -1063,9 +1064,13 @@ scene = new MapScene({
         state.isPicking = false;
         scene.cancelPick();
       }
+      const importedCount = details.obstacleSummary?.importedBuildingCount || 0;
+      const collisionNote = importedCount > 0
+        ? `synthetic + ${importedCount} unverified imported building footprint(s) (session-only clearance)`
+        : "synthetic building clearance only";
       elements.modeNote.textContent = details.reason === "pointer-lock-denied"
-        ? "Street view · mouse look unavailable; use WASD and arrow keys · synthetic building clearance only"
-        : "Street view · WASD move · Shift run · click for mouse look · Escape exit · synthetic building clearance only";
+        ? `Street view · mouse look unavailable; use WASD and arrow keys · ${collisionNote}`
+        : `Street view · WASD move · Shift run · click for mouse look · Escape exit · ${collisionNote}`;
     } else if (state.mode) {
       updateMode(state.mode, { skipDialog: true });
     }
@@ -1224,9 +1229,21 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
       : reviewed.metadata.dataFormat === "KML 2.2"
         ? ` Parsed ${reviewed.conversionSummary.placemarks} Placemarks as ${reviewed.conversionSummary.renderedFeatures} vector features; KML styles and vertical interpretation are not applied.`
         : "";
+    const obstacleSummary = layer.obstacleSummary;
+    const obstacleText = obstacleSummary?.importedPolygons
+      ? ` Extracted ${obstacleSummary.importedPolygons} unverified building polygon(s) for street-camera clearance (session-only; not verified or used by simulation).`
+      : "";
+    const skippedObstacleParts = [];
+    if (obstacleSummary?.skippedInvalidGeometry) skippedObstacleParts.push(`${obstacleSummary.skippedInvalidGeometry} invalid`);
+    if (obstacleSummary?.skippedOutOfBounds) skippedObstacleParts.push(`${obstacleSummary.skippedOutOfBounds} outside pilot bounds`);
+    if (obstacleSummary?.skippedElevatedStructures) skippedObstacleParts.push(`${obstacleSummary.skippedElevatedStructures} elevated`);
+    if (obstacleSummary?.cappedObstacles) skippedObstacleParts.push(`${obstacleSummary.cappedObstacles} over obstacle limit`);
+    const skippedText = skippedObstacleParts.length
+      ? ` Skipped ${skippedObstacleParts.join(", ")} building polygon(s) from navigation collision.`
+      : "";
     const warningText = conversionWarnings.length ? ` Conversion notes: ${conversionWarnings.join(" ")}` : "";
     renderImportedGeoJsonLayers();
-    status.textContent = `Added ${layer.featureCount} visual features to this session. The source is user-attested for local display; data claims remain unverified.${heightSummary}${warningText}`;
+    status.textContent = `Added ${layer.featureCount} visual features to this session. The source is user-attested for local display; data claims remain unverified.${heightSummary}${obstacleText}${skippedText}${warningText}`;
     $("#geoJsonFile").value = "";
     $("#geoJsonFileName").textContent = "No file selected";
     clearPendingGeoJsonImport();

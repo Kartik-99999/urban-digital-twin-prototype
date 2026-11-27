@@ -878,3 +878,29 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 ### Next engineering objective
 
 - Browser-review street entry, walking around synthetic blocks, collision sliding, and recovery from an overlapping start. Continue independent implementation on validated consumption of imported building geometry / explicit simulation-to-rendering field contracts while keeping synthetic and imported geometry clearly separated.
+
+
+## 27 Nov 2026 — validated imported building collision obstacles
+
+### Completed and verified
+
+- Added `src/imported-building-obstacles.js` to extract bounded, validated 2D navigation polygon obstacles from reviewed GeoJSON, OSM XML 0.6, and KML imports only after verifying the SHA-256 fingerprint, user attestation, and `OGC:CRS84` scene CRS.
+- Filtered strictly to building footprints (`assetCategory === "buildings"` or OSM `feature_class === "building-footprint"`), skipping roads/non-building features, elevated structures (`visual_base_height_m >= 3.0 m`), degenerate or self-intersecting rings, invalid inner holes, and polygons outside the local pilot margin under explicit obstacle/vertex/topology budgets.
+- Extended `src/street-navigation.js` to compute exact signed distance and outward normals for multi-ring polygons (including courtyard holes and concave building corners) so tangent wall sliding, per-obstacle overlap escape, and corner stops work uniformly for both synthetic boxes and imported building polygons.
+- Updated `src/map-scene.js` and `src/app.js` to store imported obstacles separately from `this.buildings`, sync street obstacles with layer visibility/removal, and surface honest session-only provenance counts in the import dialog and street HUD note without feeding imported data into simulation calculators.
+- Added 6 tests across `tests/imported-building-obstacles.test.mjs` and `tests/street-navigation.test.mjs` covering unattested rejection, invalid/self-intersecting/out-of-bounds filtering, OSM courtyard multipolygons, EPSG:32644 -> CRS84 conversion, concave polygon corners, and `MapScene` layer visibility/removal lifecycle.
+- `npm test`: **138/138 pass**. `node scripts/run-analytical-benchmarks.mjs`: all 4 analytical suites pass (`l1ChangesDecreaseWithRefinement: false`). All syntax checks and `git diff --check` pass.
+
+### Implemented but browser-unverified
+
+- Browser visual verification and interactive street navigation remain blocked because a local HTTP server bind failed with `Operation not permitted` and Chromium exited before page creation with `bootstrap_check_in org.chromium.Chromium.MachPortRendezvousServer: Permission denied (1100)`.
+- Imported building geometry remains unverified user data; vertical ground elevation and terrain collision remain unimplemented.
+
+### Files changed
+
+- Added `src/imported-building-obstacles.js` and `tests/imported-building-obstacles.test.mjs`.
+- Updated `src/street-navigation.js`, `src/map-scene.js`, `src/app.js`, `tests/street-navigation.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`, `docs/GEOSPATIAL_IMPORT.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-044), and this log.
+
+### Next engineering objective
+
+- Expand the simulation-to-rendering field contract (`src/simulation-result.js`, `src/water-grid-renderer.js`, `src/map-scene.js`, and UI readout) to carry explicit bed elevation, derived stage with datum provenance, optional solver velocity vectors, distinct solver vs renderer wet/dry thresholds, and direct source-cell field inspection.

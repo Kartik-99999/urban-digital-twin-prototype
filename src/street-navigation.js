@@ -25,12 +25,55 @@ function wrapHeading(heading) {
   return ((heading % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
 }
 
+function validateRing(ring, label) {
+  if (!Array.isArray(ring) || ring.length < 3) {
+    throw new TypeError(`${label} must contain at least 3 vertices.`);
+  }
+  return ring.map((point, index) => {
+    if (!Array.isArray(point) || point.length < 2) {
+      throw new TypeError(`${label}[${index}] must contain east and north metres.`);
+    }
+    return [finite(point[0], `${label}[${index}][0]`), finite(point[1], `${label}[${index}][1]`)];
+  });
+}
+
+function computePolygonBounds(rings) {
+  let minEastM = Infinity;
+  let maxEastM = -Infinity;
+  let minNorthM = Infinity;
+  let maxNorthM = -Infinity;
+  for (const ring of rings) {
+    for (const [eastM, northM] of ring) {
+      if (eastM < minEastM) minEastM = eastM;
+      if (eastM > maxEastM) maxEastM = eastM;
+      if (northM < minNorthM) minNorthM = northM;
+      if (northM > maxNorthM) maxNorthM = northM;
+    }
+  }
+  return { minEastM, maxEastM, minNorthM, maxNorthM };
+}
+
 function validateObstacles(obstacles) {
   if (obstacles === undefined) return [];
   if (!Array.isArray(obstacles)) throw new TypeError("Street navigation obstacles must be an array.");
   return obstacles.map((obstacle, index) => {
     if (!obstacle || typeof obstacle !== "object") {
       throw new TypeError(`Street navigation obstacle ${index} must be an object.`);
+    }
+    if (obstacle.kind === "polygon") {
+      if (!Array.isArray(obstacle.rings) || obstacle.rings.length === 0) {
+        throw new TypeError(`Street navigation obstacle ${index} polygon requires at least one ring.`);
+      }
+      const rings = obstacle.rings.map((ring, ringIndex) => validateRing(ring, `obstacles[${index}].rings[${ringIndex}]`));
+      const bounds = obstacle.bounds && typeof obstacle.bounds === "object"
+        ? {
+            minEastM: finite(obstacle.bounds.minEastM, `obstacles[${index}].bounds.minEastM`),
+            maxEastM: finite(obstacle.bounds.maxEastM, `obstacles[${index}].bounds.maxEastM`),
+            minNorthM: finite(obstacle.bounds.minNorthM, `obstacles[${index}].bounds.minNorthM`),
+            maxNorthM: finite(obstacle.bounds.maxNorthM, `obstacles[${index}].bounds.maxNorthM`),
+          }
+        : computePolygonBounds(rings);
+      return { kind: "polygon", rings, bounds };
     }
     const x = finite(obstacle.x, `obstacles[${index}].x`);
     const y = finite(obstacle.y, `obstacles[${index}].y`);
@@ -40,7 +83,7 @@ function validateObstacles(obstacles) {
     if (widthM <= 0 || lengthM <= 0) {
       throw new RangeError(`Street navigation obstacle ${index} dimensions must be positive.`);
     }
-    return { x, y, widthM, lengthM, rotationRad };
+    return { kind: "box", x, y, widthM, lengthM, rotationRad };
   });
 }
 
@@ -51,7 +94,90 @@ function clampToExtent(eastM, northM, extent) {
   };
 }
 
+function pointInPolygonRings(eastM, northM, rings) {
+  let inside = false;
+  for (const ring of rings) {
+    for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index, index += 1) {
+      const a = ring[index];
+      const b = ring[previous];
+      const crosses = (a[1] > northM) !== (b[1] > northM)
+        && eastM < (b[0] - a[0]) * (northM - a[1]) / (b[1] - a[1] || 1e-12) + a[0];
+      if (crosses) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function polygonPenaltyAndNormal(eastM, northM, obstacle) {
+  const { bounds, rings } = obstacle;
+  const dxBox = eastM < bounds.minEastM ? bounds.minEastM - eastM : eastM > bounds.maxEastM ? eastM - bounds.maxEastM : 0;
+  const dyBox = northM < bounds.minNorthM ? bounds.minNorthM - northM : northM > bounds.maxNorthM ? northM - bounds.maxNorthM : 0;
+  if (Math.hypot(dxBox, dyBox) >= PLAYER_CLEARANCE_RADIUS_M) {
+    return { penaltyM: 0, normalEast: 0, normalNorth: 0 };
+  }
+
+  let bestDistSq = Infinity;
+  let bestProjEast = eastM;
+  let bestProjNorth = northM;
+  let bestEdgeA = null;
+  let bestEdgeB = null;
+
+  for (const ring of rings) {
+    for (let index = 0; index < ring.length; index += 1) {
+      const a = ring[index];
+      const b = ring[(index + 1) % ring.length];
+      const abEast = b[0] - a[0];
+      const abNorth = b[1] - a[1];
+      const lenSq = abEast * abEast + abNorth * abNorth;
+      const t = lenSq > 0
+        ? Math.max(0, Math.min(1, ((eastM - a[0]) * abEast + (northM - a[1]) * abNorth) / lenSq))
+        : 0;
+      const projEast = a[0] + t * abEast;
+      const projNorth = a[1] + t * abNorth;
+      const diffEast = eastM - projEast;
+      const diffNorth = northM - projNorth;
+      const distSq = diffEast * diffEast + diffNorth * diffNorth;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestProjEast = projEast;
+        bestProjNorth = projNorth;
+        bestEdgeA = a;
+        bestEdgeB = b;
+      }
+    }
+  }
+
+  const inside = pointInPolygonRings(eastM, northM, rings);
+  const minDist = Math.sqrt(bestDistSq);
+  const signedDistanceM = inside ? -minDist : minDist;
+  let normalEast = 0;
+  let normalNorth = 0;
+  if (minDist > 1e-12) {
+    const sign = inside ? -1 : 1;
+    normalEast = sign * (eastM - bestProjEast) / minDist;
+    normalNorth = sign * (northM - bestProjNorth) / minDist;
+  } else if (bestEdgeA && bestEdgeB) {
+    const edgeEast = bestEdgeB[0] - bestEdgeA[0];
+    const edgeNorth = bestEdgeB[1] - bestEdgeA[1];
+    const edgeLen = Math.hypot(edgeEast, edgeNorth);
+    if (edgeLen > 0) {
+      const candEast = edgeNorth / edgeLen;
+      const candNorth = -edgeEast / edgeLen;
+      const probeInside = pointInPolygonRings(eastM + candEast * 1e-4, northM + candNorth * 1e-4, rings);
+      normalEast = probeInside ? -candEast : candEast;
+      normalNorth = probeInside ? -candNorth : candNorth;
+    }
+  }
+
+  return {
+    penaltyM: Math.max(0, PLAYER_CLEARANCE_RADIUS_M - signedDistanceM),
+    normalEast,
+    normalNorth,
+  };
+}
+
 function obstaclePenaltyAndNormal(eastM, northM, obstacle) {
+  if (obstacle.kind === "polygon") return polygonPenaltyAndNormal(eastM, northM, obstacle);
   const deltaEast = eastM - obstacle.x;
   const deltaNorth = northM - obstacle.y;
   const cosine = Math.cos(obstacle.rotationRad);

@@ -4,6 +4,7 @@ import { stepStreetPose } from "./street-navigation.js";
 import { createExcavationAssetTraces, createExcavationCutaway } from "./excavation-geometry.js";
 import { createWgs84EnuFrame, WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
 import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
+import { extractReviewedBuildingObstacles } from "./imported-building-obstacles.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
 import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
 import { WaterGridPrimitive, waterCellLocalBounds } from "./water-grid-renderer.js";
@@ -387,8 +388,33 @@ export class MapScene {
         if (this.streetMode) this.startStreetNavigationLoop();
       },
     });
-    this.onStreetModeChange(true, { available: true, reason: "entered" });
+    this.onStreetModeChange(true, {
+      available: true,
+      reason: "entered",
+      obstacleSummary: this.getStreetObstacleSummary(),
+    });
     return true;
+  }
+
+  getStreetNavigationObstacles() {
+    const importedObstacles = this.importedLayers
+      .filter((layer) => layer.show)
+      .flatMap((layer) => layer.obstacles || []);
+    return {
+      synthetic: this.buildings,
+      imported: importedObstacles,
+      all: [...this.buildings, ...importedObstacles],
+    };
+  }
+
+  getStreetObstacleSummary() {
+    const visibleImportedLayers = this.importedLayers.filter((layer) => layer.show && layer.obstacles?.length);
+    const importedBuildingCount = visibleImportedLayers.reduce((sum, layer) => sum + layer.obstacles.length, 0);
+    return {
+      syntheticBuildingCount: this.buildings.length,
+      importedBuildingCount,
+      importedLayerCount: visibleImportedLayers.length,
+    };
   }
 
   exitStreetNavigation({ reason = "user", animate = true } = {}) {
@@ -493,7 +519,7 @@ export class MapScene {
       const moved = Object.values(input).some((value) => value === true || (typeof value === "number" && value !== 0));
       const coasting = Math.hypot(this.streetPose.velocityEastMps ?? 0, this.streetPose.velocityNorthMps ?? 0) > 1e-5;
       if (moved || coasting) {
-        this.streetPose = stepStreetPose(this.streetPose, input, elapsed, this.buildings);
+        this.streetPose = stepStreetPose(this.streetPose, input, elapsed, this.getStreetNavigationObstacles().all);
         const Cesium = window.Cesium;
         this.viewer.camera.setView({
           destination: Cesium.Cartesian3.fromDegrees(this.streetPose.longitudeDeg, this.streetPose.latitudeDeg, STREET_CAMERA_HEIGHT_M),
@@ -630,11 +656,14 @@ export class MapScene {
 
   async addGeoJsonLayer(importRecord) {
     assertReviewedGeoJsonImport(importRecord);
+    const obstacleExtraction = extractReviewedBuildingObstacles(importRecord);
     const { metadata } = importRecord;
     const layer = {
       id: metadata.id,
       metadata,
       geojson: importRecord.geojson,
+      obstacles: obstacleExtraction.obstacles,
+      obstacleSummary: obstacleExtraction.summary,
       dataSources: [],
       show: true,
     };
@@ -705,7 +734,18 @@ export class MapScene {
     }
     this.importedLayers.push(layer);
     this.drawFallback();
-    return { ...layer.metadata, featureCount: importRecord.featureCount };
+    if (this.streetMode) {
+      this.onStreetModeChange(true, {
+        available: true,
+        reason: "obstacles-updated",
+        obstacleSummary: this.getStreetObstacleSummary(),
+      });
+    }
+    return {
+      ...layer.metadata,
+      featureCount: importRecord.featureCount,
+      obstacleSummary: layer.obstacleSummary,
+    };
   }
 
   setImportedLayerVisible(id, visible) {
@@ -714,6 +754,13 @@ export class MapScene {
     layer.show = Boolean(visible);
     for (const dataSource of layer.dataSources) dataSource.show = layer.show;
     this.drawFallback();
+    if (this.streetMode) {
+      this.onStreetModeChange(true, {
+        available: true,
+        reason: "obstacles-updated",
+        obstacleSummary: this.getStreetObstacleSummary(),
+      });
+    }
     return true;
   }
 
@@ -725,14 +772,22 @@ export class MapScene {
       for (const dataSource of layer.dataSources) this.viewer.dataSources.remove(dataSource, true);
     }
     this.drawFallback();
+    if (this.streetMode) {
+      this.onStreetModeChange(true, {
+        available: true,
+        reason: "obstacles-updated",
+        obstacleSummary: this.getStreetObstacleSummary(),
+      });
+    }
     return true;
   }
 
   getImportedLayers() {
-    return this.importedLayers.map(({ id, metadata, geojson, show }) => ({
+    return this.importedLayers.map(({ id, metadata, geojson, show, obstacles }) => ({
       id,
       metadata,
       featureCount: geojson.features.length,
+      importedObstacleCount: obstacles?.length || 0,
       show,
     }));
   }
