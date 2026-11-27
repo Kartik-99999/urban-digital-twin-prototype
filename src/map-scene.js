@@ -491,7 +491,8 @@ export class MapScene {
       this.streetLookDeltaX = 0;
       this.streetLookDeltaY = 0;
       const moved = Object.values(input).some((value) => value === true || (typeof value === "number" && value !== 0));
-      if (moved) {
+      const coasting = Math.hypot(this.streetPose.velocityEastMps ?? 0, this.streetPose.velocityNorthMps ?? 0) > 1e-5;
+      if (moved || coasting) {
         this.streetPose = stepStreetPose(this.streetPose, input, elapsed);
         const Cesium = window.Cesium;
         this.viewer.camera.setView({

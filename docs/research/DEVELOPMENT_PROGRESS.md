@@ -833,3 +833,25 @@ Verify the scene in a supported browser and compare timeline update time and mem
 ### Next engineering objective
 
 Run the page with `?renderMetrics=1` in a supported browser, verify the diagnostic lifecycle, and capture repeatable camera/timeline interactions on representative hardware. Record visual alignment, browser console errors, memory, and metric snapshots together. Keep external hydraulic solver execution and routing convergence as separate unresolved gates.
+
+## 27 Nov 2026 — pedestrian-paced first-person movement
+
+### Completed and verified
+
+- Changed the street-navigation targets from 5 m/s walk and 14 m/s run to 1.6 m/s and 4.8 m/s; added bounded 7 m/s² acceleration and 10 m/s² braking.
+- The returned view pose carries local east/north velocity. Trapezoidal integration provides smooth starts and coast-down; after key release the Cesium loop continues requesting frames until movement stops. Boundary contact clears the clipped velocity component.
+- Extended tests for acceleration, release/coast, stopping, and boundary velocity handling. All six street-navigation tests pass.
+- Full regression suite: **129/129 pass**. All four analytical benchmark suites pass their declared checks; the timestep-sensitivity report still has `l1ChangesDecreaseWithRefinement: false`. Syntax checks and `git diff --check` pass.
+
+### Implemented but browser-unverified
+
+- Movement stays within the synthetic ENU pilot extent and does not collide with synthetic or imported buildings. The camera follows ellipsoid height rather than surveyed ground. Speed and acceleration values are interaction tuning choices without human-factors calibration.
+- Visual smoothness, perceived control response, and render cost have not been evaluated in a browser.
+
+### Files changed
+
+- Updated `src/street-navigation.js`, `src/map-scene.js`, `tests/street-navigation.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, this progress log, and `docs/research/DECISION_LOG.md` (D-042).
+
+### Next engineering objective
+
+Run street mode in a supported browser and assess movement while turning, stopping, and reaching the pilot boundary. Then implement obstacle handling for supported building geometry with explicit tests; keep terrain collision disabled until elevation provenance and vertical reference are available.

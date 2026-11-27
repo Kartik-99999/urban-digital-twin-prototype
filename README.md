@@ -41,7 +41,7 @@ Optional external solver smoke checks are prepared but need separately installed
 - Interactive Cesium city view with a labeled OpenStreetMap context layer and a no-token ellipsoid globe.
 - Local fallback scene if the Cesium runtime or map tiles are unavailable.
 - Surface, synthetic underground, synthetic terrain, and surface-water modes.
-- Cesium first-person street mode with mouse look, WASD/arrow movement, walk/run pace, bounded pilot-area navigation, and a reduced overlay HUD. It uses the ellipsoid surface with no collision or surveyed ground elevation.
+- Cesium first-person street mode with mouse look, WASD/arrow movement, walk/run pace, acceleration and coast-down, bounded pilot-area navigation, and a reduced overlay HUD. It uses the ellipsoid surface with no collision or surveyed ground elevation.
 - View-only Chennai day/night transition driven by Cesium's sun and atmosphere lighting at 16:00 and 20:30 IST. It does not affect scenarios or simulation results; the local fallback applies only a decorative night tint.
 - Deterministic 32 × 32 synthetic elevation and land-cover grid at 8 m cell spacing.
 - Depth-aware excavation editor with a dimensioned Cesium ellipsoid cutaway where supported, a schematic canvas cutaway, and depth-positioned traces of the synthetic utility segments that intersect the cut. Geometry checks use the same rotated footprint as the display. Neither preview models soil or certifies safety.
@@ -94,7 +94,7 @@ The reported water depths and affected areas describe only those synthetic input
 - `src/osm-area.js` and `src/osm-visual-style.js` — bounded OSM area/line tag semantics and presentation-only colors for imported feature classes.
 - `src/kml-import.js` — bounded, entity-safe OGC KML 2.2 vector parser; maps geometry, ExtendedData, and altitude-mode declarations into visual-only GeoJSON without following links.
 - `src/excavation-geometry.js` — shared local-metre excavation footprint and cutaway geometry used by conflict screening and rendering.
-- `src/street-navigation.js` — deterministic first-person movement in the shared WGS 84 local ENU frame with pilot-area bounds.
+- `src/street-navigation.js` — deterministic first-person movement with walk/run targets and bounded acceleration in the shared WGS 84 local ENU frame.
 - `src/environment-cycle.js` — Chennai-local day/night scene time targets, transition easing, and IST display formatting.
 - `src/geodesy.js` — dependency-free WGS 84 geodetic, ECEF, and local ENU transformations.
 - `scripts/ingest-authorized-pdf.swift` — local macOS PDF text/OCR candidate-record intake; requires explicit user authorization attestation.
