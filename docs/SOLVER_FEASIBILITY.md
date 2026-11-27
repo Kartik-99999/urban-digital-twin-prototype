@@ -63,6 +63,8 @@ All three cases pass at 1e-7 m³ volume and 1e-7 m depth tolerances. The largest
 
 Implementation: `src/solver-benchmarks.js`; executable: `scripts/run-analytical-benchmarks.mjs`; regression check: `tests/solver-benchmarks.test.mjs`.
 
+The same command also runs a separate `synthetic-slope-routing-invariants` suite. It applies 50 mm over 30 minutes to a closed 32 × 32 grid with zero infiltration and drains, first with a planar slope descending east and then with its exact reversal. The checks require the final storage centroid to shift downhill in both runs, the two centroid shifts to mirror within 1 mm, final depths to remain nonnegative, input rainfall to remain stored, and the model's volume residual to remain within 1e-7 m³. This verifies algorithmic direction, symmetry, and bookkeeping for this controlled synthetic setup. It is not an analytical hydraulic solution, a wetting-front test, timestep-convergence evidence, or validation of real terrain. The observed JSON report from this run is checked in at [`benchmarks/reports/synthetic-routing-invariants-2026-11-27.json`](../benchmarks/reports/synthetic-routing-invariants-2026-11-27.json).
+
 ## Local execution status
 
 - The execution environment is macOS 27.3 on arm64, with Python 3.14.5 available through `python3.14` and default `python3` at 3.9.6. Node 24.16.0 and CMake 4.3.3 are available.

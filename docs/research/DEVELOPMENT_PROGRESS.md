@@ -661,3 +661,28 @@ Run the new EPSG:32644 path in a browser with an authorized or synthetic labeled
 ### Next engineering objective
 
 Restore or provision reviewed offline solver artifacts, then execute the existing ANUGA 100 m³ flat-rain case and EPA SWMM 150 m³ gross-rainfall case. Preserve their actual reports before building any adapter or physical coupling. In parallel, continue the simulation-to-rendering contract and seek browser acceptance without presenting synthetic scene geometry as surveyed reality.
+
+## 27 Nov 2026 — synthetic slope-routing invariant benchmark
+
+### Completed and verified
+
+- Added a separate `synthetic-slope-routing-invariants` report alongside the three existing analytical flat-grid accounting cases.
+- The new controlled case applies 50 mm over 30 minutes to a closed 32 × 32 grid with no infiltration or drains, using an east-descending plane and then its mirrored west-descending plane. It checks that storage shifts downhill in both runs, the centroid response mirrors within 1 mm, depths remain nonnegative, rainfall is retained in the closed domain, and each model balance residual stays below 1e-7 m³.
+- The benchmark command now reports both suites and exits nonzero if either suite fails.
+
+### Verification and limits
+
+- `npm test -- --test-reporter=tap`: **115/115 pass**.
+- `npm run benchmark`: both suites pass (3 analytical flat-grid cases plus 6 slope-routing invariant checks). For the slope pair, observed centroids are +7.994216 m east and -7.994216 m west; maximum absolute model balance residual is `1.2278178473934531e-11 m³`; mirrored centroid error is 0 m.
+- JavaScript syntax checks and `git diff --check`: pass.
+- This is a deterministic implementation invariant check, not a known-answer hydraulic solution, wetting-front verification, timestep-convergence study, solver comparison, or field validation. It does not make the current routing approximation suitable for flood prediction.
+
+### Files created or modified
+
+- Updated `src/solver-benchmarks.js`, `scripts/run-analytical-benchmarks.mjs`, and `tests/solver-benchmarks.test.mjs`.
+- Updated `docs/SOLVER_FEASIBILITY.md`, this progress log, and `docs/research/ROADMAP.md`.
+- Saved the reproducible JSON output to `benchmarks/reports/synthetic-routing-invariants-2026-11-27.json`.
+
+### Next engineering objective
+
+Expand numerical verification only where defensible: test wet/dry behavior, slope magnitudes and time-step sensitivity, and compare against an independent analytical or published benchmark after external solver access is restored. Continue to label all current results as synthetic screening behavior.

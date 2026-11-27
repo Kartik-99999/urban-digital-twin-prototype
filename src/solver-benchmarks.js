@@ -137,3 +137,97 @@ export function runAnalyticalBenchmarkSuite() {
     passed: cases.every((item) => item.pass),
   };
 }
+
+function slopeCells(elevationSign) {
+  return flatCells(0).map((cell) => ({
+    ...cell,
+    elevationM: elevationSign * 0.01 * cell.x,
+  }));
+}
+
+function finalStorageCentroidXM(result) {
+  const depths = result.frames.at(-1).depths;
+  let volumeM3 = 0;
+  let momentXM4 = 0;
+  for (let index = 0; index < depths.length; index += 1) {
+    const column = index % STUDY.cols;
+    const centerXM = (column + 0.5) * STUDY.cellSizeM - STUDY.extentM / 2;
+    const cellVolumeM3 = depths[index] * STUDY.cellSizeM ** 2;
+    volumeM3 += cellVolumeM3;
+    momentXM4 += cellVolumeM3 * centerXM;
+  }
+  return volumeM3 > 0 ? momentXM4 / volumeM3 : 0;
+}
+
+/**
+ * Check algorithmic routing direction and closed-domain accounting on a
+ * deliberately simple synthetic plane. These are invariants, not a hydraulic
+ * benchmark or validation against physical observations.
+ */
+export function runSyntheticRoutingInvariantSuite() {
+  const settings = {
+    rainfallMm: 50,
+    durationHours: 0.5,
+    timeStepMinutes: 5,
+    drains: [],
+  };
+  const eastDown = simulateRainfall({ ...settings, cells: slopeCells(-1) });
+  const westDown = simulateRainfall({ ...settings, cells: slopeCells(1) });
+  const eastCentroidXM = finalStorageCentroidXM(eastDown);
+  const westCentroidXM = finalStorageCentroidXM(westDown);
+  const expectedRainfallVolumeM3 = settings.rainfallMm / 1000 * AREA_M2;
+  const maxBalanceErrorM3 = Math.max(
+    Math.abs(eastDown.metrics.massBalanceErrorM3),
+    Math.abs(westDown.metrics.massBalanceErrorM3),
+  );
+  const minimumDepthM = Math.min(
+    ...eastDown.frames.at(-1).depths,
+    ...westDown.frames.at(-1).depths,
+  );
+  const centroidSymmetryErrorM = Math.abs(eastCentroidXM + westCentroidXM);
+  const rainfallStorageErrorM3 = Math.max(
+    Math.abs(eastDown.metrics.storedVolumeM3 - expectedRainfallVolumeM3),
+    Math.abs(westDown.metrics.storedVolumeM3 - expectedRainfallVolumeM3),
+  );
+  const checks = {
+    eastDownhillShift: eastCentroidXM > 1,
+    westDownhillShift: westCentroidXM < -1,
+    mirroredSlopeResponse: centroidSymmetryErrorM <= 1e-3,
+    closedDomainVolumeBalance: maxBalanceErrorM3 <= VOLUME_TOLERANCE_M3,
+    rainfallStoredWithoutLoss: rainfallStorageErrorM3 <= VOLUME_TOLERANCE_M3,
+    nonNegativeDepths: minimumDepthM >= 0,
+  };
+
+  return {
+    suite: "synthetic-slope-routing-invariants",
+    suiteVersion: 1,
+    modelVersion: MODEL_VERSION,
+    studyGrid: {
+      rows: STUDY.rows,
+      cols: STUDY.cols,
+      cellSizeM: STUDY.cellSizeM,
+      areaM2: AREA_M2,
+      provenance: "synthetic grid; zero infiltration and drains; planar east-west slope",
+    },
+    forcing: {
+      rainfallMm: settings.rainfallMm,
+      durationHours: settings.durationHours,
+      timeStepMinutes: settings.timeStepMinutes,
+      slopeMagnitudeMPerM: 0.01,
+    },
+    expectedRainfallVolumeM3,
+    observed: {
+      eastDownhillStorageCentroidXM: eastCentroidXM,
+      westDownhillStorageCentroidXM: westCentroidXM,
+      mirroredCentroidErrorM: centroidSymmetryErrorM,
+      maximumAbsoluteMassBalanceErrorM3: maxBalanceErrorM3,
+      maximumRainfallStorageErrorM3: rainfallStorageErrorM3,
+      minimumFinalDepthM: minimumDepthM,
+      eastStoredVolumeM3: eastDown.metrics.storedVolumeM3,
+      westStoredVolumeM3: westDown.metrics.storedVolumeM3,
+    },
+    checks,
+    scope: "Checks downhill direction, slope-reversal symmetry, nonnegative depth, and closed-domain volume accounting for the synthetic screen model. Does not validate hydraulic equations, wetting fronts, timestep convergence, drainage, or real terrain.",
+    passed: Object.values(checks).every(Boolean),
+  };
+}
