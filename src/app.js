@@ -3,7 +3,6 @@ import {
   RAINFALL_PATTERNS,
   STUDY,
   SYNTHETIC_UTILITIES,
-  checkExcavation,
   createSyntheticDrains,
   createSyntheticGrid,
   formatDepth,
@@ -15,6 +14,8 @@ import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenar
 import { createSyntheticRenderResult } from "./simulation-result.js";
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { createConsequenceGraph } from "./consequence-engine.js";
+import { screenExcavationWithContext } from "./excavation-screening.js";
+import { buildPilotLocationIndex, searchPilotLocations } from "./spatial-search.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
 import { KML_IMPORT_LIMITS, parseKmlImport } from "./kml-import.js";
@@ -1083,7 +1084,62 @@ function updateRainIntensity() {
   });
 }
 
-function runExcavationCheck() {
+function renderExcavationBox(screening) {
+  const box = elements.excavationResult;
+  box.className = "result-box";
+  box.replaceChildren();
+  const glyph = document.createElement("span");
+  glyph.className = "result-glyph";
+  const body = document.createElement("span");
+
+  const status = screening.overallStatus;
+  if (status === "potential-conflict" || status === "horizontal-overlap-depth-unknown") {
+    box.classList.add("is-warning");
+    glyph.textContent = "!";
+  } else if (status === "nearby") {
+    box.classList.add("is-warning");
+    glyph.textContent = "!";
+  } else {
+    box.classList.add("is-clear");
+    glyph.textContent = "✓";
+  }
+
+  const parts = [];
+  const synDirect = screening.syntheticUtilities.direct;
+  const synNearby = screening.syntheticUtilities.nearby;
+  const bldgDirect = screening.syntheticBuildingProximity.direct;
+  const bldgNearby = screening.syntheticBuildingProximity.nearby;
+  const impOverlaps = screening.importedLayerOverlaps;
+
+  if (synDirect.length) {
+    parts.push(`Potential overlap in synthetic records: ${synDirect.map((a) => `${a.name} (top ${a.depthTopM.toFixed(2)} m)`).join("; ")}.`);
+  } else if (synNearby.length) {
+    parts.push(`Within 2 m of synthetic line(s): ${synNearby.map((a) => a.name).join(", ")}.`);
+  }
+  if (bldgDirect.length) {
+    parts.push(`Intersects ${bldgDirect.length} synthetic building footprint(s) (footing depth unknown).`);
+  } else if (bldgNearby.length) {
+    parts.push(`Within ${screening.syntheticBuildingProximity.setbackBufferM} m setback of ${bldgNearby.length} synthetic building(s).`);
+  }
+  if (impOverlaps.length) {
+    const labels = impOverlaps.slice(0, 3).map((item) => {
+      const bufLabel = item.declaredAccuracyM !== null
+        ? `±${item.effectiveBufferM.toFixed(1)} m declared`
+        : `±${item.effectiveBufferM.toFixed(1)} m unknown-accuracy buffer`;
+      return `${item.featureName} [${item.assetCategory}; ${bufLabel}; depth unknown]`;
+    });
+    const extra = impOverlaps.length > 3 ? ` (+${impOverlaps.length - 3} more)` : "";
+    parts.push(`Unverified imported overlap(s): ${labels.join("; ")}${extra}.`);
+  }
+  if (parts.length === 0) {
+    parts.push("No crossing found in synthetic lines, synthetic buildings, or visible imported infrastructure layers checked.");
+  }
+  parts.push("Unmapped utilities, soil stability, and actual depths remain unknown; this does not certify excavation safety.");
+  body.textContent = parts.join(" ");
+  box.append(glyph, body);
+}
+
+function readExcavationFormDimensions() {
   const form = $("#excavationForm");
   const values = new FormData(form);
   const dimensions = {
@@ -1099,25 +1155,27 @@ function runExcavationCheck() {
       || dimensions.widthM <= 0 || dimensions.widthM > 12
       || dimensions.depthM <= 0 || dimensions.depthM > 8
       || dimensions.angleDeg < -180 || dimensions.angleDeg > 180) {
+    return null;
+  }
+  return dimensions;
+}
+
+function runExcavationCheck() {
+  const dimensions = readExcavationFormDimensions();
+  if (!dimensions) {
     elements.excavationResult.textContent = "Enter valid positive excavation dimensions.";
     return;
   }
-  const result = checkExcavation(dimensions);
-  const box = elements.excavationResult;
-  box.className = "result-box";
-  if (result.status === "potential-conflict") {
-    box.classList.add("is-warning");
-    const details = result.direct.map((asset) => asset.name + " (top " + asset.depthTopM.toFixed(2) + " m below grade)").join("; ");
-    box.innerHTML = "<span class=\"result-glyph\">!</span><span><b>Potential overlap in synthetic records:</b> " + details + ". Field verification is required.</span>";
-  } else if (result.status === "nearby") {
-    box.classList.add("is-warning");
-    const details = result.nearby.map((asset) => asset.name).join(", ");
-    box.innerHTML = "<span class=\"result-glyph\">!</span><span>Within about 2 m of a synthetic line: " + details + ". Model geometry is coarse.</span>";
-  } else {
-    box.classList.add("is-clear");
-    box.innerHTML = "<span class=\"result-glyph\">✓</span><span>No crossing found in the synthetic lines checked. This does not establish that excavation is safe.</span>";
-  }
-  scene.showExcavation({ ...dimensions, status: result.status, directAssets: result.direct });
+  const screening = screenExcavationWithContext(dimensions, {
+    syntheticBuildings: scene.buildings,
+    reviewedImports: scene.getReviewedImportRecords(),
+  });
+  renderExcavationBox(screening);
+  scene.showExcavation({
+    ...dimensions,
+    status: screening.overallStatus === "horizontal-overlap-depth-unknown" ? "nearby" : screening.overallStatus,
+    directAssets: screening.syntheticUtilities.direct,
+  });
 }
 
 function exportSummary() {
@@ -1402,6 +1460,58 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
 });
 $("#runRain").addEventListener("click", runRainfallScenario);
 $("#runExcavation").addEventListener("click", runExcavationCheck);
+$("#excavationForm").addEventListener("input", () => {
+  if (!scene.currentExcavation) return;
+  runExcavationCheck();
+});
+function refreshPilotSearchResults() {
+  const input = $("#pilotSearchInput");
+  const list = $("#pilotSearchResults");
+  if (!input || !list) return;
+  const query = input.value;
+  if (!query.trim()) {
+    list.hidden = true;
+    list.replaceChildren();
+    return;
+  }
+  const index = buildPilotLocationIndex({
+    syntheticBuildings: scene.buildings,
+    reviewedImports: scene.getReviewedImportRecords(),
+  });
+  const matches = searchPilotLocations(index, query, { limit: 8 });
+  list.replaceChildren();
+  if (!matches.length) {
+    list.hidden = true;
+    return;
+  }
+  for (const match of matches) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "pilot-search-item";
+    const name = document.createElement("span");
+    name.textContent = match.label;
+    const tag = document.createElement("small");
+    tag.textContent = match.provenanceStatus === "synthetic" ? "SYNTHETIC" : "UNVERIFIED IMPORT";
+    option.append(name, tag);
+    option.addEventListener("click", () => {
+      scene.focusLocalArea({ eastM: match.eastM, northM: match.northM, label: match.label });
+      list.hidden = true;
+      input.value = match.label;
+    });
+    list.append(option);
+  }
+  list.hidden = false;
+}
+$("#pilotSearchInput")?.addEventListener("input", refreshPilotSearchResults);
+$("#pilotSearchInput")?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    const first = $("#pilotSearchResults .pilot-search-item");
+    if (first) first.click();
+  } else if (event.key === "Escape") {
+    $("#pilotSearchResults").hidden = true;
+  }
+});
 $("#compareButton").addEventListener("click", compareBranch);
 $("#reportExport").addEventListener("click", exportSummary);
 $("#reportBundleExport").addEventListener("click", async (event) => {

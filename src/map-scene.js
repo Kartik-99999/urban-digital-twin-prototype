@@ -333,6 +333,7 @@ export class MapScene {
       }
     });
 
+    this.addSyntheticRoads();
     this.addSyntheticBuildings();
     this.addSyntheticUtilities();
     this.addSyntheticDrains(this.drains);
@@ -555,6 +556,25 @@ export class MapScene {
     this.streetFrameHandle = requestAnimationFrame(tick);
   }
 
+  addSyntheticRoads() {
+    const Cesium = window.Cesium;
+    for (const corridor of SYNTHETIC_ROAD_CORRIDORS) {
+      const positions = corridor.coordinates.map(([east, north]) => {
+        const [longitude, latitude] = localToDegrees(east, north);
+        return Cesium.Cartesian3.fromDegrees(longitude, latitude);
+      });
+      this.viewer.entities.add({
+        id: corridor.id,
+        polyline: {
+          positions,
+          width: 6,
+          material: Cesium.Color.fromCssColorString("#c5d0c1").withAlpha(0.35),
+          clampToGround: true,
+        },
+      });
+    }
+  }
+
   addSyntheticBuildings() {
     const Cesium = window.Cesium;
     for (let index = 0; index < this.buildings.length; index += 1) {
@@ -692,6 +712,7 @@ export class MapScene {
       id: metadata.id,
       metadata,
       geojson: importRecord.geojson,
+      importRecord,
       obstacles: obstacleExtraction.obstacles,
       obstacleSummary: obstacleExtraction.summary,
       roadCorridors: corridorExtraction.corridors,
@@ -828,6 +849,12 @@ export class MapScene {
     return this.importedLayers
       .filter((layer) => layer.show && layer.roadCorridors?.length)
       .flatMap((layer) => layer.roadCorridors);
+  }
+
+  getReviewedImportRecords() {
+    return this.importedLayers
+      .filter((layer) => layer.show && layer.importRecord)
+      .map((layer) => layer.importRecord);
   }
 
   focusLocalArea({ eastM, northM, label = "" }) {

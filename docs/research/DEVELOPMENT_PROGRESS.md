@@ -954,3 +954,30 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 ### Next engineering objective
 
 - Complete browser acceptance verification (with `?renderMetrics=1`, street building collision/imported layers, Depth/Stage cell inspection, and consequence 3D focus) and external ANUGA/SWMM execution once environment network/browser sandbox restrictions are lifted, or continue expanding verified spatial/engineering workflows (such as editable synthetic/reviewed virtual-drain placement or excavation-to-corridor spatial overlap).
+
+
+## 27 Nov 2026 — uncertainty-aware excavation screening, Cesium road lines, and spatial search
+
+### Completed and verified
+
+- Added `src/excavation-screening.js` (`screenExcavationWithContext`) wrapping `checkExcavation` with 2.0 m synthetic building proximity/direct overlap checks and horizontal uncertainty-buffered overlap checks across visible reviewed imported infrastructure/building layers (using declared `positionalAccuracyM` up to 50 m or a default 5.0 m unknown-accuracy buffer, and flagging `horizontal-overlap-depth-unknown` when vertical depth is unknown).
+- Added live cutaway updates when editing excavation dimensions after an active check and replaced `innerHTML` result rendering in `src/app.js` with safe DOM node construction.
+- Added `addSyntheticRoads()` in `src/map-scene.js` so Cesium renders the same `SYNTHETIC_ROAD_CORRIDORS` centerlines shown on the fallback canvas.
+- Added `src/spatial-search.js` (`buildPilotLocationIndex`, `searchPilotLocations`) and top-bar search jump UI (`#pilotSearchInput`, `#pilotSearchResults`) indexing synthetic landmarks and named features inside visible reviewed imports while tagging `SYNTHETIC` vs `UNVERIFIED IMPORT`.
+- Added 3 unit tests in `tests/excavation-screening.test.mjs` and `tests/spatial-search.test.mjs`.
+- `npm test`: **150/150 pass**. `node scripts/run-analytical-benchmarks.mjs`: all 4 analytical suites pass (`l1ChangesDecreaseWithRefinement: false`). Syntax checks and `git diff --check` pass.
+- `npm run test:pdf-ingest` exited with code 1 in this sandbox because the `swift` shim invoked `xcode-select`, which could not read `/var/db/xcode_select_link` (`Operation not permitted`); no new PDF smoke run was completed in this environment.
+
+### Implemented but browser-unverified
+
+- Cesium road polyline appearance, live excavation cutaway input updates, search dropdown behavior, and all browser DOM interactions remain unverified because local HTTP server binding (`Operation not permitted`) and headless Chromium startup (`MachPortRendezvousServer: Permission denied (1100)`) remain blocked in this sandbox.
+- External solvers (ANUGA, EPA SWMM) remain uninstalled and unexecuted due to blocked DNS/socket egress and inactive Docker daemon.
+
+### Files changed
+
+- Added `src/excavation-screening.js`, `src/spatial-search.js`, `tests/excavation-screening.test.mjs`, and `tests/spatial-search.test.mjs`.
+- Updated `src/map-scene.js`, `src/app.js`, `index.html`, `src/styles.css`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-047), and this log.
+
+### Next engineering objective
+
+- Complete interactive browser verification (UI layout, `?renderMetrics=1`, street collision against synthetic and imported buildings, Depth/Stage cell inspection, excavation cutaway live edits, search jump, and consequence 3D focus) and external ANUGA/SWMM solver execution once sandbox/network restrictions are lifted, alongside Phase 0 data-permission acquisition for authorized Chennai datasets.
