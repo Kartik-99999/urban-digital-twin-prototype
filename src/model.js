@@ -87,7 +87,26 @@ const BASE_DRAIN_POINTS = Object.freeze([
   [-90, 67], [-31, 65], [31, 64], [91, 64],
 ]);
 
-const TRIAL_DRAIN_POINTS = Object.freeze([[-3, -54], [52, -28]]);
+export const TRIAL_DRAIN_POINTS = Object.freeze([[-3, -54], [52, -28]]);
+
+export const SYNTHETIC_DRAIN_BLOCKAGE_GROUPS = Object.freeze({
+  none: Object.freeze({ id: "none", label: "No inlet blockage", inletIds: Object.freeze([]) }),
+  "southern-corridor": Object.freeze({
+    id: "southern-corridor",
+    label: "Southern corridor inlets (1–4)",
+    inletIds: Object.freeze(["existing-synthetic-1", "existing-synthetic-2", "existing-synthetic-3", "existing-synthetic-4"]),
+  }),
+  "central-crossing": Object.freeze({
+    id: "central-crossing",
+    label: "Central crossing inlets (6–7)",
+    inletIds: Object.freeze(["existing-synthetic-6", "existing-synthetic-7"]),
+  }),
+  "all-synthetic": Object.freeze({
+    id: "all-synthetic",
+    label: "All synthetic baseline inlets (1–12)",
+    inletIds: Object.freeze(Array.from({ length: 12 }, (_, index) => "existing-synthetic-" + (index + 1))),
+  }),
+});
 
 export const SYNTHETIC_ROAD_CORRIDORS = Object.freeze([
   Object.freeze({
@@ -152,6 +171,39 @@ export function createSyntheticDrains(includeTrial = false) {
     kind: index < BASE_DRAIN_POINTS.length ? "synthetic baseline inlet" : "virtual scenario inlet",
     provenance: ASSET_PROVENANCE,
   }));
+}
+
+export function applyDrainageInterventions(baseDrains, { addedInlets = [], blockedInletIds = [], blockageFraction = 1 } = {}) {
+  const blockedSet = new Set(Array.isArray(blockedInletIds) ? blockedInletIds : []);
+  const rawFraction = Number(blockageFraction);
+  const fraction = Number.isFinite(rawFraction) ? Math.min(1, Math.max(0, rawFraction)) : 1;
+  const normalizedBase = (Array.isArray(baseDrains) ? baseDrains : []).map((drain) => {
+    const baseCap = Number.isFinite(drain.capacityM3s) ? drain.capacityM3s : 0.008;
+    if (!blockedSet.has(drain.id) || fraction <= 0) return { ...drain };
+    const effectiveCap = Number((baseCap * (1 - fraction)).toFixed(6));
+    return {
+      ...drain,
+      capacityM3s: effectiveCap,
+      baselineCapacityM3s: baseCap,
+      blockageFraction: fraction,
+      kind: fraction >= 0.999 ? "blocked synthetic inlet" : "derated synthetic inlet",
+    };
+  });
+  const extras = (Array.isArray(addedInlets) ? addedInlets : []).map((inlet, index) => {
+    const x = Number(inlet.x);
+    const y = Number(inlet.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const rawCap = Number(inlet.capacityM3s);
+    return {
+      id: typeof inlet.id === "string" && inlet.id.trim() ? inlet.id.trim() : "custom-virtual-" + (index + 1),
+      x: Math.max(-124, Math.min(124, Number(x.toFixed(1)))),
+      y: Math.max(-124, Math.min(124, Number(y.toFixed(1)))),
+      capacityM3s: Number.isFinite(rawCap) && rawCap > 0 ? Math.min(0.1, Number(rawCap.toFixed(6))) : 0.008,
+      kind: "virtual scenario inlet",
+      provenance: ASSET_PROVENANCE,
+    };
+  }).filter(Boolean);
+  return normalizedBase.concat(extras);
 }
 
 export function worldToCell(x, y) {

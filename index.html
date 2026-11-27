@@ -235,6 +235,39 @@
         </div>
         <label class="pattern-control"><span>TEMPORAL PATTERN · SIX EQUAL INTERVALS</span><select id="rainPattern"><option value="uniform">Uniform</option><option value="earlyBurst">Early burst</option><option value="midEventPeak">Mid-event peak</option><option value="lateBurst">Late burst</option></select></label>
         <button type="button" class="drain-toggle" id="drainToggle"><span class="toggle-track"><i></i></span><span><b>Add two virtual drains</b><small>Compare a mitigation branch against baseline</small></span><span class="drain-tag">+2</span></button>
+        <details id="customDrainageDetails" class="drain-designer">
+          <summary>Custom drainage &amp; blockage interventions (synthetic)</summary>
+          <div class="drain-designer-body">
+            <div class="input-grid drain-block-grid">
+              <label>Synthetic inlet blockage
+                <select id="drainBlockGroup">
+                  <option value="none">No inlet blockage</option>
+                  <option value="southern-corridor">Southern corridor inlets (1–4)</option>
+                  <option value="central-crossing">Central crossing inlets (6–7)</option>
+                  <option value="all-synthetic">All synthetic baseline inlets (1–12)</option>
+                </select>
+              </label>
+              <label>Blockage level
+                <select id="drainBlockFraction">
+                  <option value="1">100% clogged (0% capacity)</option>
+                  <option value="0.5">50% derated (half capacity)</option>
+                </select>
+              </label>
+            </div>
+            <div class="drain-add-row">
+              <div class="input-grid drain-add-grid">
+                <label>East <span><input id="customDrainEast" type="number" min="-124" max="124" step="1" value="0" /> <i>m</i></span></label>
+                <label>North <span><input id="customDrainNorth" type="number" min="-124" max="124" step="1" value="-40" /> <i>m</i></span></label>
+                <label>Capacity <span><input id="customDrainCapacity" type="number" min="0.001" max="0.08" step="0.001" value="0.012" /> <i>m³/s</i></span></label>
+              </div>
+              <div class="drain-add-actions">
+                <button type="button" class="text-button" id="pickDrainLocationButton">Pick on map</button>
+                <button type="button" class="history-export" id="addCustomDrainButton">Add virtual inlet</button>
+              </div>
+            </div>
+            <div id="customDrainList" class="custom-drain-list" aria-live="polite"></div>
+          </div>
+        </details>
         <div class="modal-actions"><button type="button" class="text-button" id="cancelRain">Cancel</button><button type="button" class="modal-primary" id="runRain">Run scenario <span>→</span></button></div>
       </form>
     </dialog>

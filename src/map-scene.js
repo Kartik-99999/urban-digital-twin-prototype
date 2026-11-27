@@ -616,20 +616,26 @@ export class MapScene {
     }
   }
 
+  drainMarkerStyle(kind) {
+    if (kind === "virtual scenario inlet") return { color: "#78dbd0", pixelSize: 10, radius: 5 };
+    if (kind === "blocked synthetic inlet") return { color: "#ff896e", pixelSize: 9, radius: 4.5 };
+    if (kind === "derated synthetic inlet") return { color: "#ffbc73", pixelSize: 8.5, radius: 4.2 };
+    return { color: "#c9f06c", pixelSize: 7, radius: 3.5 };
+  }
+
   addSyntheticDrains(drains) {
     const Cesium = window.Cesium;
     for (const entity of this.drainEntities) this.viewer.entities.remove(entity);
     this.drainEntities = [];
     for (const drain of drains) {
       const [longitude, latitude] = localToDegrees(drain.x, drain.y);
+      const style = this.drainMarkerStyle(drain.kind);
       const entity = this.viewer.entities.add({
         id: "drain-" + drain.id,
         position: Cesium.Cartesian3.fromDegrees(longitude, latitude, 2.2),
         point: {
-          pixelSize: drain.kind === "virtual scenario inlet" ? 10 : 7,
-          color: drain.kind === "virtual scenario inlet"
-            ? Cesium.Color.fromCssColorString("#78dbd0")
-            : Cesium.Color.fromCssColorString("#c9f06c"),
+          pixelSize: style.pixelSize,
+          color: Cesium.Color.fromCssColorString(style.color),
           outlineColor: Cesium.Color.fromCssColorString("#07100f"),
           outlineWidth: 1,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
@@ -1470,9 +1476,10 @@ export class MapScene {
       }
       for (const drain of this.drains) {
         const point = project(drain.x, drain.y, 2);
+        const style = this.drainMarkerStyle(drain.kind);
         context.beginPath();
-        context.arc(point[0], point[1], drain.kind === "virtual scenario inlet" ? 5 : 3.5, 0, Math.PI * 2);
-        context.fillStyle = drain.kind === "virtual scenario inlet" ? "#78dbd0" : "#c9f06c";
+        context.arc(point[0], point[1], style.radius, 0, Math.PI * 2);
+        context.fillStyle = style.color;
         context.fill();
       }
     }

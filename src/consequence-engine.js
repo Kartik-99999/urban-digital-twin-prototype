@@ -514,21 +514,40 @@ export function createConsequenceGraph({
     const drainDelta = branch.output.metrics.drainedVolumeM3 - baseline.output.metrics.drainedVolumeM3;
     const storageDelta = branch.output.metrics.storedVolumeM3 - baseline.output.metrics.storedVolumeM3;
 
+    const baselineCapM3s = (baseline.manifest.inputs.drainage?.inlets || [])
+      .reduce((sum, inlet) => sum + (inlet.capacity_m3_per_s || 0), 0);
+    const branchCapM3s = (branch.manifest.inputs.drainage?.inlets || [])
+      .reduce((sum, inlet) => sum + (inlet.capacity_m3_per_s || 0), 0);
+    const capDeltaM3s = branchCapM3s - baselineCapM3s;
+    const changeSummaryParts = (branch.manifest.scenarioDefinition.changes || []).map((change) => {
+      if (change.type === "block_synthetic_inlets") {
+        const pct = Math.round((change.blockage_fraction ?? 1) * 100);
+        return `block ${change.count} inlet(s) @ ${pct}%`;
+      }
+      if (change.type === "add_virtual_drains") return `+${change.count} virtual inlet(s)`;
+      return change.type;
+    });
+    const interventionTitle = changeSummaryParts.length
+      ? `Virtual intervention · ${changeSummaryParts.join(" + ")} (${capDeltaM3s >= 0 ? "+" : ""}${capDeltaM3s.toFixed(3)} m³/s)`
+      : `Virtual intervention · ${capDeltaM3s >= 0 ? "+" : ""}${capDeltaM3s.toFixed(3)} m³/s capacity`;
+
     nodes.push(
       Object.freeze({
         id: branchChangeId,
         runId: branch.manifest.runId,
         category: "user-defined-change",
-        title: `Virtual intervention · +${branch.output.metrics.drainCount - baseline.output.metrics.drainCount} synthetic inlet(s)`,
+        title: interventionTitle,
         status: "user-entered",
-        value: branch.output.metrics.drainCount - baseline.output.metrics.drainCount,
-        unit: "inlets",
+        value: capDeltaM3s,
+        unit: "m³/s",
         affectedArea: null,
         supportingData: Object.freeze({
           changes: branch.manifest.scenarioDefinition.changes,
           parentRunId: baseline.manifest.runId,
+          baselineCapacityM3s: baselineCapM3s,
+          branchCapacityM3s: branchCapM3s,
         }),
-        explanation: "User-selected virtual drain branch compared against the unmodified baseline.",
+        explanation: "User-configured virtual drainage intervention compared against the unmodified baseline.",
       }),
       Object.freeze({
         id: branchDrainId,

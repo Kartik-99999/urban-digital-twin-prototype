@@ -56,9 +56,15 @@ function assertManifestShape(manifest, label) {
   assert(manifest.scenarioDefinition.changes.length <= 8, `${label} has too many scenario changes.`);
   for (const change of manifest.scenarioDefinition.changes) {
     assert(isRecord(change), `${label} change must be an object.`);
-    exactKeys(change, ["type", ...(Object.hasOwn(change, "count") ? ["count"] : []), ...(Object.hasOwn(change, "provenance_status") ? ["provenance_status"] : [])], `${label} change`);
+    exactKeys(change, [
+      "type",
+      ...(Object.hasOwn(change, "count") ? ["count"] : []),
+      ...(Object.hasOwn(change, "blockage_fraction") ? ["blockage_fraction"] : []),
+      ...(Object.hasOwn(change, "provenance_status") ? ["provenance_status"] : []),
+    ], `${label} change`);
     assert(typeof change.type === "string" && change.type.length > 0, `${label} change type is invalid.`);
     if (Object.hasOwn(change, "count")) assert(Number.isInteger(change.count) && change.count >= 0, `${label} change count is invalid.`);
+    if (Object.hasOwn(change, "blockage_fraction")) finiteNumber(change.blockage_fraction, `${label} blockage fraction`, { min: 0, max: 1 });
     if (Object.hasOwn(change, "provenance_status")) assert(change.provenance_status === "synthetic", `${label} changes must remain synthetic.`);
   }
 
@@ -156,9 +162,21 @@ async function validateAndReplayRun(run, label, expectedParentRunId, cells) {
   if (expectedParentRunId === null) {
     assert(run.manifest.scenarioDefinition.changes.length === 0, "The baseline run cannot contain scenario changes.");
   } else {
-    assert(canonicalJson(run.manifest.scenarioDefinition.changes) === canonicalJson([
-      { type: "add_virtual_drains", count: 2, provenance_status: "synthetic" },
-    ]), "The imported branch contains an unsupported intervention.");
+    const changes = run.manifest.scenarioDefinition.changes;
+    assert(changes.length >= 1, "The imported branch contains an unsupported intervention.");
+    for (const change of changes) {
+      assert(change.provenance_status === "synthetic", "The imported branch contains an unsupported intervention.");
+      if (change.type === "add_virtual_drains") {
+        assert(Number.isInteger(change.count) && change.count >= 1 && change.count <= 32, "The imported branch contains an unsupported intervention.");
+      } else if (change.type === "block_synthetic_inlets") {
+        assert(Number.isInteger(change.count) && change.count >= 1 && change.count <= 64, "The imported branch contains an unsupported intervention.");
+        if (Object.hasOwn(change, "blockage_fraction")) {
+          assert(change.blockage_fraction > 0 && change.blockage_fraction <= 1, "The imported branch contains an unsupported intervention.");
+        }
+      } else {
+        throw new TypeError("The imported branch contains an unsupported intervention.");
+      }
+    }
   }
   if (!(await verifyRunManifest(run.manifest))) throw new TypeError(`${label} input fingerprint does not match its manifest.`);
   assertOutputShape(run.output, run.manifest, label);

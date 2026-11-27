@@ -982,3 +982,30 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 ### Next engineering objective
 
 - Complete interactive browser verification (UI layout, `?renderMetrics=1`, street collision against synthetic and imported buildings, Depth/Stage cell inspection, excavation cutaway live edits, search jump, and consequence 3D focus) and external ANUGA/SWMM solver execution once sandbox/network restrictions are lifted, alongside Phase 0 data-permission acquisition for authorized Chennai datasets.
+
+
+## 27 Nov 2026 — custom virtual drainage placement, synthetic inlet blockage, and replay
+
+### Completed and verified
+
+- Exported `TRIAL_DRAIN_POINTS`, `SYNTHETIC_DRAIN_BLOCKAGE_GROUPS`, and `applyDrainageInterventions` in `src/model.js` so scenario branches can block or derate synthetic baseline inlets (`50%` or `100%`) and append bounded custom virtual inlets (`[-124, 124] m`, explicit capacity) while preserving `createSyntheticDrains`.
+- Extended `src/scenario-bundle.js` (`assertManifestShape`, `validateAndReplayRun`) to accept and deterministically replay multi-intervention branches (`add_virtual_drains` `1..32` and `block_synthetic_inlets` `1..64` with `blockage_fraction` in `(0, 1]`), rejecting non-synthetic intervention metadata or out-of-range blockage fractions.
+- Extended `src/consequence-engine.js` so `branch-virtual-intervention` summarizes combined addition/blockage interventions along with `baselineCapacityM3s`, `branchCapacityM3s`, and signed capacity delta.
+- Updated `src/map-scene.js` (`drainMarkerStyle`, `addSyntheticDrains`, `drawFallback`) to color `blocked synthetic inlet` (`#ff896e`), `derated synthetic inlet` (`#ffbc73`), `virtual scenario inlet` (`#78dbd0`), and `synthetic baseline inlet` (`#c9f06c`) distinctly across Cesium and fallback rendering.
+- Wired `#customDrainageDetails` inside `#rainfallDialog` (`index.html`, `src/styles.css`, `src/app.js`) with synthetic blockage group/fraction selectors, map-pickable coordinates (`#pickDrainLocationButton`), per-inlet capacity entry, collision-free custom drain IDs, `drainsFromRunRecord` scene sync, and branch-aware scenario panel/history titles.
+- Added 3 unit tests in `tests/drainage-interventions.test.mjs` covering blockage/derating math, bounded custom inlets, bundle export/import replay and tamper rejection, and blockage consequence tracing.
+- `npm test`: **155/155 pass**. Syntax checks across all `src/*.js`, `tests/*.mjs`, and `scripts/*.mjs` files, `node scripts/run-analytical-benchmarks.mjs` (4/4 analytical suites; `l1ChangesDecreaseWithRefinement: false`), and `git diff --check` all pass cleanly.
+
+### Implemented but browser-unverified
+
+- Interactive map picking for virtual inlets, rainfall modal collapsible layout, underground marker colors in Cesium/canvas, and IndexedDB history reload in the browser remain unverified because Chromium startup (`MachPortRendezvousServer: Permission denied (1100)`) remains blocked in this sandbox.
+- External solvers (ANUGA and EPA SWMM) remain uninstalled/unexecuted due to blocked DNS/socket egress and inactive Docker daemon.
+
+### Files changed
+
+- Added `tests/drainage-interventions.test.mjs`.
+- Updated `src/model.js`, `src/scenario-bundle.js`, `src/consequence-engine.js`, `src/map-scene.js`, `src/app.js`, `index.html`, `src/styles.css`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-048), and this log.
+
+### Next engineering objective
+
+- Add a spatial before-and-after difference overlay (`Δdepth = branch - baseline`) across `src/simulation-result.js`, `src/water-grid-renderer.js`, `src/map-scene.js`, and the water mode controls, while keeping browser acceptance and external ANUGA/SWMM execution explicitly tracked as open blockers.

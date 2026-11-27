@@ -2,7 +2,10 @@ import {
   ASSET_PROVENANCE,
   RAINFALL_PATTERNS,
   STUDY,
+  SYNTHETIC_DRAIN_BLOCKAGE_GROUPS,
   SYNTHETIC_UTILITIES,
+  TRIAL_DRAIN_POINTS,
+  applyDrainageInterventions,
   createSyntheticDrains,
   createSyntheticGrid,
   formatDepth,
@@ -38,7 +41,9 @@ const state = {
   activeScenario: "baseline",
   selectedLocation: { x: 0, y: 0 },
   isPicking: false,
+  pickPurpose: "excavation",
   trialDrains: false,
+  customVirtualDrains: [],
   playing: false,
   playTimer: null,
   currentResult: null,
@@ -462,13 +467,35 @@ function renderFieldInspection(sample) {
 function updateScenarioPanel() {
   const hasBranch = Boolean(state.resultSet && state.resultSet.branch);
   const viewingBranch = hasBranch && state.activeScenario === "branch";
-  elements.scenarioTitle.textContent = viewingBranch ? "Trial drains · 02" : "Synthetic baseline";
-  elements.scenarioType.textContent = viewingBranch ? "VIRTUAL MITIGATION" : "BASELINE SNAPSHOT";
+  const branch = hasBranch ? state.resultSet.branch : null;
+  const changes = branch?.manifest?.scenarioDefinition?.changes || [];
+  const hasAdd = changes.some((item) => item.type === "add_virtual_drains");
+  const hasBlock = changes.some((item) => item.type === "block_synthetic_inlets");
+  const isPresetTwo = changes.length === 1 && changes[0].type === "add_virtual_drains" && changes[0].count === 2 && branch?.manifest?.scenarioName === "Two virtual drains";
+  let branchTitle = "Custom drainage · 02";
+  let branchType = "SCENARIO INTERVENTION";
+  let branchState = "SCENARIO BRANCH";
+  let branchCompareLabel = "Show branch";
+  if (isPresetTwo) {
+    branchTitle = "Trial drains · 02";
+    branchType = "VIRTUAL MITIGATION";
+    branchState = "MITIGATION BRANCH";
+    branchCompareLabel = "Show trial drains";
+  } else if (hasBlock && !hasAdd) {
+    branchTitle = "Drainage blockage · 02";
+    branchType = "SYNTHETIC STRESS TEST";
+    branchState = "BLOCKAGE BRANCH";
+    branchCompareLabel = "Show blocked branch";
+  }
+  elements.scenarioTitle.textContent = viewingBranch ? branchTitle : "Synthetic baseline";
+  elements.scenarioType.textContent = viewingBranch ? branchType : "BASELINE SNAPSHOT";
   elements.scenarioIndex.innerHTML = hasBranch ? "0" + (viewingBranch ? "2" : "1") + " <i>/</i> 02" : "01 <i>/</i> 01";
-  elements.scenarioState.textContent = viewingBranch ? "MITIGATION BRANCH" : "BASELINE";
-  elements.scenarioFooterText.textContent = viewingBranch ? "Two virtual drains · original preserved" : "Original city state preserved";
+  elements.scenarioState.textContent = viewingBranch ? branchState : "BASELINE";
+  elements.scenarioFooterText.textContent = viewingBranch
+    ? (isPresetTwo ? "Two virtual drains · original preserved" : `${branch.manifest.scenarioName} · original preserved`)
+    : "Original city state preserved";
   elements.compareButton.hidden = !hasBranch;
-  elements.compareButtonText.textContent = viewingBranch ? "Show baseline" : "Show trial drains";
+  elements.compareButtonText.textContent = viewingBranch ? "Show baseline" : branchCompareLabel;
   $("#runIdentifier").textContent = state.currentRunRecord
     ? state.currentRunRecord.manifest.runId.slice(-8).toUpperCase()
     : "NO RUN";
@@ -480,7 +507,7 @@ function makeHistoryItem(record) {
   const copy = document.createElement("div");
   copy.className = "history-copy";
   const heading = document.createElement("b");
-  heading.textContent = record.branch ? "Baseline + virtual drain branch" : record.baseline.manifest.scenarioName;
+  heading.textContent = record.branch ? `Baseline + ${record.branch.manifest.scenarioName}` : record.baseline.manifest.scenarioName;
   const details = document.createElement("small");
   const rain = record.baseline.manifest.inputs.rainfall;
   const patternLabel = RAINFALL_PATTERNS[rain.temporal_pattern]?.label || rain.temporal_pattern;
@@ -989,6 +1016,72 @@ function setReport(baseline, branch) {
   }
 }
 
+function renderCustomDrainList() {
+  const list = $("#customDrainList");
+  if (!list) return;
+  list.replaceChildren();
+  for (let index = 0; index < state.customVirtualDrains.length; index += 1) {
+    const drain = state.customVirtualDrains[index];
+    const row = document.createElement("div");
+    row.className = "custom-drain-item";
+    const label = document.createElement("span");
+    label.textContent = `Virtual #${index + 1} · ${drain.x.toFixed(1)} m E, ${drain.y.toFixed(1)} m N · ${(drain.capacityM3s * 1000).toFixed(1)} L/s`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
+      state.customVirtualDrains.splice(index, 1);
+      renderCustomDrainList();
+    });
+    row.append(label, remove);
+    list.append(row);
+  }
+}
+
+function buildBranchDrainagePlan(baseDrains) {
+  const presetInlets = state.trialDrains
+    ? TRIAL_DRAIN_POINTS.map((point, index) => ({
+      id: "trial-synthetic-" + (index + 1),
+      x: point[0],
+      y: point[1],
+      capacityM3s: 0.008,
+    }))
+    : [];
+  const addedInlets = presetInlets.concat(state.customVirtualDrains);
+  const blockGroupKey = $("#drainBlockGroup")?.value || "none";
+  const blockGroup = SYNTHETIC_DRAIN_BLOCKAGE_GROUPS[blockGroupKey] || SYNTHETIC_DRAIN_BLOCKAGE_GROUPS.none;
+  const rawFraction = Number($("#drainBlockFraction")?.value);
+  const blockageFraction = Number.isFinite(rawFraction) && rawFraction > 0 && rawFraction <= 1 ? rawFraction : 1;
+  const blockedInletIds = blockGroup.inletIds;
+  if (addedInlets.length === 0 && blockedInletIds.length === 0) return null;
+
+  const changes = [];
+  if (addedInlets.length > 0) {
+    changes.push({ type: "add_virtual_drains", count: addedInlets.length, provenance_status: "synthetic" });
+  }
+  if (blockedInletIds.length > 0) {
+    changes.push({
+      type: "block_synthetic_inlets",
+      count: blockedInletIds.length,
+      blockage_fraction: blockageFraction,
+      provenance_status: "synthetic",
+    });
+  }
+  const isPresetTwo = state.trialDrains && state.customVirtualDrains.length === 0 && blockedInletIds.length === 0;
+  let scenarioName = "Two virtual drains";
+  if (!isPresetTwo) {
+    const parts = [];
+    if (addedInlets.length > 0) parts.push(`+${addedInlets.length} virtual inlet${addedInlets.length === 1 ? "" : "s"}`);
+    if (blockedInletIds.length > 0) parts.push(`${Math.round(blockageFraction * 100)}% blocked ×${blockedInletIds.length}`);
+    scenarioName = parts.join(" · ");
+  }
+  return {
+    scenarioName,
+    changes,
+    drains: applyDrainageInterventions(baseDrains, { addedInlets, blockedInletIds, blockageFraction }),
+  };
+}
+
 async function runRainfallScenario() {
   const rainfallMm = Number(elements.rainTotal.value);
   const durationHours = Number(elements.rainDuration.value);
@@ -1000,6 +1093,7 @@ async function runRainfallScenario() {
   runButton.disabled = true;
   runButton.textContent = "Building run manifest…";
   try {
+    const baseDrains = createSyntheticDrains(false);
     const baseline = await executeRainfallScenario({
       scenarioName: "Baseline rainfall",
       rainfallMm,
@@ -1007,27 +1101,27 @@ async function runRainfallScenario() {
       rainfallPattern: elements.rainPattern.value,
       hyetographWeights: RAINFALL_PATTERNS[elements.rainPattern.value].weights,
       cells: grid,
-      drains: createSyntheticDrains(false),
+      drains: baseDrains,
     });
-    const branch = state.trialDrains
+    const branchPlan = buildBranchDrainagePlan(baseDrains);
+    const branch = branchPlan
       ? await executeRainfallScenario({
-        scenarioName: "Two virtual drains",
+        scenarioName: branchPlan.scenarioName,
         parentRunId: baseline.manifest.runId,
         rainfallMm,
         durationHours,
         rainfallPattern: elements.rainPattern.value,
         hyetographWeights: RAINFALL_PATTERNS[elements.rainPattern.value].weights,
         cells: grid,
-        drains: createSyntheticDrains(true),
-        changes: [{ type: "add_virtual_drains", count: 2, provenance_status: "synthetic" }],
+        drains: branchPlan.drains,
+        changes: branchPlan.changes,
       })
       : null;
     state.resultSet = { baseline, branch };
     state.activeScenario = branch ? "branch" : "baseline";
     state.currentRunRecord = branch || baseline;
     state.currentResult = state.currentRunRecord.output;
-    const visibleDrains = createSyntheticDrains(Boolean(branch));
-    scene.setDrains(visibleDrains);
+    scene.setDrains(drainsFromRunRecord(state.currentRunRecord));
     const renderResult = createSyntheticRenderResult(state.currentResult, state.currentRunRecord.manifest, { cells: grid });
     scene.setSimulationResult(renderResult);
     scene.setFrame(state.currentResult.steps);
@@ -1236,11 +1330,21 @@ async function exportCurrentScenarioBundle() {
 }
 
 function handleMapPick(location) {
+  if (state.isPicking && state.pickPurpose === "drain") {
+    state.isPicking = false;
+    state.pickPurpose = "excavation";
+    $("#customDrainEast").value = location.x.toFixed(1);
+    $("#customDrainNorth").value = location.y.toFixed(1);
+    elements.modeNote.textContent = "Drain inlet candidate · " + location.x.toFixed(0) + " m E / " + location.y.toFixed(0) + " m N";
+    openDialog(dialogs.rainfall);
+    return;
+  }
   state.selectedLocation = location;
   elements.pickLocationText.textContent = "Local offset: " + location.x.toFixed(1) + " m east, " + location.y.toFixed(1) + " m north";
   elements.modeNote.textContent = "Location selected · " + location.x.toFixed(0) + " m E / " + location.y.toFixed(0) + " m N";
   if (state.isPicking) {
     state.isPicking = false;
+    state.pickPurpose = "excavation";
     openDialog(dialogs.excavation);
   }
 }
@@ -1263,6 +1367,7 @@ scene = new MapScene({
     if (active) {
       if (state.isPicking) {
         state.isPicking = false;
+        state.pickPurpose = "excavation";
         scene.cancelPick();
       }
       const importedCount = details.obstacleSummary?.importedBuildingCount || 0;
@@ -1559,9 +1664,40 @@ $("#bundleFile").addEventListener("change", async (event) => {
 
 $("#pickLocationButton").addEventListener("click", () => {
   state.isPicking = true;
+  state.pickPurpose = "excavation";
   closeDialog(dialogs.excavation);
   elements.modeNote.textContent = "Pick an excavation location inside the outlined study extent";
   scene.armPick();
+});
+$("#pickDrainLocationButton").addEventListener("click", () => {
+  state.isPicking = true;
+  state.pickPurpose = "drain";
+  closeDialog(dialogs.rainfall);
+  elements.modeNote.textContent = "Pick a virtual drain inlet location inside the outlined study extent";
+  scene.armPick();
+});
+$("#addCustomDrainButton").addEventListener("click", () => {
+  const east = Number($("#customDrainEast").value);
+  const north = Number($("#customDrainNorth").value);
+  const capacity = Number($("#customDrainCapacity").value);
+  if (!Number.isFinite(east) || !Number.isFinite(north) || !Number.isFinite(capacity) || capacity <= 0 || capacity > 0.08) {
+    elements.intensityPreview.textContent = "Enter valid virtual inlet coordinates & capacity";
+    return;
+  }
+  if (state.customVirtualDrains.length >= 30) {
+    elements.intensityPreview.textContent = "Custom virtual inlet limit reached (max 30)";
+    return;
+  }
+  const usedIds = new Set(state.customVirtualDrains.map((drain) => drain.id));
+  let nextNumber = 1;
+  while (usedIds.has("custom-virtual-" + nextNumber)) nextNumber += 1;
+  state.customVirtualDrains.push({
+    id: "custom-virtual-" + nextNumber,
+    x: Math.max(-124, Math.min(124, Number(east.toFixed(1)))),
+    y: Math.max(-124, Math.min(124, Number(north.toFixed(1)))),
+    capacityM3s: Number(capacity.toFixed(6)),
+  });
+  renderCustomDrainList();
 });
 
 $("#cancelExcavation").addEventListener("click", () => closeDialog(dialogs.excavation));
@@ -1640,6 +1776,7 @@ window.addEventListener("keydown", (event) => {
   if (event.key.toLowerCase() === "e" && !dialogs.geoJson.open && !dialogs.documentReview.open && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) openDialog(dialogs.excavation);
   if (event.key === "Escape" && state.isPicking) {
     state.isPicking = false;
+    state.pickPurpose = "excavation";
     scene.cancelPick();
   }
 });
