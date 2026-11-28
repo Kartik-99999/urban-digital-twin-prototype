@@ -1,0 +1,116 @@
+import { test, expect } from "@playwright/test";
+import { openScene, saveJson, screenshot } from "./runtime.mjs";
+
+test("Cesium loads the neighborhood and supports street navigation and lighting", async ({ page, browser }, info) => {
+  const errors = await openScene(page, "cesium");
+  await expect.poll(() => page.evaluate(() => {
+    const scene = window.__urbanTwinRenderMetrics.scene;
+    const C = window.Cesium;
+    const target = C.Cartesian3.fromDegrees(80.265, 13.075);
+    const hit = scene.camera.pickEllipsoid(new C.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2));
+    return hit ? C.Cartesian3.distance(hit, target) : Infinity;
+  })).toBeLessThan(50);
+  await page.waitForFunction(() => window.__urbanTwinRenderMetrics.scene.globe.tilesLoaded);
+  await screenshot(page, info, "aerial");
+  for (const mode of ["underground", "terrain", "surface"]) {
+    const button = page.locator(`[data-mode="${mode}"]`);
+    await button.click();
+    await expect(button).toHaveClass(/is-active/);
+  }
+  await page.locator("#streetMode").click();
+  await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "true");
+  const cameraPosition = () => page.evaluate(() => {
+    const { x, y, z } = window.__urbanTwinRenderMetrics.scene.camera.positionWC;
+    return [x, y, z];
+  });
+  await expect.poll(() => page.evaluate(
+    () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height
+  )).toBeLessThan(3);
+  const before = await cameraPosition();
+  await page.keyboard.down("w");
+  try { await expect.poll(cameraPosition).not.toEqual(before); }
+  finally { await page.keyboard.up("w"); }
+  await screenshot(page, info, "street");
+  const measurements = await page.evaluate(async () => {
+    const metrics = window.__urbanTwinRenderMetrics;
+    const scene = metrics.scene;
+    const canvas = scene.canvas;
+    const gl = canvas.getContext("webgl2");
+    const extension = gl.getExtension("WEBGL_debug_renderer_info");
+    const navigation = performance.getEntriesByType("navigation")[0];
+    metrics.reset();
+    const intervals = [];
+    let previous;
+    const remove = scene.postRender.addEventListener(() => {
+      const now = performance.now();
+      if (previous !== undefined) intervals.push(now - previous);
+      previous = now;
+    });
+    try {
+      while (intervals.length < 24) {
+        scene.requestRender();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+    } finally { remove(); }
+    const sorted = [...intervals].sort((a, b) => a - b);
+    return {
+      cesium: window.Cesium.VERSION,
+      renderer: extension ? gl.getParameter(extension.UNMASKED_RENDERER_WEBGL) : "unavailable",
+      viewportCssPx: [innerWidth, innerHeight],
+      drawingBufferPx: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+      imagery: "transparent one-pixel test tiles; no geographical imagery",
+      loadEventMs: navigation.loadEventEnd - navigation.startTime,
+      forcedStreetFrameIntervals: {
+        samples: sorted.length, medianMs: (sorted[11] + sorted[12]) / 2, p95Ms: sorted[22],
+        effectiveFramesPerSecond: 1000 * intervals.length / intervals.reduce((a, b) => a + b, 0),
+      },
+      renderPass: metrics.snapshot(),
+    };
+  });
+  await saveJson(info, "street-performance", { browser: browser.version(), ...measurements });
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#lightingToggle").click();
+  await expect(page.locator("#lightingToggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("display the reviewed Chennai road extract and render a calculated water frame", async ({ page }, info) => {
+  const errors = await openScene(page, "cesium");
+  await expect(page.locator("#compareButton")).toBeHidden();
+  await page.locator("#importGeoJsonButton").click();
+  await page.locator("#reviewPilotStreets").click();
+  await expect(page.locator("#geoJsonReviewSummary")).toContainText("Open Database License");
+  await expect(page.locator("#geoJsonReviewSummary")).toContainText("20");
+  await expect(page.locator("#addGeoJsonLayer")).toBeDisabled();
+  await page.locator("#geoJsonRightsConfirmed").check();
+  await page.locator("#addGeoJsonLayer").click();
+  await expect(page.locator("#geoJsonStatus")).toContainText("Added 20 visual features");
+  await page.locator("#cancelGeoJson").click();
+  await expect(page.locator("#importedAttribution")).toContainText("OpenStreetMap");
+  await screenshot(page, info, "reviewed-streets");
+
+  await page.locator("#rainButton").click();
+  await page.locator("#runRain").click();
+  await expect(page.locator("#reportDialog")).toBeVisible();
+  await page.locator("#reportClose").click();
+  await expect(page.locator("#clockReadout")).toHaveText("03:00");
+  // Inspect actual Cesium per-instance attributes after GPU geometry creation.
+  await expect.poll(() => page.evaluate(() => {
+    const { primitives } = window.__urbanTwinRenderMetrics.scene;
+    for (let i = 0; i < primitives.length; i++) {
+      const p = primitives.get(i);
+      if (!p.ready || !p.show || !p.getGeometryInstanceAttributes) continue;
+      for (let cell = 0; cell < 1024; cell++) {
+        const attributes = p.getGeometryInstanceAttributes(`water-cell-${cell}`);
+        if (!attributes) break;
+        if (attributes.show[0] && attributes.color[3] > 0) return true;
+      }
+    }
+    return false;
+  }), { timeout: 45_000 }).toBe(true);
+  await screenshot(page, info, "water-depth");
+  await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

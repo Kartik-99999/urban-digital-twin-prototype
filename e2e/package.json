@@ -1,0 +1,10 @@
+{
+  "name": "urban-twin-browser-verification",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "cesium": "1.147.0"
+  }
+}
