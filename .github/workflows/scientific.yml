@@ -1,0 +1,86 @@
+name: External hydraulic benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      coupling:
+        description: Also execute the isolated surface–storage exchange cases
+        required: false
+        default: true
+        type: boolean
+  pull_request:
+    paths:
+      - '.github/workflows/scientific.yml'
+      - 'benchmarks/anuga/**'
+      - 'benchmarks/swmm/**'
+      - 'benchmarks/locks/**'
+      - 'scripts/*solver*.sh'
+      - 'scripts/run-swmm-smoke.sh'
+      - 'tests/test_swmm_report.py'
+
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    strategy:
+      fail-fast: false
+      matrix:
+        solver: [anuga, swmm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - name: Install pinned engine and verify fixture
+        env:
+          SOLVER: ${{ matrix.solver }}
+        run: scripts/verify-external-solver.sh "$SOLVER" "$RUNNER_TEMP/solver-results"
+      - name: Retain reports, numerical outputs, versions and logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scientific-${{ matrix.solver }}
+          path: ${{ runner.temp }}/solver-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  coupling:
+    if: github.event_name == 'workflow_dispatch' && inputs.coupling
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Run isolated exchange cases and check the volume ledger
+        run: |
+          mkdir -p "$RUNNER_TEMP/coupled"
+          python -m venv "$RUNNER_TEMP/coupler-env"
+          export PATH="$RUNNER_TEMP/coupler-env/bin:$PATH"
+          python -m pip install -r benchmarks/coupling/requirements.txt 2>&1 | tee "$RUNNER_TEMP/coupled/install.log"
+          python -m pip freeze --all > "$RUNNER_TEMP/coupled/packages.txt"
+          python benchmarks/coupling/storage_exchange.py "$RUNNER_TEMP/coupled" 2>&1 | tee "$RUNNER_TEMP/coupled/run.log"
+          node benchmarks/coupling/check-storage-exchange.mjs "$RUNNER_TEMP/coupled"
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scientific-coupled-storage
+          path: ${{ runner.temp }}/coupled/
+          if-no-files-found: warn
+          retention-days: 14

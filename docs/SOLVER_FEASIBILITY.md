@@ -1,6 +1,6 @@
 # Solver feasibility and accounting baseline
 
-Updated on 27 November 2026. This note informs a solver choice; it does not select a production model or validate the Royapuram prototype.
+Updated on 28 November 2026. The Linux executions below supersede the earlier macOS installation blocker. This note informs a solver choice; it does not select a production model or validate the Royapuram prototype.
 
 ## Findings
 
@@ -16,7 +16,7 @@ ANUGA is a Python shallow-water solver for flood and tsunami modelling, using fi
 
 ANUGA is the more appropriate candidate for 2D surface-water movement in this project's future architecture. Its validation suite and documented rainfall operators make it a better fit for a surface solver feasibility spike than extending the current browser approximation.
 
-The official installation instructions recommend an isolated Miniforge/conda-forge environment when its compiled GDAL, NetCDF, and MPI dependencies are difficult to resolve through pip; `pip install anuga` is also documented. Python 3.14 is inside the currently documented 3.10–3.14 range, but this host has no Conda/Mamba installation. The earlier pip attempt failed during DNS lookup before dependency resolution, so neither installation route has been validated on this machine.
+For this milestone an isolated CPython 3.12.14 environment installed the Linux x86_64 PyPI wheels directly. The repository pins and hashes the full standalone benchmark dependency set. The 27 November macOS attempt stopped at DNS resolution before dependency resolution.
 
 Sources: [ANUGA 4.2 documentation](https://anuga.readthedocs.io/en/stable/), [installation instructions](https://anuga.readthedocs.io/en/stable/installation/install_anuga.html), [solver validation suite](https://anuga.readthedocs.io/en/stable/reference/validation.html), [upstream package metadata](https://github.com/GeoscienceAustralia/anuga_core/blob/main/pyproject.toml).
 
@@ -29,7 +29,7 @@ Important constraints in its current documentation:
 - Its bundled Conda environment specifies ANUGA 4.1.0; the project's standalone flat-rain case is pinned to ANUGA 4.2.0. Compatibility between the exact versions still needs testing.
 - The PySWMM backend is documented as whole-second stepping, so surface/network exchange must use integer-second timesteps.
 - The pipedream option comes from a community Git branch because the released package has documented NumPy/Pandas compatibility issues; this adds a Git dependency and its own license/platform review.
-- The package documents a weir/orifice exchange law and mass audit, but this project has not installed it, audited the implementation, or reproduced its reported balances. Its coefficients, inlet geometry, time smoothing, clamping, and boundary/outfall assumptions require independent review against the pilot case.
+- The package documents a weir/orifice exchange law and mass audit. The initial November 27 review preceded the isolated storage fixture now in `benchmarks/coupling/`. Its coefficients, inlet geometry, time smoothing, clamping, and boundary/outfall assumptions require independent review against the pilot case.
 
 The existing `src/coupling-ledger.js` remains a solver-neutral accounting check; it does not replace this package, the hydraulic exchange calculation, or independent validation. Do not report a physically coupled result until the candidate has run locally and passes the project's own capture, surcharge, dry, overflow, and sensitivity checks.
 
@@ -81,45 +81,40 @@ This diagnostic follows the general verification practice in the [USACE HEC-RAS 
 
 The complete current run is recorded in [`benchmarks/reports/synthetic-hydrology-verification-2026-11-27.json`](../benchmarks/reports/synthetic-hydrology-verification-2026-11-27.json). The preceding slope-only report remains available as a historical run artifact.
 
-## Local execution status
+## Executed standalone fixtures, 28 November 2026
 
-- The execution environment is macOS 27.3 on arm64, with Python 3.14.5 available through `python3.14` and default `python3` at 3.9.6. Node 24.16.0 and CMake 4.3.3 are available.
-- ANUGA, NumPy, SciPy, NetCDF, GDAL, PySWMM, `swmm_api`, Conda/Mamba, and `runswmm` are absent from the isolated environment/system checks. Docker CLI 29.6.0 is present, but the Docker socket is unavailable and Colima is stopped.
-- Rechecked local package access: `dscacheutil -q host` returned no DNS configuration; `dig`/`nslookup` could not bind their sockets (`Operation not permitted`); ordinary `curl` and GitHub `git ls-remote` could not resolve hosts; a direct-IP HTTPS probe could not connect. This is evidence that the current managed execution environment blocks DNS/socket egress, but does not prove whether macOS outside this environment can access the internet.
-- The isolated Python 3.14 environment at `/private/tmp/urban-twin-anuga-venv` exists but imports none of ANUGA, NumPy, SciPy, NetCDF4, GDAL, PySWMM, or `swmm_api`. Its pip cache has no locally built wheels. A current cache/search check found no ANUGA/SWMM local artifacts. No package, solver source, or external coupling example was installed or run.
-- `cc`, `clang`, CMake, and Xcode Command Line Tools are available, so a native SWMM build is feasible after the official source is available. There is currently no source checkout to build.
-- The existing browser/Node benchmark is the only model calculation executed here; external-engine execution remains blocked and no ANUGA, SWMM, or coupling result is claimed.
-- Prepared, but not executed: `benchmarks/anuga/flat_uniform_rain.py` and `benchmarks/swmm/single_subcatchment.inp`. The ANUGA case uses the documented `Rate_operator.rainfall` factory (mm/hr), a flat closed 100 m × 100 m domain, and a 100 m³ expected water volume. The SWMM case applies 30 mm/hr for 30 minutes to a synthetic 1 ha impervious catchment, giving 150 m³ gross rainfall input; it has one junction, one conduit, and one free outfall.
-
-### External smoke commands
-
-After package access is restored, use the isolated conda-forge installation recommended by ANUGA's current installation guide, then run the prepared case:
+Two fresh Linux x86_64 CPython 3.12.14 environments ran these commands. Each starts from an empty result directory, verifies wheel hashes, checks installed dependencies and retains a log plus package versions. SWMM also requires Git, a C/C++ compiler and Make. The script verifies the official v5.2.4 Git commit before building. The local build used GCC 14.2.0 and CMake 3.31.6.
 
 ```sh
-conda create -n urban-twin-anuga -c conda-forge python=3.14 anuga=4.2.0
-conda run -n urban-twin-anuga python -c 'import anuga; print(anuga.__version__)'
-conda run -n urban-twin-anuga python benchmarks/anuga/flat_uniform_rain.py | tee anuga-flat-rain-report.json
+scripts/verify-external-solver.sh anuga /tmp/urban-anuga-results
+scripts/verify-external-solver.sh swmm /tmp/urban-swmm-results
 ```
 
-The ANUGA runner prints a JSON record with solver/package, Python, and platform versions, and exits nonzero unless final stored water is within 0.001 m³ of 100 m³. This flat case checks rainfall source-term accounting only; it does not validate flow routing. The pinned pip route in `requirements-solver.txt` remains available, but its compatibility has not been tested here.
+The workflow runs the two fixtures in independent jobs on relevant pull requests or manual dispatch. It preserves successful and failed runs as artifacts for 14 days. Manual dispatch also supports the separate coupling case. Installation or engine failures propagate a nonzero status. Local execution establishes the results below. Inspect the actual Actions run for hosted status. [Workflow](../.github/workflows/scientific.yml)
 
-When the official EPA SWMM 5.2.4 source archive or tagged checkout is available, build the computational engine out of tree with the installed CMake 4.3.3 toolchain. The tagged CMake project declares version 5.2.4 and a CMake 3.13 minimum; the `runswmm` target is defined in `src/run`. Example:
+### ANUGA 4.2.0
 
-```sh
-cmake -S /path/to/Stormwater-Management-Model-v5.2.4 \
-  -B /private/tmp/urban-twin-swmm-build \
-  -DCMAKE_BUILD_TYPE=Release
-cmake --build /private/tmp/urban-twin-swmm-build --target runswmm --config Release
-find /private/tmp/urban-twin-swmm-build -type f -name runswmm -print
-```
+Ten mm/h for one hour on a flat 100 × 100 m hectare supplied 100 m³. The rainfall operator recorded exactly 100 m³ of applied source volume. Final storage was 99.99999999999994 m³ and measured cumulative boundary flow was 0 m³. All 61 one-minute samples matched analytical storage within 1.57 × 10⁻¹³ m³. The largest centroid depth error across 400 triangles and all samples was 1.39 × 10⁻¹⁷ m. The fixture has reflective boundaries and no infiltration operator. ANUGA warned that optional mpi4py was absent and selected its sequential interface. It wrote no SWW field file because the fixture explicitly disables field storage. These checks cover rainfall forcing, storage, and depth uniformity on one closed flat domain. [Measured JSON](../benchmarks/reports/2026-11-28-external/anuga-flat-rain.json) · [Hashed wheel lock](../benchmarks/locks/anuga-linux-x86_64-py312.txt)
 
-Set `SWMM_RUNSWMM` to the resulting executable and run:
+### EPA SWMM 5.2.4
 
-```sh
-SWMM_RUNSWMM=/path/to/runswmm scripts/run-swmm-smoke.sh
-```
+The existing synthetic one-hectare catchment originally failed on the unrecognized trailing `[END]` keyword. The CLI returned exit code zero with ERROR 205 in the report. Removing that trailer preserved all modeled inputs. The checker now rejects report errors, unexpected units, non-finite or missing values, failed continuity checks, solver warnings, and empty output. The refined repeat keeps the same five-minute rain gauge series and input volumes and changes only the wet calculation step from 300 s to 60 s and the routing step from 30 s to 5 s.
 
-The runner checks that SWMM produced its runoff and flow-routing continuity sections. Review both continuity errors in the retained report path printed by the script. This fixture checks input parsing and a basic runoff-to-network execution; it is not calibrated, and a successful process/report does not establish hydraulic accuracy. EPA's manual cautions that excessive continuity error calls validity into question and gives 10% as an example threshold, not as a universal acceptance criterion.
+| Observed metric | Original steps | Refined steps |
+|---|---:|---:|
+| Gross rain | 150.00 m³ | 150.00 m³ |
+| Surface runoff | 142.20 m³ | 140.12 m³ |
+| Final surface storage | 10.11 m³ | 10.11 m³ |
+| Infiltration / evaporation | 0 / 0 m³ | 0 / 0 m³ |
+| Runoff continuity error | −1.540% | −0.154% |
+| Wet-weather network inflow | ~141 m³ | ~140 m³ |
+| Network discharge | ~140 m³ | ~139 m³ |
+| Final network storage | ~2 m³ | ~2 m³ |
+| Routing continuity error | −0.530% | −0.524% |
+
+Raw SWMM results report zero flooded volume, successful routing convergence at every step and no engine warnings in either case. The snapshot text files trim trailing whitespace. Each computation also produced a 2,184-byte binary time-series file, retained by the runner. Surface volumes above use the report's millimetre column multiplied by the known hectare area. The network column rounds to 0.001 million litres, a resolution of 1 m³. SWMM computes continuity internally at higher precision. The original-step regression limits are absolute 2% runoff and 1% routing. The refined limits are 1% for each. The two cases expose timestep sensitivity and have no local calibration or independent field observations. [Original report](../benchmarks/reports/2026-11-28-external/swmm-original.rpt) · [Refined report](../benchmarks/reports/2026-11-28-external/swmm-refined.rpt) · [EPA public-domain source and disclaimer](https://github.com/USEPA/Stormwater-Management-Model/blob/7952ca837988b1c32f791812eccc9fd64547e093/README.md)
+
+For an already installed `runswmm`, set `SWMM_RUNSWMM` and run `scripts/run-swmm-smoke.sh`. The optional `SWMM_OUTPUT_DIR` selects a fresh destination. No external solver is invoked by the browser.
 
 ## Solver-neutral coupling accounting contract
 
@@ -134,13 +129,6 @@ For surface storage `S` and network storage `N`, the combined check is:
 
 The exchange terms cancel because each is counted on both sides. The ledger does not calculate an inlet exchange volume, infer hydraulic head, model surcharging, or call either solver. Its passing result means only that supplied volume records reconcile within configurable numerical tolerances. It is not evidence of hydraulic validity. Synthetic tests cover dry flow, surface capture, reverse surcharge exchange, a broken state handoff, and unbalanced/malformed solver records.
 
-## Recommended feasibility sequence
+## Next scientific checks
 
-1. Restore package/source access or provision a reviewed offline artifact set (Miniforge arm64 packages for ANUGA and the official SWMM 5.2.4 engine source); record exact Python, compiler, package, and engine versions.
-2. Run upstream ANUGA validation and the existing 100 m³ ANUGA flat-rain case; preserve logs and the JSON report.
-3. Build the official SWMM 5.2.4 computational engine with the available CMake toolchain, run the existing fixture, and inspect rainfall input, runoff volume, continuity, and node/link outputs.
-4. Reproduce `anuga_drainage`'s minimal SWMM-backed ANUGA example in a supported isolated environment, pin its exact source revision, and compare its separate subsystem residuals to `src/coupling-ledger.js` and the standalone equation tests.
-5. Verify dry, capture, surcharge, overflow, time-step sensitivity, and mass-balance cases; independently reproduce exchange volumes and inspect SWMM's own continuity residual separately from the coupling residual.
-6. Only then create project-specific solver-output adapters or modify the candidate package. Keep all neighborhood output experimental until authorized data, calibration, and independent event validation exist.
-
-For a hackathon demo before those gates, retain the existing screen model as a clearly labelled visualization driver. Do not substitute its outputs for the future SWMM/ANUGA solver results.
+Extend independently reproducible coupling checks to overflow, wet/dry transitions, open boundaries and timestep/grid sensitivity. Continue comparing subsystem storage changes, realized exchange and native SWMM continuity. The current standalone and controlled storage cases precede any neighborhood calibration. The interactive rainfall screen still uses its documented synthetic producer.

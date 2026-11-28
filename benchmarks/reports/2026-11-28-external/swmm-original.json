@@ -1,0 +1,41 @@
+{
+  "benchmark": "swmm-single-impervious-hectare",
+  "solverVersion": "5.2.4",
+  "case": "original-timestep",
+  "expectedGrossRainM3": 150.0,
+  "observedRainM3": 150.0,
+  "runoffM3": 142.2,
+  "infiltrationM3": 0.0,
+  "evaporationM3": 0.0,
+  "finalSurfaceStorageM3": 10.11,
+  "networkWetWeatherInflowM3": 141.0,
+  "networkOutflowM3": 140.0,
+  "initialNetworkStorageM3": 0.0,
+  "finalNetworkStorageM3": 2.0,
+  "networkFloodingM3": 0.0,
+  "runoffContinuityErrorPct": -1.54,
+  "routingContinuityErrorPct": -0.53,
+  "fixtureContinuityLimitsPct": {
+    "runoff": 2,
+    "routing": 1
+  },
+  "reportVolumeResolutionM3": {
+    "surface": 0.01,
+    "network": 1
+  },
+  "warnings": [],
+  "checks": {
+    "grossRainfallMatches150M3": true,
+    "imperviousSurfaceHasZeroInfiltration": true,
+    "positiveRunoffAndDischarge": true,
+    "nonnegativeStorage": true,
+    "runoffContinuityWithinLimit": true,
+    "routingContinuityWithinLimit": true,
+    "allStepsConverged": true,
+    "noEngineWarnings": true
+  },
+  "passed": true,
+  "scope": "Single synthetic runoff-to-network case. Thresholds guard fixture regressions only.",
+  "inputSha256": "ebf099badab81cf4af6482da2f369999c19b15272e5ead047c1cd2a29e3aa833",
+  "binaryOutputBytes": 2184
+}

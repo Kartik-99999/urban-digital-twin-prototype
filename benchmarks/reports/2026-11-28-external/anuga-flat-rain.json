@@ -1,0 +1,42 @@
+{
+  "benchmark": "anuga-flat-uniform-rain-accounting",
+  "solver": "ANUGA",
+  "solverVersion": "4.2.0",
+  "pythonVersion": "3.12.14",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "parallelProcesses": 1,
+  "domain": {
+    "shape": [
+      10,
+      10
+    ],
+    "triangles": 400,
+    "areaM2": 10000.0
+  },
+  "forcing": {
+    "rainfallMmHr": 10.0,
+    "durationSeconds": 3600.0,
+    "totalRainfallMm": 10
+  },
+  "boundary": "reflective on all edges",
+  "infiltration": "no infiltration operator configured",
+  "sampleCount": 61,
+  "sampleIntervalSeconds": 60.0,
+  "expectedRainVolumeM3": 100.0,
+  "observedAppliedRainVolumeM3": 100.0,
+  "observedWaterVolumeM3": 99.99999999999994,
+  "observedNetBoundaryVolumeM3": 0.0,
+  "errorM3": -5.684341886080802e-14,
+  "maxSampledStorageErrorM3": 1.5631940186722204e-13,
+  "maxCentroidDepthErrorM": 1.3877787807814457e-17,
+  "toleranceM3": 0.001,
+  "checks": {
+    "sampledEntireHour": true,
+    "storageTracksRain": true,
+    "appliedRainTracksForcing": true,
+    "closedBoundary": true,
+    "uniformCentroidDepth": true
+  },
+  "passed": true,
+  "scope": "Flat closed-domain source-term and storage checks. Infiltration, drainage and field accuracy are outside this case."
+}
