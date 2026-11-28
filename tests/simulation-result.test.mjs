@@ -218,3 +218,11 @@ test("comparison render delta aligns frames and cells without extrapolating outs
   mismatchedTime.frames[1].timeSeconds = 120;
   assert.throws(() => createComparisonRenderDelta(baseline, mismatchedTime), /timestamp mismatch/);
 });
+
+test("a shallow-frozen external payload is revalidated after a nested frame changes", async () => {
+  const { result } = await makeResult();
+  const external = Object.freeze(structuredClone(result));
+  validateSimulationResult(external);
+  external.frames[0].waterDepthM[0] = -1;
+  assert.throws(() => sampleSimulationFieldAtLocal(external, 0, 0, 0), /cannot be negative/);
+});

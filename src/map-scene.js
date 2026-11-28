@@ -16,13 +16,14 @@ import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
 import {
   extractVelocityArrows,
   WATER_FIELD_MODES,
-  WATER_LAYER_OPACITY,
   WaterGridPrimitive,
   waterCellLocalBounds,
   waterResultCellColorBytes,
 } from "./water-grid-renderer.js";
+import { createNeighborhoodArchitecture, createArchitecturePrimitive, paintNeighborhoodArchitecture } from "./neighborhood-architecture.js";
 import { RenderPassMetrics } from "./render-metrics.js";
 import {
+  nearestStreetEntrance,
   computeSurfaceWetness,
   createSyntheticStreetscape,
   sampleDecorativeVehiclePoses,
@@ -206,6 +207,9 @@ export class MapScene {
     this.fallbackNightFactor = 0;
     this.environmentFrameHandle = null;
     this.buildings = createBuildingFootprints();
+    this.architecture = createNeighborhoodArchitecture(this.buildings);
+    this.architectureCanvas = null;
+    this.waterCanvasCache = null;
     this.streetscape = createSyntheticStreetscape({
       corridors: SYNTHETIC_ROAD_CORRIDORS,
       buildings: this.buildings,
@@ -236,6 +240,8 @@ export class MapScene {
     this.previousClippingPolygons = null;
     this.currentExcavation = null;
     this.fallbackExcavation = null;
+    this.trenchStart = null;
+    this.trenchStartEntity = null;
     this.pickArmed = false;
     this.zoomScale = 1;
     this.viewer = null;
@@ -323,6 +329,12 @@ export class MapScene {
       window.__urbanTwinRenderMetrics = this.renderMetrics;
       console.info("Render diagnostics enabled. Inspect window.__urbanTwinRenderMetrics.snapshot(); values are main-thread render-pass durations, not GPU time or FPS.");
     }
+    this.viewer.scene.renderError.addEventListener(() => {
+      if (this.fallbackVisible) return;
+      this.showFallback();
+      this.errorBanner.hidden = false;
+      this.errorBanner.textContent = "3D rendering stopped. Showing the local synthetic scene.";
+    });
     this.viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#66726c");
     this.viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(this.environmentTimeMs));
     this.viewer.clock.shouldAnimate = false;
@@ -352,9 +364,8 @@ export class MapScene {
     provider.errorEvent.addEventListener(() => {
       imageryErrors += 1;
       if (imageryErrors >= 4 && !this.fallbackVisible) {
-        this.showFallback();
         this.errorBanner.hidden = false;
-        this.errorBanner.textContent = "Map tiles are unavailable. Showing a local synthetic scene.";
+        this.errorBanner.textContent = "Some basemap tiles are unavailable. The local 3D model is active.";
       }
     });
 
@@ -365,14 +376,21 @@ export class MapScene {
     this.addStudyExtent();
     this.installPickHandler();
     this.renderTerrainLayer();
-    this.viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat, 440),
-      orientation: {
-        heading: radians(18),
-        pitch: radians(-56),
-        roll: 0,
-      },
-      duration: 2.2,
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    this.flyToOverview(reduced ? 0 : 2.2, true);
+  }
+
+  flyToOverview(duration, opening = false) {
+    const Cesium = window.Cesium;
+    const center = Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat, 5);
+    const study = new Cesium.BoundingSphere(center, STUDY.extentM * 0.7);
+    if (opening && duration > 0) {
+      this.viewer.camera.viewBoundingSphere(study, new Cesium.HeadingPitchRange(radians(15), radians(-58), 680));
+      this.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    }
+    this.viewer.camera.flyToBoundingSphere(study, {
+      offset: new Cesium.HeadingPitchRange(radians(27), radians(-42), 375),
+      duration,
     });
   }
 
@@ -413,14 +431,14 @@ export class MapScene {
       : Cesium.Cartographic.fromDegrees(STUDY.centerLon, STUDY.centerLat);
     const centerLocal = toLocal(Cesium.Math.toDegrees(centerCartographic.longitude), Cesium.Math.toDegrees(centerCartographic.latitude));
     const halfExtent = STUDY.extentM / 2;
-    const initialLocal = {
-      x: Math.max(-halfExtent, Math.min(halfExtent, centerLocal.x)),
-      y: Math.max(-halfExtent, Math.min(halfExtent, centerLocal.y)),
-    };
+    // Enter on the closest illustrated road and look along its length. The
+    // previous aerial center can otherwise leave the eye inside a building.
+    const road = nearestStreetEntrance(centerLocal, SYNTHETIC_ROAD_CORRIDORS, halfExtent);
+    const initialLocal = road.position;
     this.streetPose = {
       longitudeDeg: localToDegrees(initialLocal.x, initialLocal.y)[0],
       latitudeDeg: localToDegrees(initialLocal.x, initialLocal.y)[1],
-      headingRad: this.viewer.camera.heading,
+      headingRad: road.headingRad,
       pitchRad: -0.08,
     };
     this.streetKeys.clear();
@@ -763,11 +781,16 @@ export class MapScene {
 
   addSyntheticBuildings() {
     const Cesium = window.Cesium;
+    const anchor = Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat);
+    this.architecturePrimitive = this.viewer.scene.primitives.add(createArchitecturePrimitive(
+      Cesium, this.architecture, Cesium.Transforms.eastNorthUpToFixedFrame(anchor),
+    ));
     for (let index = 0; index < this.buildings.length; index += 1) {
       const building = this.buildings[index];
       const [longitude, latitude] = localToDegrees(building.x, building.y);
       const entity = this.viewer.entities.add({
         id: "synthetic-building-" + index,
+        show: false,
         position: Cesium.Cartesian3.fromDegrees(longitude, latitude, building.heightM / 2),
         box: {
           dimensions: new Cesium.Cartesian3(building.widthM, building.lengthM, building.heightM),
@@ -1104,8 +1127,10 @@ export class MapScene {
     }
     for (const entity of this.streetscapeEntities) entity.show = mode === "surface" || mode === "rainfall";
     for (const entity of this.vehicleEntities) entity.show = mode === "surface" || mode === "rainfall";
+    this.architecturePrimitive.show = mode === "surface" || mode === "rainfall";
     for (let index = 0; index < this.buildingEntities.length; index += 1) {
       const building = this.buildings[index];
+      this.buildingEntities[index].show = !this.architecturePrimitive.show;
       this.buildingEntities[index].box.material = window.Cesium.Color.fromCssColorString(building.color)
         .withAlpha(underground ? 0.18 : mode === "terrain" ? 0.26 : 0.68);
     }
@@ -1266,9 +1291,10 @@ export class MapScene {
       || anchor.ellipsoidHeightM !== 0
       || Math.abs(anchor.longitudeDeg - STUDY.centerLon) > 1e-9
       || Math.abs(anchor.latitudeDeg - STUDY.centerLat) > 1e-9)) {
-      throw new TypeError("This viewer currently supports the prototype's WGS 84 local ENU frame at the Royapuram study anchor only.");
+      throw new TypeError("This viewer currently supports the prototype's WGS 84 local ENU frame at the Chennai pilot anchor only.");
     }
     this.result = normalized;
+    this.waterCanvasCache = null;
     this.frameIndex = this.result ? this.result.frames.length - 1 : 0;
     const matchesComparison = Boolean(
       this.comparisonDelta
@@ -1306,12 +1332,15 @@ export class MapScene {
     this.drawFallback();
   }
 
-  makeWaterRaster() {
+  makeWaterCanvas() {
+    const prior = this.waterCanvasCache;
+    if (prior && prior.result === this.result && prior.frameIndex === this.frameIndex
+        && prior.fieldMode === this.waterFieldMode && prior.delta === this.comparisonDelta) return prior.canvas;
     const canvas = document.createElement("canvas");
     canvas.width = this.result.grid.columns;
     canvas.height = this.result.grid.rows;
     const context = canvas.getContext("2d");
-    if (!this.result) return canvas.toDataURL();
+    const pixels = context.createImageData(canvas.width, canvas.height);
     const frame = this.result.frames[this.frameIndex];
     for (let index = 0; index < frame.waterDepthM.length; index += 1) {
       const color = waterResultCellColorBytes(
@@ -1322,14 +1351,14 @@ export class MapScene {
         this.comparisonDelta,
       );
       if (!color) continue;
-      const alpha = Math.min(1, color[3] / 255 / WATER_LAYER_OPACITY);
-      context.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${alpha.toFixed(3)})`;
       const row = Math.floor(index / this.result.grid.columns);
       const column = index % this.result.grid.columns;
       const rasterRow = this.result.grid.rowOrder === "south-to-north" ? this.result.grid.rows - row - 1 : row;
-      context.fillRect(column, rasterRow, 1, 1);
+      pixels.data.set(color, 4 * (rasterRow * canvas.width + column));
     }
-    return canvas.toDataURL();
+    context.putImageData(pixels, 0, 0);
+    this.waterCanvasCache = { canvas, result: this.result, frameIndex: this.frameIndex, fieldMode: this.waterFieldMode, delta: this.comparisonDelta };
+    return canvas;
   }
 
   waterRectangle() {
@@ -1390,12 +1419,12 @@ export class MapScene {
     this.waterGridPrimitive?.setResult(null);
     const priorLayer = this.waterLayer;
     this.waterLayer = null;
-    const addPromise = this.addRasterLayer(this.makeWaterRaster(), "synthetic-water", this.waterRectangle());
+    const addPromise = this.addRasterLayer(this.makeWaterCanvas().toDataURL(), "synthetic-water", this.waterRectangle());
     if (priorLayer) this.viewer.imageryLayers.remove(priorLayer, true);
     const layer = await addPromise;
     if (!layer) return;
     this.waterLayer = layer;
-    layer.alpha = WATER_LAYER_OPACITY;
+    layer.alpha = 1; // RGBA pixels already contain the display opacity.
     layer.show = this.mode === "rainfall";
     this.viewer.scene.requestRender();
   }
@@ -1537,6 +1566,33 @@ export class MapScene {
     return supportsCutaway ? "ellipsoid-cutaway" : "outline-only";
   }
 
+  setTrenchStart(point) {
+    if (point && (!Number.isFinite(point.x) || !Number.isFinite(point.y))) {
+      throw new TypeError("The trench start needs finite local east/north coordinates.");
+    }
+    this.trenchStart = point ? { x: point.x, y: point.y } : null;
+    if (this.trenchStartEntity) this.viewer.entities.remove(this.trenchStartEntity);
+    this.trenchStartEntity = null;
+    if (this.viewer && !this.fallbackVisible) {
+      if (this.trenchStart) {
+        const Cesium = window.Cesium;
+        const [lon, lat] = localToDegrees(point.x, point.y);
+        this.trenchStartEntity = this.viewer.entities.add({
+          id: "trench-start-marker",
+          position: Cesium.Cartesian3.fromDegrees(lon, lat, 0.14),
+          point: {
+            pixelSize: 10, color: Cesium.Color.fromCssColorString("#ffbc73"),
+            outlineColor: Cesium.Color.fromCssColorString("#352a1e"), outlineWidth: 2,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+        });
+      }
+      this.viewer.scene.requestRender();
+    } else {
+      this.drawFallback();
+    }
+  }
+
   armPick() {
     this.pickArmed = true;
   }
@@ -1602,8 +1658,8 @@ export class MapScene {
     const width = this.canvas.clientWidth || this.container.clientWidth;
     const height = this.canvas.clientHeight || this.container.clientHeight;
     if (!width || !height) return;
-    this.canvas.width = Math.round(width * ratio);
-    this.canvas.height = Math.round(height * ratio);
+    if (this.canvas.width !== Math.round(width * ratio)) this.canvas.width = Math.round(width * ratio);
+    if (this.canvas.height !== Math.round(height * ratio)) this.canvas.height = Math.round(height * ratio);
     const context = this.fallbackContext;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     const gradient = context.createLinearGradient(0, 0, width, height);
@@ -1625,49 +1681,19 @@ export class MapScene {
     context.lineWidth = 1;
     context.stroke();
 
-    for (const cell of this.grid) {
-      const cellCorners = [
-        [cell.x - 4, cell.y - 4], [cell.x + 4, cell.y - 4],
-        [cell.x + 4, cell.y + 4], [cell.x - 4, cell.y + 4],
-      ].map((point) => project(point[0], point[1]));
-      context.beginPath();
-      cellCorners.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
-      context.closePath();
-      if (this.mode === "terrain") {
+    if (this.mode === "terrain") {
+      for (const cell of this.grid) {
+        const corners = [[-4,-4], [4,-4], [4,4], [-4,4]];
+        context.beginPath();
+        corners.forEach(([dx, dy], i) => {
+          const [px, py] = project(cell.x + dx, cell.y + dy);
+          if (i === 0) context.moveTo(px, py);
+          else context.lineTo(px, py);
+        });
+        context.closePath();
         const normalized = (cell.elevationM - 7.8) / 2.8;
         context.fillStyle = "hsla(" + (24 + Math.max(0, Math.min(1, normalized)) * 105) + ", 48%, 48%, .42)";
         context.fill();
-      } else if (this.mode === "rainfall" && this.result) {
-        const sample = sampleSimulationFieldAtLocal(this.result, this.frameIndex, cell.x, cell.y);
-        if (sample.inBounds) {
-          const color = waterResultCellColorBytes(
-            this.result,
-            this.frameIndex,
-            sample.cellIndex,
-            this.waterFieldMode,
-            this.comparisonDelta,
-          );
-          if (color) {
-            context.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${(color[3] / 255).toFixed(3)})`;
-            context.fill();
-          }
-        }
-      }
-    }
-
-    if (this.mode === "rainfall" && this.result) {
-      const arrows = extractVelocityArrows(this.result, this.frameIndex);
-      if (arrows.length) {
-        context.strokeStyle = "rgba(232, 255, 251, 0.85)";
-        context.lineWidth = 1.4;
-        for (const arrow of arrows) {
-          const start = project(arrow.startEastM, arrow.startNorthM, 0.14);
-          const end = project(arrow.endEastM, arrow.endNorthM, 0.14);
-          context.beginPath();
-          context.moveTo(start[0], start[1]);
-          context.lineTo(end[0], end[1]);
-          context.stroke();
-        }
       }
     }
 
@@ -1715,6 +1741,31 @@ export class MapScene {
       context.lineTo(b[0], b[1]);
       context.stroke();
     }
+    // Paint the active result's own cell lattice above the roads. Drawing by
+    // source pixels also supports result grids independent of the demo terrain.
+    if (this.mode === "rainfall" && this.result) {
+      const { columns, rows, originEastM, originNorthM, cellSizeM } = this.result.grid;
+      const north = originNorthM + rows * cellSizeM;
+      const [x0, y0] = project(originEastM, north);
+      const [x1, y1] = project(originEastM + cellSizeM, north);
+      const [x2, y2] = project(originEastM, north - cellSizeM);
+      context.save();
+      context.transform(x1 - x0, y1 - y0, x2 - x0, y2 - y0, x0, y0);
+      context.imageSmoothingEnabled = false;
+      context.drawImage(this.makeWaterCanvas(), 0, 0, columns, rows);
+      context.restore();
+      context.strokeStyle = "rgba(232, 255, 251, 0.85)";
+      context.lineWidth = 1.4;
+      for (const arrow of extractVelocityArrows(this.result, this.frameIndex)) {
+        const start = project(arrow.startEastM, arrow.startNorthM, 0.14);
+        const end = project(arrow.endEastM, arrow.endNorthM, 0.14);
+        context.beginPath();
+        context.moveTo(start[0], start[1]);
+        context.lineTo(end[0], end[1]);
+        context.stroke();
+      }
+    }
+
     if (this.mode === "surface" || this.mode === "rainfall") {
       for (const light of this.streetscape.streetlights) {
         const base = project(light.x, light.y, 0.1);
@@ -1772,31 +1823,47 @@ export class MapScene {
       context.stroke();
     }
 
-    for (const building of this.buildings) {
-      const x = building.x;
-      const y = building.y;
-      const w = building.widthM / 2;
-      const l = building.lengthM / 2;
-      const base = [[x - w, y - l], [x + w, y - l], [x + w, y + l], [x - w, y + l]].map((point) => project(point[0], point[1]));
-      const top = [[x - w, y - l], [x + w, y - l], [x + w, y + l], [x - w, y + l]].map((point) => project(point[0], point[1], building.heightM));
-      context.beginPath();
-      context.moveTo(top[1][0], top[1][1]); context.lineTo(base[1][0], base[1][1]);
-      context.lineTo(base[2][0], base[2][1]); context.lineTo(top[2][0], top[2][1]); context.closePath();
-      context.fillStyle = "rgba(27, 39, 33, .94)";
-      context.fill();
-      context.beginPath();
-      context.moveTo(top[2][0], top[2][1]); context.lineTo(base[2][0], base[2][1]);
-      context.lineTo(base[3][0], base[3][1]); context.lineTo(top[3][0], top[3][1]); context.closePath();
-      context.fillStyle = "rgba(47, 63, 53, .94)";
-      context.fill();
-      context.beginPath();
-      top.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
-      context.closePath();
-      context.fillStyle = this.mode === "underground" ? "rgba(120, 143, 128, .25)" : building.color;
-      context.strokeStyle = "rgba(212, 228, 204, .22)";
-      context.lineWidth = 0.7;
-      context.fill();
-      context.stroke();
+    if (this.mode === "surface" || this.mode === "rainfall") {
+      // Camera and geometry stay fixed during playback. Rebuild the transparent
+      // architecture layer only when its pixel projection changes.
+      const key = [width, height, ratio, this.zoomScale].join("/");
+      if (this.architectureCanvas?.key !== key) {
+        const canvas = document.createElement("canvas");
+        canvas.width = this.canvas.width;
+        canvas.height = this.canvas.height;
+        const layer = canvas.getContext("2d");
+        layer.setTransform(ratio, 0, 0, ratio, 0, 0);
+        paintNeighborhoodArchitecture(layer, this.architecture, project);
+        this.architectureCanvas = { key, canvas };
+      }
+      context.drawImage(this.architectureCanvas.canvas, 0, 0, width, height);
+    } else {
+      for (const building of this.buildings) {
+        const x = building.x;
+        const y = building.y;
+        const w = building.widthM / 2;
+        const l = building.lengthM / 2;
+        const base = [[x - w, y - l], [x + w, y - l], [x + w, y + l], [x - w, y + l]].map((point) => project(point[0], point[1]));
+        const top = [[x - w, y - l], [x + w, y - l], [x + w, y + l], [x - w, y + l]].map((point) => project(point[0], point[1], building.heightM));
+        context.beginPath();
+        context.moveTo(top[1][0], top[1][1]); context.lineTo(base[1][0], base[1][1]);
+        context.lineTo(base[2][0], base[2][1]); context.lineTo(top[2][0], top[2][1]); context.closePath();
+        context.fillStyle = "rgba(27, 39, 33, .94)";
+        context.fill();
+        context.beginPath();
+        context.moveTo(top[2][0], top[2][1]); context.lineTo(base[2][0], base[2][1]);
+        context.lineTo(base[3][0], base[3][1]); context.lineTo(top[3][0], top[3][1]); context.closePath();
+        context.fillStyle = "rgba(47, 63, 53, .94)";
+        context.fill();
+        context.beginPath();
+        top.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
+        context.closePath();
+        context.fillStyle = this.mode === "underground" ? "rgba(120, 143, 128, .25)" : building.color;
+        context.strokeStyle = "rgba(212, 228, 204, .22)";
+        context.lineWidth = 0.7;
+        context.fill();
+        context.stroke();
+      }
     }
 
     for (const layer of this.importedLayers) {
@@ -1900,6 +1967,17 @@ export class MapScene {
       context.stroke();
     }
 
+    if (this.trenchStart) {
+      const [px, py] = project(this.trenchStart.x, this.trenchStart.y, 0.14);
+      context.beginPath();
+      context.arc(px, py, 5, 0, 2 * Math.PI);
+      context.fillStyle = "#ffbc73";
+      context.strokeStyle = "#352a1e";
+      context.lineWidth = 2;
+      context.fill();
+      context.stroke();
+    }
+
     const vignette = context.createRadialGradient(width * 0.5, height * 0.5, Math.min(width, height) * 0.22, width * 0.5, height * 0.5, Math.max(width, height) * 0.72);
     vignette.addColorStop(0, "rgba(0,0,0,0)");
     vignette.addColorStop(1, "rgba(2,7,6,.54)");
@@ -1928,11 +2006,7 @@ export class MapScene {
   resetView() {
     if (this.streetMode) this.exitStreetNavigation({ reason: "reset", animate: false });
     if (this.viewer && !this.fallbackVisible) {
-      this.viewer.camera.flyTo({
-        destination: window.Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat, 440),
-        orientation: { heading: radians(18), pitch: radians(-56), roll: 0 },
-        duration: 1.2,
-      });
+      this.flyToOverview(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1.2);
     }
     this.zoomScale = 1;
     this.drawFallback();

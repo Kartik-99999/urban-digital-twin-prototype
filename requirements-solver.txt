@@ -1,3 +1,3 @@
-# Optional external solver smoke test; requires Python 3.10–3.14.
-# The package installation could not be verified in the current network-restricted environment.
+# Optional ANUGA dependency for other supported platforms.
+# The tested Linux x86_64 CPython 3.12 wheels are pinned in benchmarks/locks/.
 anuga==4.2.0

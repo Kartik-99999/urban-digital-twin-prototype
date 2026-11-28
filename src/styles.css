@@ -338,3 +338,33 @@ body.is-street-mode .bottom-left-note { padding: 7px 9px; border: 1px solid rgba
 .pattern-control select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid rgba(226,240,225,.16); border-radius: 3px; outline: none; color: #e5ebe3; background: #17211e; font: 10px var(--sans); letter-spacing: 0; }
 .pattern-control select:focus { border-color: rgba(201,240,108,.56); }
 .timeline-wrap input:disabled { opacity: .45; cursor: default; }
+
+.map-pick-prompt {
+  position: absolute;
+  z-index: 10;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--acid);
+  border-radius: 3px;
+  background: #111b18;
+  color: var(--ink);
+  font-size: 13px;
+}
+.map-pick-prompt[hidden] { display: none; }
+.map-pick-prompt button { background: transparent; color: var(--acid); border: 0; cursor: pointer; }
+body.is-map-picking .viewport canvas { cursor: crosshair; }
+body.is-map-picking :is(.scenario-panel,.location-lockup,.mode-rail,.bottom-dock,.simulation-badge,.scene-controls) { visibility: hidden; }
+.cut-volume { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; color: var(--ink); font-size: 12px; }
+.cut-volume output { font: 18px var(--mono); color: var(--acid); }
+.pick-location button + button { margin-left: 4px; }
+.pilot-streets-button { margin: 0 0 10px; }
+
+/* Component display rules also apply before JavaScript initializes the page. */
+[hidden] { display: none !important; }

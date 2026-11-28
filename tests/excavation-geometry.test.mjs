@@ -5,6 +5,7 @@ import {
   createExcavationAssetTraces,
   createExcavationCutaway,
   orientedExcavationFootprint,
+  excavationCenterline,
 } from "../src/excavation-geometry.js";
 import { checkExcavation } from "../src/model.js";
 
@@ -84,4 +85,19 @@ test("cutaway geometry rejects invalid coordinates, dimensions, and depth", () =
   assert.throws(() => orientedExcavationFootprint({ x: Number.NaN, y: 0, widthM: 1, lengthM: 2 }), /must be finite/);
   assert.throws(() => orientedExcavationFootprint({ x: 0, y: 0, widthM: 0, lengthM: 2 }), /must be positive/);
   assert.throws(() => createExcavationCutaway({ x: 0, y: 0, widthM: 1, lengthM: 2, depthM: 0 }), /depth must be positive/);
+});
+
+test("map-drawn centerline preserves midpoint, ENU orientation and footprint length", () => {
+  const start = { x: 7, y: -4 };
+  const end = { x: -2, y: 8 };
+  const cut = excavationCenterline(start, end);
+  const corners = orientedExcavationFootprint({ ...cut, widthM: 2 });
+  assert.equal(cut.lengthM, 15);
+  for (const [point, a, b] of [[start, corners[0], corners[3]], [end, corners[1], corners[2]]]) {
+    assert.ok(Math.abs((a[0] + b[0]) / 2 - point.x) < 1e-9);
+    assert.ok(Math.abs((a[1] + b[1]) / 2 - point.y) < 1e-9);
+  }
+  assert.throws(() => excavationCenterline(start, start), /1 and 80/);
+  assert.throws(() => excavationCenterline(start, { x: 100, y: 0 }), /1 and 80/);
+  assert.throws(() => excavationCenterline(start, { x: NaN, y: 0 }), /finite/);
 });

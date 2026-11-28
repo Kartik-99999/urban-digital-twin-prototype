@@ -35,3 +35,9 @@ For each file, API layer, or coherent feature collection, record:
 - Checksums for permitted source files; source page/feature anchors; processing steps and software versions.
 
 Use separate status values such as `synthetic`, `digitized_unverified`, `source_verified`, and `field_verified`. Missing records must stay unknown; they are not evidence that an asset is absent.
+
+## Bundled street geometry at the model anchor
+
+**OSM-CHENNAI-PANTHEON-20261128** contains 20 community-mapped street ways clipped to 80.2638–80.2662°E and 13.0738–13.0762°N around the existing Chennai display anchor. The named streets are Pantheon Road, Langs Garden Road, Whannels Road and Chennakulanthia Street. The area is identified by its streets. No ward boundary, authoritative catchment, ground elevation, building height, underground infrastructure or hydraulic input is claimed.
+
+The editable road extract is licensed under ODbL 1.0 and attributed to © OpenStreetMap contributors. It carries a pinned SHA-256 and a separate source-version lock for 20 ways and 143 nodes. The published version was acquired from the small-area map endpoint on 28 November 2026. The browser requires session review and the collection is marked geographic reference only. The original mixed-content API payload is excluded. [Database notice and reproducibility instructions](../data/chennai-streets/NOTICE.md) · [OSM API object history](https://wiki.openstreetmap.org/wiki/API_v0.6)

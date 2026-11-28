@@ -66,7 +66,7 @@ export function buildPilotLocationIndex({ syntheticBuildings = [], reviewedImpor
   const items = [
     Object.freeze({
       id: "pilot-anchor",
-      label: "Royapuram pilot anchor (approx.)",
+      label: "Chennai pilot anchor near Pantheon Road",
       category: "anchor",
       provenanceStatus: "synthetic",
       eastM: 0,

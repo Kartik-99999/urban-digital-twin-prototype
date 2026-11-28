@@ -345,3 +345,24 @@ export function computeSurfaceWetness({ rainfallIntensityMmHr = 0, result = null
     provenance: "presentation-only; does not affect hydrological outputs",
   });
 }
+
+// Place a street-mode eye on a corridor centerline with room to look ahead.
+export function nearestStreetEntrance(point, corridors, halfExtentM) {
+  let nearest = null;
+  let minimum = Infinity;
+  for (const { coordinates: [start, end] } of corridors) {
+    const dx = end[0] - start[0], dy = end[1] - start[1];
+    const lengthSquared = dx*dx + dy*dy;
+    if (lengthSquared === 0) continue;
+    const projected = ((point.x - start[0])*dx + (point.y - start[1])*dy) / lengthSquared;
+    const t = Math.max(0, Math.min(1, projected));
+    const bound = coordinate => Math.max(-halfExtentM + 2, Math.min(halfExtentM - 2, coordinate));
+    const position = { x: bound(start[0] + t*dx), y: bound(start[1] + t*dy) };
+    const distance = Math.hypot(position.x - point.x, position.y - point.y);
+    if (distance >= minimum) continue;
+    minimum = distance;
+    const sign = t > 0.5 ? -1 : 1;
+    nearest = { position, headingRad: Math.atan2(sign * dx, sign * dy) };
+  }
+  return nearest;
+}

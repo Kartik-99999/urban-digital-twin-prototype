@@ -42,8 +42,8 @@
 
         <div class="location-lockup">
           <div class="eyebrow"><span class="eyebrow-line"></span> PILOT CANDIDATE · SYNTHETIC STUDY EXTENT</div>
-          <h1>Royapuram<span>,</span><br /><i>Chennai</i></h1>
-          <div class="coordinates"><span>~13°05′ N</span><span>~80°16′ E</span><span class="coord-sep">/</span><span>APPROX. ROYAPURAM ANCHOR</span></div>
+          <h1>Chennai<span>,</span><br /><i>Pantheon Road</i></h1>
+          <div class="coordinates"><span>13.075° N</span><span>80.265° E</span><span class="coord-sep">/</span><span>MODEL ORIGIN</span></div>
         </div>
 
         <nav class="mode-rail" aria-label="View mode">
@@ -106,6 +106,9 @@
           <div class="field-inspect-readout" id="fieldInspectReadout" hidden aria-live="polite"></div>
         </section>
 
+        <div id="mapPickPrompt" class="map-pick-prompt" hidden>
+          <span id="mapPickInstruction" role="status"></span><button type="button" id="cancelMapPick">Cancel</button>
+        </div>
         <div class="map-crosshair" aria-hidden="true"><i></i><b></b><i></i></div>
         <div class="cesium-error" id="cesiumError" hidden>3D map service unavailable. Showing local model canvas.</div>
         <canvas id="fallbackCanvas" hidden></canvas>
@@ -114,9 +117,10 @@
 
     <dialog class="modal history-modal" id="geoJsonDialog">
       <form method="dialog" class="modal-card" id="geoJsonForm">
-        <div class="modal-heading"><div><span class="eyebrow-small">LOCAL DATA · SESSION ONLY</span><h2>Import a vector layer</h2></div><button class="modal-close" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow-small">LOCAL DATA · SESSION ONLY</span><h2>Import a vector layer</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
         <p class="modal-intro">Review a local GeoJSON, OSM XML 0.6, or OGC KML 2.2 vector layer before it enters the scene. Files remain in this browser session and are never uploaded. Imported geometry is visual context only; it does not become a verified utility record or simulation input.</p>
         <input id="geoJsonFile" type="file" accept=".geojson,.json,.osm,.xml,.kml,application/geo+json,application/json,application/xml,text/xml,application/vnd.google-earth.kml+xml" hidden />
+        <button type="button" id="reviewPilotStreets" class="history-export pilot-streets-button">Review Chennai pilot streets</button>
         <div class="geojson-file-row"><span id="geoJsonFileName">No file selected</span><button type="button" class="history-export" id="chooseGeoJsonButton">Choose file</button></div>
         <div class="geojson-metadata-grid">
           <label>Layer name<input id="geoJsonLayerName" type="text" maxlength="100" placeholder="Drainage survey, land use…" /></label>
@@ -144,7 +148,7 @@
 
     <dialog class="modal document-review-modal" id="documentReviewDialog">
       <form method="dialog" class="modal-card document-review-card">
-        <div class="modal-heading"><div><span class="eyebrow-small">LOCAL DOCUMENT · PAGE REVIEW</span><h2>Review a PDF transcript</h2></div><button class="modal-close" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow-small">LOCAL DOCUMENT · PAGE REVIEW</span><h2>Review a PDF transcript</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
         <p class="modal-intro">Load the candidate JSON and its original PDF. The PDF fingerprint must match. Review each transcript against the displayed source page; corrections are exported separately and never become map assets.</p>
         <div class="document-file-grid">
           <label>Candidate record JSON<input id="documentRecordFile" type="file" accept=".json,application/json" /></label>
@@ -214,20 +218,20 @@
 
     <dialog class="modal" id="excavationDialog">
       <form method="dialog" class="modal-card" id="excavationForm">
-        <div class="modal-heading"><div><span class="eyebrow-small">INTERVENTION 01</span><h2>Excavation test</h2></div><button class="modal-close" aria-label="Close">×</button></div>
-        <p class="modal-intro">Place a proposed trench in the study area. Where supported, the map opens a dimensioned cutaway; otherwise it shows the footprint. The preview uses an ellipsoid surface and synthetic utility lines, not terrain or soil physics, and cannot establish excavation safety.</p>
+        <div class="modal-heading"><div><span class="eyebrow-small">INTERVENTION 01</span><h2>Excavation test</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
+        <p class="modal-intro">Draw a centerline or place a rectangular cut by its midpoint. The preview uses a flat reference surface and synthetic utility depths.</p>
         <div id="excavationPresetBar" class="excavation-presets" role="group" aria-label="Excavation presets">
           <button type="button" class="excavation-preset-btn" data-length="6" data-width="1.2" data-depth="1.5" data-angle="0">Service pit · 6×1.2×1.5 m</button>
           <button type="button" class="excavation-preset-btn" data-length="12" data-width="1.4" data-depth="2.2" data-angle="0">Drain lateral · 12×1.4×2.2 m</button>
           <button type="button" class="excavation-preset-btn" data-length="24" data-width="1.8" data-depth="2.8" data-angle="90">Main crossing · 24×1.8×2.8 m</button>
         </div>
         <div class="input-grid">
-          <label>Length <span><input name="length" type="number" min="1" max="80" step="1" value="18" /> <i>m</i></span></label>
+          <label>Length <span><input name="length" type="number" min="1" max="80" step="any" value="18" /> <i>m</i></span></label>
           <label>Width <span><input name="width" type="number" min="0.2" max="12" step="0.1" value="1.2" /> <i>m</i></span></label>
           <label>Depth <span><input name="depth" type="number" min="0.1" max="8" step="0.1" value="2" /> <i>m</i></span></label>
-          <label>Orientation <span><input name="angle" type="number" min="-180" max="180" step="5" value="0" /> <i>°</i></span></label>
+          <label>Orientation <span><input name="angle" type="number" min="-180" max="180" step="any" value="0" /> <i>°</i></span></label>
         </div>
-        <div class="pick-location"><span class="pick-target">⌖</span><span><b>Pick location on map</b><small id="pickLocationText">Approx. center of study extent</small></span><button type="button" id="pickLocationButton">PICK</button></div>
+        <div class="pick-location"><span class="pick-target">⌖</span><span><b>Trench position</b><small id="pickLocationText">Approx. center of study extent</small></span><button type="button" id="pickLocationButton">Set center</button><button type="button" id="drawTrenchButton">Draw line</button></div>
         <div id="excavationNudgePad" class="excavation-nudge-row" role="group" aria-label="Nudge trench location and orientation">
           <span>NUDGE TRENCH</span>
           <button type="button" class="excavation-nudge-btn" data-dx="-2" data-dy="0" data-dangle="0">← 2 m W</button>
@@ -237,6 +241,7 @@
           <button type="button" class="excavation-nudge-btn" data-dx="0" data-dy="0" data-dangle="-15">⟲ −15°</button>
           <button type="button" class="excavation-nudge-btn" data-dx="0" data-dy="0" data-dangle="15">⟳ +15°</button>
         </div>
+        <div class="cut-volume"><span>Rectangular cut volume</span><output id="excavationVolume" for="excavationForm">43.2 m³</output></div>
         <div class="excavation-profile-wrap">
           <div class="excavation-profile-head"><span>ILLUSTRATIVE DEPTH PROFILE · RELATIVE GROUND</span><small id="excavationProfileScale">0 – 4.0 m</small></div>
           <canvas id="excavationProfileCanvas" width="380" height="148" aria-label="Illustrative excavation vertical depth profile"></canvas>
@@ -248,7 +253,7 @@
 
     <dialog class="modal" id="rainfallDialog">
       <form method="dialog" class="modal-card">
-        <div class="modal-heading"><div><span class="eyebrow-small">SURFACE WATER SCREEN</span><h2>Rainfall scenario</h2></div><button class="modal-close" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow-small">SURFACE WATER SCREEN</span><h2>Rainfall scenario</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
         <p class="modal-intro">Rainfall is uniform across the synthetic study grid. Select how the event total is distributed over six time intervals. Calculated depths change substantially when the model time step changes. Use this synthetic output for algorithm exploration only; it cannot support flood or engineering decisions.</p>
         <div class="rain-intensity-preview"><div><span>MEAN EVENT INTENSITY</span><b id="intensityPreview">50.0 <i>mm / h</i></b></div><div class="rain-bars" aria-label="Six-interval rainfall pattern preview"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
         <div class="input-grid rainfall-inputs">
@@ -296,7 +301,7 @@
 
     <dialog class="modal" id="reportDialog">
       <form method="dialog" class="modal-card report-card">
-        <div class="modal-heading"><div><span class="eyebrow-small">SCREENING OUTPUT · SYNTHETIC INPUTS</span><h2>Scenario summary</h2></div><button class="modal-close" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow-small">SCREENING OUTPUT · SYNTHETIC INPUTS</span><h2>Scenario summary</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
         <div class="report-stat-grid"><div><span>PEAK DEPTH</span><b id="reportPeak">—</b></div><div><span>PEAK AREA &gt; 5 CM</span><b id="reportArea">—</b></div><div><span>WATER RETAINED</span><b id="reportStored">—</b></div></div>
         <div class="comparison-row" id="comparisonRow" hidden><span>TRIAL DRAINS VS BASELINE</span><b id="reportDelta">—</b></div>
         <div class="mass-balance"><span>VOLUME ACCOUNTING · NOT MODEL VALIDATION</span><b id="reportBalance">—</b></div>
@@ -311,7 +316,7 @@
 
     <dialog class="modal" id="aboutDialog">
       <form method="dialog" class="modal-card about-card">
-        <div class="modal-heading"><div><span class="eyebrow-small">PROTOTYPE NOTES</span><h2>Read the model carefully.</h2></div><button class="modal-close" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow-small">PROTOTYPE NOTES</span><h2>Read the model carefully.</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
         <div class="about-note"><b>Map context</b><p>OpenStreetMap raster tiles orient the scene. They are not used by the simulation and are not copied into the model.</p></div>
         <div class="about-note"><b>Underground assets</b><p>Every utility line, drain, elevation and building mass in this prototype is synthetic. It is not a record of real buried infrastructure.</p></div>
         <div class="about-note"><b>Chennai data gate</b><p>A Ward 58 drainage drawing found during research carries a non-reproduction restriction. No measurements from it are included here. Official data requires written authorization and review.</p></div>
@@ -321,7 +326,7 @@
 
     <dialog class="modal history-modal" id="historyDialog">
       <form method="dialog" class="modal-card">
-        <div class="modal-heading"><div><span class="eyebrow-small">LOCAL SCENARIO HISTORY</span><h2>Saved runs</h2></div><button class="modal-close" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow-small">LOCAL SCENARIO HISTORY</span><h2>Saved runs</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
         <p class="modal-intro">Runs stay in this browser. Export a portable bundle or import one from this prototype; imported outputs are checked against a replay of the same synthetic model.</p>
         <div id="historyStatus" class="history-status" aria-live="polite">Reading local history…</div>
         <div id="historyList" class="history-list"></div>

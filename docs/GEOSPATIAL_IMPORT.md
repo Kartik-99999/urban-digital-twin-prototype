@@ -69,3 +69,9 @@ The parser limits text to 20 million characters, features to 10,000, and positio
 - [OpenStreetMap XML format notes](https://wiki.openstreetmap.org/wiki/Osm_format)
 - [OpenStreetMap height key](https://wiki.openstreetmap.org/wiki/Key:height) and [Simple 3D Buildings](https://wiki.openstreetmap.org/wiki/Simple_3D_buildings)
 - [OpenStreetMap copyright and attribution guide](https://www.openstreetmap.org/copyright/attribution-guide)
+
+## Bundled Chennai pilot streets
+
+Choose **Review Chennai pilot streets** in the geographic import dialog to inspect a version-pinned OSM road layer at the established model anchor. The local asset loads offline once the app files are available, and SHA-256 is checked before showing the source, extent, extraction and rights summary. Use the existing attestation to add the layer for this session. Visible imported layer credits accompany the map. Look up Pantheon Road in spatial search after adding the layer, or hide and remove the layer in the geographic import dialog.
+
+The GeoJSON foreign member `contentClass: geographic-reference-only` marks this collection for display and search, including when the distributed file is selected manually. A reference-only layer contributes no imported road corridors to synthetic consequence reports and no imported overlaps to excavation screening. The established synthetic model geometry and scenario fingerprints are independent of this selection. The source response date is an acquisition date. The contributor survey date, accuracy and completeness remain unknown. [Data notice, object-version replay and refresh procedure](../data/chennai-streets/NOTICE.md)

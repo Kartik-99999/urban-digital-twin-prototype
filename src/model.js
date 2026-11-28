@@ -9,7 +9,7 @@ export const STUDY = Object.freeze({
   rows: 32,
   cellSizeM: 8,
   extentM: 256,
-  coordinateNote: "Approximate Royapuram context; synthetic study extent",
+  coordinateNote: "Chennai pilot near Pantheon Road, synthetic study extent",
 });
 
 export const ASSET_PROVENANCE = Object.freeze({

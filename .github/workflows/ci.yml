@@ -1,0 +1,130 @@
+name: Engineering checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The documented Node 18 runtime requires the Web Crypto flag for run fingerprints.
+          - node: '18.20.8'
+            options: '--experimental-global-webcrypto'
+          - node: '22.22.0'
+            options: ''
+          - node: '24.11.1'
+            options: ''
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm test
+        env:
+          NODE_OPTIONS: ${{ matrix.options }}
+
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Check JavaScript, Python and shell files
+        run: bash ci/check-syntax.sh
+      - name: Test Python report processing
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Compile schemas and validate exported instances
+        run: |
+          npm ci --prefix ci --ignore-scripts --no-audit --no-fund
+          npm test --prefix ci
+      - name: Run analytical benchmarks
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p artifacts
+          node --version > artifacts/node-version.txt
+          git rev-parse HEAD > artifacts/commit.txt
+          npm run --silent benchmark > artifacts/analytical.json 2> artifacts/analytical.stderr
+      - name: Preserve benchmark output and errors
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: analytical-benchmarks
+          path: artifacts/
+          retention-days: 14
+          if-no-files-found: error
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm test
+      - name: Preserve screenshots, measurements and failure traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: browser-journeys
+          path: e2e/test-results/
+          retention-days: 14
+          if-no-files-found: warn
+
+  document-intake:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Exercise PDFKit and Vision using a generated synthetic PDF
+        run: npm run test:pdf-ingest
+
+  demo-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: python3 scripts/package-demo.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: static-demonstrator
+          path: dist/chennai-demo.zip
+          if-no-files-found: error
