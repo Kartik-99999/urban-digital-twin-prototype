@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 test("every DOM ID queried by browser entrypoints exists in index.html", async () => {
   const html = await fs.readFile(path.join(ROOT, "index.html"), "utf8");

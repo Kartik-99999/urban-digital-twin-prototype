@@ -28,7 +28,7 @@
       "additionalProperties": false,
       "required": ["manifest", "output"],
       "properties": {
-        "manifest": { "$ref": "run-manifest.schema.json" },
+        "manifest": { "$ref": "urn:urban-scenario-run-manifest:1.0" },
         "output": { "$ref": "#/$defs/output" }
       }
     },
