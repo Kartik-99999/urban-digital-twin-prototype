@@ -1,0 +1,23 @@
+[TITLE]
+Synthetic constant-area storage bucket with a high, inactive overflow to an outfall
+[OPTIONS]
+FLOW_UNITS CMS
+FLOW_ROUTING DYNWAVE
+START_DATE 01/01/2020
+END_DATE 01/01/2020
+END_TIME 00:02:00
+ROUTING_STEP 0.05
+VARIABLE_STEP 0
+REPORT_STEP 00:00:01
+[STORAGE]
+;;name invert depth initialDepth shape coeff exponent constant
+TANK 0 2 {initial_depth} FUNCTIONAL 0 0 16
+[OUTFALLS]
+O 0 FREE NO
+[WEIRS]
+overflow TANK O TRANSVERSE 1.5 1 NO 0 0 NO
+[XSECTIONS]
+overflow RECT_OPEN 0.2 0.1 0 0 1
+[REPORT]
+NODES ALL
+LINKS ALL

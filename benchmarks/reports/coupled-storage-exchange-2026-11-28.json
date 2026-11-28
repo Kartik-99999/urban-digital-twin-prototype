@@ -1,0 +1,238 @@
+{
+  "fixtureVersion": "storage-orifice/1",
+  "python": "3.12.14",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "packages": {
+    "anuga": "4.2.0",
+    "pyswmm": "2.2.0",
+    "swmm-toolkit": "0.17.0",
+    "anuga-drainage": "0.0.1",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1"
+  },
+  "upstreamCommit": "df786253eccdc678e888e333cb9447fadd7b529c",
+  "tolerances": {
+    "volumeToleranceM3": 0.001,
+    "handoffToleranceM3": 1e-9,
+    "transferRelativeTolerance": 0.025
+  },
+  "cases": {
+    "dry-1s": {
+      "stepCount": 20,
+      "inputSha256": "8614307ebba93379166b57aa739cb57088e7ff87aa6db8ae12f52a500f760643",
+      "swmmEngine": "5.2.4",
+      "expectedTransferM3": 0,
+      "requestedTransferM3": 0,
+      "observedTransferM3": 0,
+      "initialStorageM3": {
+        "surface": 0,
+        "tank": 0
+      },
+      "finalStorageM3": {
+        "surface": 0,
+        "tank": 0
+      },
+      "finalHeadsM": {
+        "surface": 0,
+        "tank": 0
+      },
+      "analyticalErrorM3": 0,
+      "maxHandoffErrorM3": 0,
+      "ledgerResidualM3": {
+        "surface": 0,
+        "network": 0,
+        "combined": 0
+      },
+      "ledgerDefaultTolerancePassed": true,
+      "nativeRoutingContinuityErrorPercent": 0,
+      "nativeReportWarnings": [],
+      "checks": {
+        "pinnedEngine": true,
+        "initialConditions": true,
+        "headsAndStorage": true,
+        "closedBoundaries": true,
+        "exchangeDirection": true,
+        "withinDonorStorage": true,
+        "equalAndOppositeAtEveryHandoff": true,
+        "analyticalEndpoint": true,
+        "componentAccounting": true,
+        "nativeRouting": true
+      },
+      "passed": true
+    },
+    "capture-1s": {
+      "stepCount": 20,
+      "inputSha256": "6b63c9dc046d5ff761ece887ed93bc8547cbc0aeb965284a06b270e6813ce7e1",
+      "swmmEngine": "5.2.4",
+      "expectedTransferM3": 1.3502605436801207,
+      "requestedTransferM3": 1.362050914293275,
+      "observedTransferM3": 1.3606788976716133,
+      "initialStorageM3": {
+        "surface": 6.4,
+        "tank": 1.6
+      },
+      "finalStorageM3": {
+        "surface": 5.039321102328365,
+        "tank": 2.960527387229486
+      },
+      "finalHeadsM": {
+        "surface": 0.3149575688955228,
+        "tank": 0.18503296170184289
+      },
+      "analyticalErrorM3": 0.010418353991492602,
+      "maxHandoffErrorM3": 4.440892098500626e-16,
+      "ledgerResidualM3": {
+        "surface": -2.2426505097428162e-14,
+        "network": -0.00015151044212724507,
+        "combined": -0.00015151044214967158
+      },
+      "ledgerDefaultTolerancePassed": false,
+      "nativeRoutingContinuityErrorPercent": 0,
+      "nativeReportWarnings": [],
+      "checks": {
+        "pinnedEngine": true,
+        "initialConditions": true,
+        "headsAndStorage": true,
+        "closedBoundaries": true,
+        "exchangeDirection": true,
+        "withinDonorStorage": true,
+        "equalAndOppositeAtEveryHandoff": true,
+        "analyticalEndpoint": true,
+        "componentAccounting": true,
+        "nativeRouting": true
+      },
+      "passed": true
+    },
+    "capture-2s": {
+      "stepCount": 10,
+      "inputSha256": "6b63c9dc046d5ff761ece887ed93bc8547cbc0aeb965284a06b270e6813ce7e1",
+      "swmmEngine": "5.2.4",
+      "expectedTransferM3": 1.3502605436801207,
+      "requestedTransferM3": 1.373500923901076,
+      "observedTransferM3": 1.3721005123894943,
+      "initialStorageM3": {
+        "surface": 6.4,
+        "tank": 1.6
+      },
+      "finalStorageM3": {
+        "surface": 5.027899487610498,
+        "tank": 2.97194773016024
+      },
+      "finalHeadsM": {
+        "surface": 0.31424371797565614,
+        "tank": 0.185746733135015
+      },
+      "analyticalErrorM3": 0.021839968709373547,
+      "maxHandoffErrorM3": 6.661338147750939e-16,
+      "ledgerResidualM3": {
+        "surface": -7.771561172376096e-15,
+        "network": -0.0001527822292544112,
+        "combined": -0.00015278222926173868
+      },
+      "ledgerDefaultTolerancePassed": false,
+      "nativeRoutingContinuityErrorPercent": 0,
+      "nativeReportWarnings": [],
+      "checks": {
+        "pinnedEngine": true,
+        "initialConditions": true,
+        "headsAndStorage": true,
+        "closedBoundaries": true,
+        "exchangeDirection": true,
+        "withinDonorStorage": true,
+        "equalAndOppositeAtEveryHandoff": true,
+        "analyticalEndpoint": true,
+        "componentAccounting": true,
+        "nativeRouting": true
+      },
+      "passed": true
+    },
+    "return-1s": {
+      "stepCount": 20,
+      "inputSha256": "f1f192219b6e7c5e1d5acb4dc208894d59c0b3a02d06a63225c632769cd05529",
+      "swmmEngine": "5.2.4",
+      "expectedTransferM3": -1.3502605436801207,
+      "requestedTransferM3": -1.362050914293284,
+      "observedTransferM3": -1.3606788976716255,
+      "initialStorageM3": {
+        "surface": 1.6,
+        "tank": 6.4
+      },
+      "finalStorageM3": {
+        "surface": 2.9606788976716243,
+        "tank": 5.039472612770578
+      },
+      "finalHeadsM": {
+        "surface": 0.18504243110447652,
+        "tank": 0.31496703829816114
+      },
+      "analyticalErrorM3": -0.010418353991504814,
+      "maxHandoffErrorM3": 2.220446049250313e-16,
+      "ledgerResidualM3": {
+        "surface": -1.3322676295501878e-15,
+        "network": 0.00015151044220340637,
+        "combined": 0.00015151044220296228
+      },
+      "ledgerDefaultTolerancePassed": false,
+      "nativeRoutingContinuityErrorPercent": 0,
+      "nativeReportWarnings": [],
+      "checks": {
+        "pinnedEngine": true,
+        "initialConditions": true,
+        "headsAndStorage": true,
+        "closedBoundaries": true,
+        "exchangeDirection": true,
+        "withinDonorStorage": true,
+        "equalAndOppositeAtEveryHandoff": true,
+        "analyticalEndpoint": true,
+        "componentAccounting": true,
+        "nativeRouting": true
+      },
+      "passed": true
+    },
+    "return-2s": {
+      "stepCount": 10,
+      "inputSha256": "f1f192219b6e7c5e1d5acb4dc208894d59c0b3a02d06a63225c632769cd05529",
+      "swmmEngine": "5.2.4",
+      "expectedTransferM3": -1.3502605436801207,
+      "requestedTransferM3": -1.3735009239010734,
+      "observedTransferM3": -1.3721005123894883,
+      "initialStorageM3": {
+        "surface": 1.6,
+        "tank": 6.4
+      },
+      "finalStorageM3": {
+        "surface": 2.972100512389489,
+        "tank": 5.02805226983973
+      },
+      "finalHeadsM": {
+        "surface": 0.18575628202434305,
+        "tank": 0.3142532668649831
+      },
+      "analyticalErrorM3": -0.021839968709367552,
+      "maxHandoffErrorM3": 2.220446049250313e-16,
+      "ledgerResidualM3": {
+        "surface": 4.440892098500626e-16,
+        "network": 0.00015278222921777385,
+        "combined": 0.00015278222921821794
+      },
+      "ledgerDefaultTolerancePassed": false,
+      "nativeRoutingContinuityErrorPercent": 0,
+      "nativeReportWarnings": [],
+      "checks": {
+        "pinnedEngine": true,
+        "initialConditions": true,
+        "headsAndStorage": true,
+        "closedBoundaries": true,
+        "exchangeDirection": true,
+        "withinDonorStorage": true,
+        "equalAndOppositeAtEveryHandoff": true,
+        "analyticalEndpoint": true,
+        "componentAccounting": true,
+        "nativeRouting": true
+      },
+      "passed": true
+    }
+  },
+  "errorSmallerAtOneSecond": true,
+  "passed": true
+}
