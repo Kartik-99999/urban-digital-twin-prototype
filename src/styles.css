@@ -365,3 +365,6 @@ body.is-map-picking :is(.scenario-panel,.location-lockup,.mode-rail,.bottom-dock
 .cut-volume output { font: 18px var(--mono); color: var(--acid); }
 .pick-location button + button { margin-left: 4px; }
 .pilot-streets-button { margin: 0 0 10px; }
+
+/* Component display rules also apply before JavaScript initializes the page. */
+[hidden] { display: none !important; }
