@@ -10,6 +10,7 @@ import {
   createSyntheticGrid,
   formatDepth,
 } from "./model.js";
+import { excavationCenterline } from "./excavation-geometry.js";
 import { MapScene } from "./map-scene.js";
 import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
@@ -43,6 +44,7 @@ const state = {
   selectedLocation: { x: 0, y: 0 },
   isPicking: false,
   pickPurpose: "excavation",
+  trenchStart: null,
   trialDrains: false,
   customVirtualDrains: [],
   playing: false,
@@ -93,6 +95,7 @@ const dialogs = {
 let scene;
 const rainOverlay = new RainOverlay($("#weatherCanvas"));
 let pendingGeoJsonImport = null;
+let geoReviewEpoch = 0;
 let documentReviewSession = null;
 let documentReviewLoadEpoch = 0;
 const pageGeoreferencingUI = initializePageGeoreferencingUI({
@@ -102,6 +105,7 @@ const pageGeoreferencingUI = initializePageGeoreferencingUI({
 });
 
 function openDialog(dialog) {
+  if (state.isPicking) finishMapPick();
   if (!dialog.open) dialog.showModal();
 }
 
@@ -120,6 +124,7 @@ async function fingerprintFile(file) {
 }
 
 function clearPendingGeoJsonImport(message = null) {
+  geoReviewEpoch += 1;
   pendingGeoJsonImport = null;
   $("#geoJsonReview").hidden = true;
   $("#geoJsonReviewSummary").replaceChildren();
@@ -693,6 +698,7 @@ function loadHistoryRecord(record) {
 }
 
 function updateMode(mode, options = {}) {
+  if (state.isPicking) finishMapPick();
   state.mode = mode;
   document.querySelectorAll(".mode-button").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.mode === mode);
@@ -1388,7 +1394,7 @@ function readExcavationFormDimensions() {
     depthM: Number(values.get("depth")),
     angleDeg: Number(values.get("angle")),
   };
-  if (Object.values(dimensions).some((value) => !Number.isFinite(value))
+  if (!form.checkValidity() || Object.values(dimensions).some((value) => !Number.isFinite(value))
       || dimensions.lengthM <= 0 || dimensions.lengthM > 80
       || dimensions.widthM <= 0 || dimensions.widthM > 12
       || dimensions.depthM <= 0 || dimensions.depthM > 8
@@ -1398,8 +1404,17 @@ function readExcavationFormDimensions() {
   return dimensions;
 }
 
+const volumeFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
+
+function updateExcavationVolume(dimensions) {
+  $("#excavationVolume").value = dimensions
+    ? volumeFormat.format(dimensions.widthM * dimensions.lengthM * dimensions.depthM) + " m³"
+    : "—";
+}
+
 function runExcavationCheck() {
   const dimensions = readExcavationFormDimensions();
+  updateExcavationVolume(dimensions);
   if (!dimensions) {
     elements.excavationResult.textContent = "Enter valid positive excavation dimensions.";
     return;
@@ -1423,7 +1438,7 @@ $("#excavationPresetBar")?.addEventListener("click", (event) => {
   const button = event.target.closest(".excavation-preset-btn");
   if (!button) return;
   const form = $("#excavationForm");
-  form.elements.length.value = button.dataset.length;
+  form.elements.namedItem("length").value = button.dataset.length;
   form.elements.width.value = button.dataset.width;
   form.elements.depth.value = button.dataset.depth;
   form.elements.angle.value = button.dataset.angle;
@@ -1508,10 +1523,61 @@ async function exportCurrentScenarioBundle() {
   downloadText("urban-scenario-" + record.baselineRunId.slice(-8) + ".json", bundle);
 }
 
+function finishMapPick() {
+  state.isPicking = false;
+  state.pickPurpose = "excavation";
+  state.trenchStart = null;
+  scene.cancelPick();
+  scene.setTrenchStart(null);
+  document.body.classList.remove("is-map-picking");
+  $("#mapPickPrompt").hidden = true;
+}
+
+function startMapPick(purpose, instruction) {
+  if (scene.streetMode) scene.exitStreetNavigation();
+  state.pickPurpose = purpose;
+  state.isPicking = true;
+  state.trenchStart = null;
+  closeDialog(purpose === "drain" ? dialogs.rainfall : dialogs.excavation);
+  document.body.classList.add("is-map-picking");
+  $("#mapPickPrompt").hidden = false;
+  $("#mapPickInstruction").textContent = instruction;
+  $("#cancelMapPick").focus();
+  scene.armPick();
+}
+
+function cancelMapPick() {
+  const dialog = state.pickPurpose === "drain" ? dialogs.rainfall : dialogs.excavation;
+  finishMapPick();
+  openDialog(dialog);
+}
+
 function handleMapPick(location) {
-  if (state.isPicking && state.pickPurpose === "drain") {
-    state.isPicking = false;
-    state.pickPurpose = "excavation";
+  if (!state.isPicking) return;
+  const purpose = state.pickPurpose;
+  if (purpose === "trench-line") {
+    if (!state.trenchStart) {
+      state.trenchStart = location;
+      scene.setTrenchStart(location);
+      $("#mapPickInstruction").textContent = "Select the end of the trench, 1–80 m from the start.";
+      scene.armPick();
+      return;
+    }
+    let cut;
+    try {
+      cut = excavationCenterline(state.trenchStart, location);
+    } catch (error) {
+      $("#mapPickInstruction").textContent = error.message;
+      scene.armPick();
+      return;
+    }
+    location = { x: cut.x, y: cut.y };
+    const form = $("#excavationForm");
+    form.elements.namedItem("length").value = cut.lengthM.toFixed(3);
+    form.elements.angle.value = cut.angleDeg.toFixed(3);
+  }
+  finishMapPick();
+  if (purpose === "drain") {
     $("#customDrainEast").value = location.x.toFixed(1);
     $("#customDrainNorth").value = location.y.toFixed(1);
     elements.modeNote.textContent = "Drain inlet candidate · " + location.x.toFixed(0) + " m E / " + location.y.toFixed(0) + " m N";
@@ -1521,11 +1587,8 @@ function handleMapPick(location) {
   state.selectedLocation = location;
   elements.pickLocationText.textContent = "Local offset: " + location.x.toFixed(1) + " m east, " + location.y.toFixed(1) + " m north";
   elements.modeNote.textContent = "Location selected · " + location.x.toFixed(0) + " m E / " + location.y.toFixed(0) + " m N";
-  if (state.isPicking) {
-    state.isPicking = false;
-    state.pickPurpose = "excavation";
-    openDialog(dialogs.excavation);
-  }
+  runExcavationCheck();
+  openDialog(dialogs.excavation);
 }
 
 scene = new MapScene({
@@ -1544,11 +1607,7 @@ scene = new MapScene({
     button.disabled = !details.available;
     document.body.classList.toggle("is-street-mode", active);
     if (active) {
-      if (state.isPicking) {
-        state.isPicking = false;
-        state.pickPurpose = "excavation";
-        scene.cancelPick();
-      }
+      if (state.isPicking) finishMapPick();
       const importedCount = details.obstacleSummary?.importedBuildingCount || 0;
       const collisionNote = importedCount > 0
         ? `synthetic + ${importedCount} unverified imported building footprint(s) (session-only clearance)`
@@ -1587,6 +1646,7 @@ document.querySelectorAll(".mode-button").forEach((button) => {
 
 $("#excavateButton").addEventListener("click", () => {
   const preview = readExcavationFormDimensions();
+  updateExcavationVolume(preview);
   if (preview) {
     const screening = screenExcavationWithContext(preview, {
       syntheticBuildings: scene.buildings,
@@ -1642,12 +1702,26 @@ const geoJsonProvenanceFields = [
 ];
 for (const selector of geoJsonProvenanceFields) {
   $(selector).addEventListener("input", () => {
-    if (pendingGeoJsonImport) clearPendingGeoJsonImport("Provenance changed. Validate and review the file again.");
+    clearPendingGeoJsonImport("Provenance changed. Validate and review the file again.");
   });
   $(selector).addEventListener("change", () => {
-    if (pendingGeoJsonImport) clearPendingGeoJsonImport("Provenance changed. Validate and review the file again.");
+    clearPendingGeoJsonImport("Provenance changed. Validate and review the file again.");
   });
 }
+$("#reviewPilotStreets").addEventListener("click", async () => {
+  clearPendingGeoJsonImport("Checking the bundled Chennai street extract…");
+  const epoch = geoReviewEpoch;
+  try {
+    const { loadPilotStreetLayer } = await import("./pilot-geography.js");
+    const parsed = await loadPilotStreetLayer();
+    if (geoReviewEpoch !== epoch) return;
+    pendingGeoJsonImport = parsed;
+    renderGeoJsonReview(parsed);
+    $("#geoJsonStatus").textContent = "Review the source and extent before adding these public streets as visual context.";
+  } catch (error) {
+    if (geoReviewEpoch === epoch) $("#geoJsonStatus").textContent = error.message;
+  }
+});
 $("#reviewGeoJsonButton").addEventListener("click", async () => {
   const file = $("#geoJsonFile").files?.[0];
   const button = $("#reviewGeoJsonButton");
@@ -1659,6 +1733,7 @@ $("#reviewGeoJsonButton").addEventListener("click", async () => {
   button.disabled = true;
   button.textContent = "Checking…";
   clearPendingGeoJsonImport();
+  const epoch = geoReviewEpoch;
   status.textContent = "Validating coordinates and geometry, computing file fingerprint and geographic bounds…";
   try {
     const maximumCharacters = Math.max(GEOJSON_IMPORT_LIMITS.maxCharacters, OSM_IMPORT_LIMITS.maxCharacters, KML_IMPORT_LIMITS.maxCharacters);
@@ -1666,6 +1741,7 @@ $("#reviewGeoJsonButton").addEventListener("click", async () => {
       throw new RangeError(`Selected file exceeds the ${maximumCharacters} byte import limit.`);
     }
     const { bytes, sha256 } = await fingerprintFile(file);
+    if (geoReviewEpoch !== epoch) return;
     const sourceText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const xmlRoot = xmlRootLocalName(sourceText);
     const isOsm = xmlRoot ? xmlRoot === "osm" : /\.osm$/i.test(file.name);
@@ -1695,7 +1771,7 @@ $("#reviewGeoJsonButton").addEventListener("click", async () => {
     const warningText = conversionWarnings.length ? ` Conversion notes: ${conversionWarnings.join(" ")}` : "";
     status.textContent = `Validated ${parsed.featureCount} features. Nothing has been added to the scene; source and data claims remain unverified.${warningText}`;
   } catch (error) {
-    status.textContent = error instanceof Error ? error.message : "Could not import this vector layer.";
+    if (epoch === geoReviewEpoch) status.textContent = error instanceof Error ? error.message : "Could not import this vector layer.";
   } finally {
     button.disabled = false;
     button.textContent = "Validate & review";
@@ -1748,17 +1824,15 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
   } catch (error) {
     status.textContent = error instanceof Error ? error.message : "Could not add this visual layer.";
   } finally {
-    if (pendingGeoJsonImport) {
-      button.disabled = !$("#geoJsonRightsConfirmed").checked;
-      button.innerHTML = "Add visual layer <span>→</span>";
-    }
+    button.disabled = !pendingGeoJsonImport || !$("#geoJsonRightsConfirmed").checked;
+    button.innerHTML = "Add visual layer <span>→</span>";
   }
 });
 $("#runRain").addEventListener("click", runRainfallScenario);
 $("#runExcavation").addEventListener("click", runExcavationCheck);
 $("#excavationForm").addEventListener("input", () => {
-  if (!scene.currentExcavation) return;
-  runExcavationCheck();
+  if (scene.currentExcavation) runExcavationCheck();
+  else updateExcavationVolume(readExcavationFormDimensions());
 });
 function refreshPilotSearchResults() {
   const input = $("#pilotSearchInput");
@@ -1853,20 +1927,13 @@ $("#bundleFile").addEventListener("change", async (event) => {
   }
 });
 
-$("#pickLocationButton").addEventListener("click", () => {
-  state.isPicking = true;
-  state.pickPurpose = "excavation";
-  closeDialog(dialogs.excavation);
-  elements.modeNote.textContent = "Pick an excavation location inside the outlined study extent";
-  scene.armPick();
-});
-$("#pickDrainLocationButton").addEventListener("click", () => {
-  state.isPicking = true;
-  state.pickPurpose = "drain";
-  closeDialog(dialogs.rainfall);
-  elements.modeNote.textContent = "Pick a virtual drain inlet location inside the outlined study extent";
-  scene.armPick();
-});
+$("#pickLocationButton").addEventListener("click", () =>
+  startMapPick("excavation", "Select the center of the cut inside the study extent."));
+$("#drawTrenchButton").addEventListener("click", () =>
+  startMapPick("trench-line", "Select the start of the trench inside the study extent."));
+$("#pickDrainLocationButton").addEventListener("click", () =>
+  startMapPick("drain", "Select a virtual inlet location inside the study extent."));
+$("#cancelMapPick").addEventListener("click", cancelMapPick);
 $("#addCustomDrainButton").addEventListener("click", () => {
   const east = Number($("#customDrainEast").value);
   const north = Number($("#customDrainNorth").value);
@@ -1997,6 +2064,13 @@ $("#streetMode").addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (event) => {
+  if (state.isPicking) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelMapPick();
+    }
+    return;
+  }
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target.isContentEditable) return;
   if (scene.streetMode && event.key !== "Escape") return;
   if (event.key === "1") updateMode("surface");
@@ -2004,11 +2078,7 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "3") updateMode("terrain");
   if (event.key === "4") updateMode("rainfall");
   if (event.key.toLowerCase() === "e" && !dialogs.geoJson.open && !dialogs.documentReview.open && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) openDialog(dialogs.excavation);
-  if (event.key === "Escape" && state.isPicking) {
-    state.isPicking = false;
-    state.pickPurpose = "excavation";
-    scene.cancelPick();
-  }
+
 });
 
 window.addEventListener("beforeunload", () => {

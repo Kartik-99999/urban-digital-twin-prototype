@@ -130,3 +130,23 @@ export function createExcavationAssetTraces(assets, intervention) {
   }
   return Object.freeze(traces);
 }
+
+/** Describe a rectangular cut in the existing local ENU frame from its two centerline endpoints. */
+export function excavationCenterline(start, end) {
+  for (const point of [start, end]) {
+    finite(point?.x, "Centerline east coordinate");
+    finite(point?.y, "Centerline north coordinate");
+  }
+  const east = end.x - start.x;
+  const north = end.y - start.y;
+  const lengthM = Math.hypot(east, north);
+  if (lengthM < 1 || lengthM > 80) {
+    throw new RangeError("Choose an end point between 1 and 80 m from the start.");
+  }
+  return {
+    x: (start.x + end.x) / 2,
+    y: (start.y + end.y) / 2,
+    lengthM,
+    angleDeg: Math.atan2(north, east) * 180 / Math.PI,
+  };
+}
