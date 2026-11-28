@@ -1,0 +1,24 @@
+# Neighborhood rendering and asset register
+
+The synthetic neighborhood uses 30 deterministic building footprints from the existing Chennai scenario. Daylight reveals alternating plaster finishes, recessed-looking glazing, concrete window hoods, striped shop awnings, shutters, terrace parapets, stair enclosures and ribbed cylindrical rooftop tanks. Footprint locations, heights, decorative details and apparent materials are illustrative. They carry no survey or building-inventory accuracy.
+
+## Asset provenance
+
+| Display asset | Origin and construction | Rights and reuse |
+| --- | --- | --- |
+| Building shells, facade details and terrace fittings | Original mathematical geometry and color values in `src/neighborhood-architecture.js`, generated from the existing synthetic masses | Project source. No third-party asset files, commercial imagery or reference textures are used. The repository has no declared redistribution license. |
+| Streets, crossings, traffic, street furniture and planting | Existing original deterministic `src/pilot-streetscape.js` presets | Project source. Positions and dimensions are illustrative. |
+| Basemap raster | Interactive OpenStreetMap tile service with in-view attribution. Partial tile outages leave the local Cesium scene available. | Existing service policy and attribution apply. See [OpenStreetMap's tile policy](https://operations.osmfoundation.org/policies/tiles/) and [attribution terms](https://www.openstreetmap.org/copyright). |
+| Water display | Source depth, derived/published relative stage or branch depth difference for the active result frame | Inherits input provenance. Raster cells express field values on the source lattice. Decorative materials carry no hydraulic parameters. |
+
+## Rendering and editing
+
+A shared ENU mesh description feeds Cesium and the orthographic fallback. The current preset generates 24,788 face polygons, triangulated into 49,816 triangles and grouped into 23 finishes inside one opaque Cesium primitive. Primitive count describes the application objects and does not measure GPU draw calls. Cesium's shaded appearance uses the normals of the glazing, visor and roof geometry. The camera's overview targets the neighborhood center. Street entry snaps to the nearest synthetic corridor and looks along its longer remaining segment.
+
+The canvas caches a transparent building layer for the current pixel size, device scale and zoom. Rainfall playback composites a nearest-neighbor RGBA image of the active source grid above road surfaces and below the buildings. Grid origin, cell spacing, row order, display threshold and comparison sign come from the result contract. The software renderer makes no new velocity or surface-elevation estimates. Underground and terrain views use the simpler massing to retain overlay legibility. Navigation and excavation continue to use the original synthetic footprints.
+
+The two-point trench interaction uses the same local start coordinate for the map marker and trench editor. A second point or cancellation clears the marker. The centerline editor, width, orientation and excavation depth determine the resulting geometry.
+
+## Browser verification and scope
+
+Chromium 141 with Cesium 1.147.0 rendered the revised overview and street entry in the Playwright journey. At 1280 × 800 CSS pixels, one headless ANGLE SwiftShader run measured a 14.5 ms median main-thread render pass and a 1,164 ms median interval between requested street frames over 24 intervals (0.84 effective frames/s). Transparent local test tiles isolate the 3D display from the public basemap. This configuration rendered the buildings and roads but was too slow for comfortable continuous movement. Representative device GPU measurements and further scene-density and material work are outstanding. This scene is a procedural rendering milestone, with no claim of photorealism or measured local building geometry.
