@@ -1034,3 +1034,28 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 ### Next engineering objective
 
 - Complete interactive browser verification on `http://127.0.0.1:4173` (custom virtual drain picking, synthetic inlet blockage colors, `Δ Branch` diverging overlay, Depth/Stage cell inspection, street collision against synthetic and imported buildings, `?renderMetrics=1` baseline) and external ANUGA/SWMM solver execution once network/browser sandbox restrictions are lifted, alongside Phase 0 data-permission acquisition.
+
+
+## 28 Nov 2026 — synthetic neighborhood streetscape, wet-road presentation, and timeline playback controls
+
+### Completed and verified
+
+- Added `src/pilot-streetscape.js` (`createSyntheticStreetscape`, `sampleDecorativeVehiclePoses`, `computeSurfaceWetness`, `PLAYBACK_SPEED_OPTIONS`, `playbackIntervalMs`) generating deterministic sidewalks, road carriageways, intersection crosswalks, lane dashes, street trees, light poles, decorative vehicle lanes (all tagged `synthetic-decorative` and kept clear of buildings/roads), and presentation-only rainfall/depth surface wetness decoupled from simulation or collision inputs.
+- Integrated Cesium and fallback canvas rendering for sidewalks, carriageways, crosswalks, lane dashes, trees, streetlights, reduced-motion-safe decorative vehicles, mode visibility rules (`underground` hides decorative street furniture), and live wet-surface updates inside `src/map-scene.js`.
+- Added step back/forward (`#stepBackButton`, `#stepForwardButton`), playback speed cycling (`#playbackSpeedButton`, `0.5× / 1× / 2× / 4×`), and timeline reset (`#resetTimelineButton`) controls in `index.html`, `src/styles.css`, and `src/app.js`, and wired `scene.setSurfaceWetness(...)` from `updateRainOverlay()`.
+- Added 4 unit tests in `tests/pilot-streetscape.test.mjs` covering streetscape geometry clearance, provenance tags, decorative vehicle bounds, wetness mapping, playback speed timing, and `MapScene` fallback integration.
+- Re-ran `npm test` (**161/161 pass**), `node --check` across all `src/*.js`, `tests/*.mjs`, and `scripts/*.mjs` files, `node scripts/run-analytical-benchmarks.mjs` (4/4 suites pass; `l1ChangesDecreaseWithRefinement: false`), and `git diff --check`.
+
+### Implemented but browser-unverified
+
+- Cesium polygon/ellipsoid streetscape layering, wet-road tinting contrast, decorative vehicle motion, and bottom-dock speed/reset buttons remain browser-unverified (`MachPortRendezvousServer: Permission denied (1100)` blocks headless Chromium in this sandbox).
+- External solvers (ANUGA and EPA SWMM) remain uninstalled and unexecuted due to offline/blocked DNS and inactive Docker daemon.
+
+### Files changed
+
+- Added `src/pilot-streetscape.js` and `tests/pilot-streetscape.test.mjs`.
+- Updated `src/map-scene.js`, `src/app.js`, `index.html`, `src/styles.css`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-050), and this log.
+
+### Next engineering objective
+
+- Advance interactive spatial excavation tools (`src/excavation-screening.js`, `index.html`, `src/app.js`) with live footprint nudging/presets, road-corridor & flooded-cell overlap screening, and a scaled 2D vertical utility cross-section visualizer exposing depth uncertainty bands, while keeping browser acceptance and external solver execution tracked as open blockers.

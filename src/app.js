@@ -32,6 +32,7 @@ import {
 import { initializePageGeoreferencingUI } from "./page-georeferencing-ui.js";
 import { formatIndiaLocalTime } from "./environment-cycle.js";
 import { RainOverlay, rainfallIntensityMmHr } from "./weather-effects.js";
+import { PLAYBACK_SPEED_OPTIONS, playbackIntervalMs } from "./pilot-streetscape.js";
 
 const $ = (selector) => document.querySelector(selector);
 const grid = createSyntheticGrid();
@@ -45,6 +46,7 @@ const state = {
   trialDrains: false,
   customVirtualDrains: [],
   playing: false,
+  playbackSpeed: 1,
   playTimer: null,
   currentResult: null,
   currentRunRecord: null,
@@ -721,6 +723,7 @@ function updateRainOverlay(frameIndex) {
     }, frame.minute);
   }
   rainOverlay.setState({ active: state.mode === "rainfall", intensityMmHr });
+  scene?.setSurfaceWetness?.({ rainfallIntensityMmHr: intensityMmHr });
 }
 
 function formatClock(minute) {
@@ -731,6 +734,11 @@ function formatClock(minute) {
 
 function updateTimeline(frameIndex) {
   const result = state.currentResult;
+  const disabled = !result;
+  for (const selector of ["#stepBackButton", "#playButton", "#stepForwardButton", "#playbackSpeedButton", "#resetTimelineButton"]) {
+    const button = $(selector);
+    if (button) button.disabled = disabled;
+  }
   if (!result) {
     updateRainOverlay(0);
     elements.clockReadout.textContent = "00:00";
@@ -1735,10 +1743,16 @@ elements.drainToggle.addEventListener("click", () => {
   elements.drainToggle.classList.toggle("is-on", state.trialDrains);
 });
 
+function applyTimelineFrame(index) {
+  if (!state.currentResult) return;
+  const clamped = Math.max(0, Math.min(state.currentResult.steps, Math.trunc(index)));
+  elements.timeSlider.value = String(clamped);
+  scene.setFrame(clamped);
+  updateTimeline(clamped);
+}
+
 elements.timeSlider.addEventListener("input", () => {
-  const index = Number(elements.timeSlider.value);
-  scene.setFrame(index);
-  updateTimeline(index);
+  applyTimelineFrame(Number(elements.timeSlider.value));
 });
 
 function stopPlayback() {
@@ -1749,6 +1763,18 @@ function stopPlayback() {
   elements.playButton.setAttribute("aria-label", "Play timeline");
 }
 
+function startPlayInterval() {
+  window.clearInterval(state.playTimer);
+  state.playTimer = window.setInterval(() => {
+    const next = Number(elements.timeSlider.value) + 1;
+    if (next > state.currentResult.steps) {
+      stopPlayback();
+      return;
+    }
+    applyTimelineFrame(next);
+  }, playbackIntervalMs(state.playbackSpeed));
+}
+
 elements.playButton.addEventListener("click", () => {
   if (!state.currentResult) return;
   if (state.playing) {
@@ -1756,23 +1782,40 @@ elements.playButton.addEventListener("click", () => {
     return;
   }
   if (Number(elements.timeSlider.value) >= state.currentResult.steps) {
-    elements.timeSlider.value = "0";
-    scene.setFrame(0);
-    updateTimeline(0);
+    applyTimelineFrame(0);
   }
   state.playing = true;
   elements.playButton.textContent = "Ⅱ";
   elements.playButton.setAttribute("aria-label", "Pause timeline");
-  state.playTimer = window.setInterval(() => {
-    const next = Number(elements.timeSlider.value) + 1;
-    if (next > state.currentResult.steps) {
-      stopPlayback();
-      return;
-    }
-    elements.timeSlider.value = String(next);
-    scene.setFrame(next);
-    updateTimeline(next);
-  }, 360);
+  startPlayInterval();
+});
+
+$("#stepBackButton").addEventListener("click", () => {
+  if (!state.currentResult) return;
+  if (state.playing) stopPlayback();
+  applyTimelineFrame(Number(elements.timeSlider.value) - 1);
+});
+
+$("#stepForwardButton").addEventListener("click", () => {
+  if (!state.currentResult) return;
+  if (state.playing) stopPlayback();
+  applyTimelineFrame(Number(elements.timeSlider.value) + 1);
+});
+
+$("#playbackSpeedButton").addEventListener("click", () => {
+  const currentIdx = PLAYBACK_SPEED_OPTIONS.indexOf(state.playbackSpeed);
+  state.playbackSpeed = PLAYBACK_SPEED_OPTIONS[(currentIdx + 1) % PLAYBACK_SPEED_OPTIONS.length];
+  const label = state.playbackSpeed + "×";
+  $("#playbackSpeedButton").textContent = label;
+  $("#playbackSpeedButton").setAttribute("aria-label", "Playback speed " + label);
+  if (state.playing) startPlayInterval();
+});
+
+$("#resetTimelineButton").addEventListener("click", () => {
+  if (!state.currentResult) return;
+  stopPlayback();
+  scene.clearFieldInspection();
+  applyTimelineFrame(0);
 });
 
 $("#zoomIn").addEventListener("click", () => scene.zoom(1));

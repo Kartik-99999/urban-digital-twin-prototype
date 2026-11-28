@@ -96,7 +96,11 @@
             <span class="timeline-start">T+00</span>
             <input id="timeSlider" type="range" min="0" max="36" value="36" aria-label="Simulation time" />
             <span class="timeline-end" id="timelineEnd">T+03H</span>
-            <button id="playButton" aria-label="Play timeline" title="Play timeline">▶</button>
+            <button type="button" id="stepBackButton" class="timeline-step-btn" aria-label="Previous frame" title="Previous frame">‹</button>
+            <button type="button" id="playButton" aria-label="Play timeline" title="Play timeline">▶</button>
+            <button type="button" id="stepForwardButton" class="timeline-step-btn" aria-label="Next frame" title="Next frame">›</button>
+            <button type="button" id="playbackSpeedButton" class="timeline-speed-btn" aria-label="Playback speed 1x" title="Cycle timeline playback speed">1×</button>
+            <button type="button" id="resetTimelineButton" class="timeline-reset-btn" aria-label="Reset timeline to start" title="Reset timeline to T+00 and clear probe">↺</button>
           </div>
           <div class="dock-foot"><span id="rainfallSummary">No active simulation</span><span class="step-readout" id="stepReadout">— / —</span></div>
           <div class="field-inspect-readout" id="fieldInspectReadout" hidden aria-live="polite"></div>

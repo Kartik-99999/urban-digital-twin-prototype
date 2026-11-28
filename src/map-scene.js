@@ -22,6 +22,11 @@ import {
   waterResultCellColorBytes,
 } from "./water-grid-renderer.js";
 import { RenderPassMetrics } from "./render-metrics.js";
+import {
+  computeSurfaceWetness,
+  createSyntheticStreetscape,
+  sampleDecorativeVehiclePoses,
+} from "./pilot-streetscape.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
 const STUDY_FRAME = createWgs84EnuFrame({
@@ -201,6 +206,18 @@ export class MapScene {
     this.fallbackNightFactor = 0;
     this.environmentFrameHandle = null;
     this.buildings = createBuildingFootprints();
+    this.streetscape = createSyntheticStreetscape({
+      corridors: SYNTHETIC_ROAD_CORRIDORS,
+      buildings: this.buildings,
+      extentM: STUDY.extentM,
+    });
+    this.roadSurfaceEntities = [];
+    this.sidewalkEntities = [];
+    this.streetscapeEntities = [];
+    this.vehicleEntities = [];
+    this.surfaceWetness = computeSurfaceWetness({ mode: "surface" });
+    this.decorativeElapsedSec = 0;
+    this.decorativeTrafficTimer = null;
     this.mode = "surface";
     this.waterFieldMode = "depth";
     this.drains = [];
@@ -566,6 +583,109 @@ export class MapScene {
 
   addSyntheticRoads() {
     const Cesium = window.Cesium;
+    const { sidewalkHex, roadAsphaltHex } = this.surfaceWetness;
+    for (const walk of this.streetscape.sidewalks) {
+      const hierarchy = walk.polygon.map(([e, n]) => {
+        const [lon, lat] = localToDegrees(e, n);
+        return Cesium.Cartesian3.fromDegrees(lon, lat);
+      });
+      this.sidewalkEntities.push(this.viewer.entities.add({
+        id: walk.id,
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(hierarchy),
+          height: 0.015,
+          material: Cesium.Color.fromCssColorString(sidewalkHex).withAlpha(0.88),
+        },
+      }));
+    }
+    for (const road of this.streetscape.carriageways) {
+      const hierarchy = road.polygon.map(([e, n]) => {
+        const [lon, lat] = localToDegrees(e, n);
+        return Cesium.Cartesian3.fromDegrees(lon, lat);
+      });
+      this.roadSurfaceEntities.push(this.viewer.entities.add({
+        id: road.id,
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(hierarchy),
+          height: 0.03,
+          material: Cesium.Color.fromCssColorString(roadAsphaltHex).withAlpha(0.94),
+        },
+      }));
+    }
+    for (let index = 0; index < this.streetscape.laneMarkings.length; index += 1) {
+      const [a, b] = this.streetscape.laneMarkings[index];
+      const [lonA, latA] = localToDegrees(a[0], a[1]);
+      const [lonB, latB] = localToDegrees(b[0], b[1]);
+      this.streetscapeEntities.push(this.viewer.entities.add({
+        id: `streetscape-dash-${index}`,
+        polyline: {
+          positions: Cesium.Cartesian3.fromDegreesArrayHeights([lonA, latA, 0.05, lonB, latB, 0.05]),
+          width: 1.5,
+          material: Cesium.Color.fromCssColorString("#dfe7df").withAlpha(0.32),
+        },
+      }));
+    }
+    for (let index = 0; index < this.streetscape.crosswalks.length; index += 1) {
+      const [a, b] = this.streetscape.crosswalks[index];
+      const [lonA, latA] = localToDegrees(a[0], a[1]);
+      const [lonB, latB] = localToDegrees(b[0], b[1]);
+      this.streetscapeEntities.push(this.viewer.entities.add({
+        id: `streetscape-crosswalk-${index}`,
+        polyline: {
+          positions: Cesium.Cartesian3.fromDegreesArrayHeights([lonA, latA, 0.05, lonB, latB, 0.05]),
+          width: 2.2,
+          material: Cesium.Color.fromCssColorString("#e8efe7").withAlpha(0.4),
+        },
+      }));
+    }
+    for (const light of this.streetscape.streetlights) {
+      const [lon, lat] = localToDegrees(light.x, light.y);
+      this.streetscapeEntities.push(this.viewer.entities.add({
+        id: light.id,
+        position: Cesium.Cartesian3.fromDegrees(lon, lat, light.heightM / 2),
+        cylinder: {
+          length: light.heightM,
+          topRadius: 0.1,
+          bottomRadius: 0.15,
+          material: Cesium.Color.fromCssColorString("#8f9c95").withAlpha(0.85),
+        },
+      }));
+    }
+    for (const tree of this.streetscape.trees) {
+      const [lon, lat] = localToDegrees(tree.x, tree.y);
+      this.streetscapeEntities.push(this.viewer.entities.add({
+        id: `${tree.id}-trunk`,
+        position: Cesium.Cartesian3.fromDegrees(lon, lat, tree.trunkHeightM / 2),
+        cylinder: {
+          length: tree.trunkHeightM,
+          topRadius: 0.2,
+          bottomRadius: 0.28,
+          material: Cesium.Color.fromCssColorString("#5a4a3f").withAlpha(0.9),
+        },
+      }));
+      this.streetscapeEntities.push(this.viewer.entities.add({
+        id: `${tree.id}-canopy`,
+        position: Cesium.Cartesian3.fromDegrees(lon, lat, tree.canopyHeightM),
+        ellipsoid: {
+          radii: new Cesium.Cartesian3(tree.canopyRadiusM, tree.canopyRadiusM, tree.canopyRadiusM * 0.9),
+          material: Cesium.Color.fromCssColorString(tree.color).withAlpha(0.86),
+        },
+      }));
+    }
+    for (const pose of sampleDecorativeVehiclePoses(this.streetscape, this.decorativeElapsedSec)) {
+      const [lon, lat] = localToDegrees(pose.x, pose.y);
+      const hpr = new Cesium.HeadingPitchRoll(pose.headingRad, 0, 0);
+      const orientation = Cesium.Transforms.headingPitchRollQuaternion(Cesium.Cartesian3.fromDegrees(lon, lat, 0.7), hpr);
+      this.vehicleEntities.push(this.viewer.entities.add({
+        id: pose.id,
+        position: Cesium.Cartesian3.fromDegrees(lon, lat, 0.72),
+        orientation,
+        box: {
+          dimensions: new Cesium.Cartesian3(1.8, 3.9, 1.35),
+          material: Cesium.Color.fromCssColorString(pose.color).withAlpha(0.92),
+        },
+      }));
+    }
     for (const corridor of SYNTHETIC_ROAD_CORRIDORS) {
       const positions = corridor.coordinates.map(([east, north]) => {
         const [longitude, latitude] = localToDegrees(east, north);
@@ -575,12 +695,70 @@ export class MapScene {
         id: corridor.id,
         polyline: {
           positions,
-          width: 6,
-          material: Cesium.Color.fromCssColorString("#c5d0c1").withAlpha(0.35),
+          width: 4,
+          material: Cesium.Color.fromCssColorString("#c5d0c1").withAlpha(0.22),
           clampToGround: true,
         },
       });
     }
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches !== true && !this.decorativeTrafficTimer) {
+      this.decorativeTrafficTimer = window.setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        if (!this.fallbackVisible && (this.mode === "surface" || this.mode === "rainfall")) {
+          this.stepDecorativeTraffic(0.6);
+        }
+      }, 600);
+    }
+  }
+
+  stepDecorativeTraffic(deltaSeconds = 0.6) {
+    if (!Number.isFinite(deltaSeconds) || deltaSeconds < 0) return;
+    this.decorativeElapsedSec += deltaSeconds;
+    const poses = sampleDecorativeVehiclePoses(this.streetscape, this.decorativeElapsedSec);
+    if (this.viewer && !this.fallbackVisible && window.Cesium) {
+      const Cesium = window.Cesium;
+      for (let index = 0; index < this.vehicleEntities.length && index < poses.length; index += 1) {
+        const entity = this.vehicleEntities[index];
+        const pose = poses[index];
+        const [lon, lat] = localToDegrees(pose.x, pose.y);
+        const position = Cesium.Cartesian3.fromDegrees(lon, lat, 0.72);
+        entity.position = position;
+        entity.orientation = Cesium.Transforms.headingPitchRollQuaternion(
+          position,
+          new Cesium.HeadingPitchRoll(pose.headingRad, 0, 0),
+        );
+      }
+      this.viewer.scene.requestRender();
+    } else if (this.fallbackVisible) {
+      this.drawFallback();
+    }
+  }
+
+  setSurfaceWetness({ rainfallIntensityMmHr = 0 } = {}) {
+    this.surfaceWetness = computeSurfaceWetness({
+      rainfallIntensityMmHr,
+      result: this.result,
+      frameIndex: this.frameIndex,
+      mode: this.mode,
+    });
+    if (this.viewer && !this.fallbackVisible && window.Cesium) {
+      const Cesium = window.Cesium;
+      const roadColor = Cesium.Color.fromCssColorString(this.surfaceWetness.roadAsphaltHex).withAlpha(
+        this.mode === "terrain" ? 0.25 : 0.94,
+      );
+      const walkColor = Cesium.Color.fromCssColorString(this.surfaceWetness.sidewalkHex).withAlpha(
+        this.mode === "terrain" ? 0.22 : 0.88,
+      );
+      for (const entity of this.roadSurfaceEntities) {
+        entity.polygon.material = roadColor;
+      }
+      for (const entity of this.sidewalkEntities) {
+        entity.polygon.material = walkColor;
+      }
+      this.viewer.scene.requestRender();
+    }
+    if (this.fallbackVisible) this.drawFallback();
+    return this.surfaceWetness;
   }
 
   addSyntheticBuildings() {
@@ -914,6 +1092,18 @@ export class MapScene {
     this.baseImageryLayer.alpha = underground ? 0.32 : 0.78;
     for (const entity of this.utilityEntities) entity.show = underground;
     for (const entity of this.drainEntities) entity.show = underground;
+    for (const entity of this.sidewalkEntities) {
+      entity.show = !underground;
+      entity.polygon.material = window.Cesium.Color.fromCssColorString(this.surfaceWetness.sidewalkHex)
+        .withAlpha(mode === "terrain" ? 0.22 : 0.88);
+    }
+    for (const entity of this.roadSurfaceEntities) {
+      entity.show = !underground;
+      entity.polygon.material = window.Cesium.Color.fromCssColorString(this.surfaceWetness.roadAsphaltHex)
+        .withAlpha(mode === "terrain" ? 0.25 : 0.94);
+    }
+    for (const entity of this.streetscapeEntities) entity.show = mode === "surface" || mode === "rainfall";
+    for (const entity of this.vehicleEntities) entity.show = mode === "surface" || mode === "rainfall";
     for (let index = 0; index < this.buildingEntities.length; index += 1) {
       const building = this.buildings[index];
       this.buildingEntities[index].box.material = window.Cesium.Color.fromCssColorString(building.color)
@@ -1356,6 +1546,10 @@ export class MapScene {
   }
 
   showFallback() {
+    if (this.decorativeTrafficTimer) {
+      clearInterval(this.decorativeTrafficTimer);
+      this.decorativeTrafficTimer = null;
+    }
     const activeExcavation = this.currentExcavation || this.fallbackExcavation;
     this.clearExcavationVisuals();
     this.currentExcavation = activeExcavation;
@@ -1479,13 +1673,94 @@ export class MapScene {
 
     context.lineCap = "round";
     context.lineJoin = "round";
-    context.strokeStyle = "rgba(197, 208, 193, .38)";
-    context.lineWidth = 7;
-    for (const corridor of SYNTHETIC_ROAD_CORRIDORS) {
-      const points = corridor.coordinates.map((point) => project(point[0], point[1], 0.25));
+    const roadAlpha = this.mode === "underground" ? 0.28 : 0.92;
+    for (const walk of this.streetscape.sidewalks) {
+      const pts = walk.polygon.map((point) => project(point[0], point[1], 0.02));
       context.beginPath();
-      points.forEach((pt, idx) => (idx ? context.lineTo(pt[0], pt[1]) : context.moveTo(pt[0], pt[1])));
+      pts.forEach((pt, idx) => (idx ? context.lineTo(pt[0], pt[1]) : context.moveTo(pt[0], pt[1])));
+      context.closePath();
+      context.fillStyle = colorWithAlpha(this.surfaceWetness.sidewalkHex, roadAlpha * 0.9);
+      context.fill();
+    }
+    for (const road of this.streetscape.carriageways) {
+      const pts = road.polygon.map((point) => project(point[0], point[1], 0.05));
+      context.beginPath();
+      pts.forEach((pt, idx) => (idx ? context.lineTo(pt[0], pt[1]) : context.moveTo(pt[0], pt[1])));
+      context.closePath();
+      context.fillStyle = colorWithAlpha(this.surfaceWetness.roadAsphaltHex, roadAlpha);
+      context.fill();
+      if (this.surfaceWetness.sheenAlpha > 0.02 && this.mode !== "underground") {
+        context.strokeStyle = `rgba(120, 219, 208, ${(this.surfaceWetness.sheenAlpha * 0.7).toFixed(3)})`;
+        context.lineWidth = 1.1;
+        context.stroke();
+      }
+    }
+    context.strokeStyle = this.mode === "underground" ? "rgba(223, 231, 223, .14)" : "rgba(223, 231, 223, .36)";
+    context.lineWidth = 1.1;
+    for (const dash of this.streetscape.laneMarkings) {
+      const a = project(dash[0][0], dash[0][1], 0.12);
+      const b = project(dash[1][0], dash[1][1], 0.12);
+      context.beginPath();
+      context.moveTo(a[0], a[1]);
+      context.lineTo(b[0], b[1]);
       context.stroke();
+    }
+    context.strokeStyle = this.mode === "underground" ? "rgba(232, 239, 231, .16)" : "rgba(232, 239, 231, .45)";
+    context.lineWidth = 1.8;
+    for (const bar of this.streetscape.crosswalks) {
+      const a = project(bar[0][0], bar[0][1], 0.12);
+      const b = project(bar[1][0], bar[1][1], 0.12);
+      context.beginPath();
+      context.moveTo(a[0], a[1]);
+      context.lineTo(b[0], b[1]);
+      context.stroke();
+    }
+    if (this.mode === "surface" || this.mode === "rainfall") {
+      for (const light of this.streetscape.streetlights) {
+        const base = project(light.x, light.y, 0.1);
+        const top = project(light.x, light.y, light.heightM);
+        context.beginPath();
+        context.moveTo(base[0], base[1]);
+        context.lineTo(top[0], top[1]);
+        context.strokeStyle = "rgba(154, 168, 160, .65)";
+        context.lineWidth = 1.2;
+        context.stroke();
+        context.beginPath();
+        context.arc(top[0], top[1], 1.7, 0, Math.PI * 2);
+        context.fillStyle = this.environmentMode === "night" ? "#ffd89a" : "rgba(224, 235, 226, .6)";
+        context.fill();
+      }
+      for (const tree of this.streetscape.trees) {
+        const base = project(tree.x, tree.y, 0.1);
+        const top = project(tree.x, tree.y, tree.canopyHeightM);
+        context.beginPath();
+        context.moveTo(base[0], base[1]);
+        context.lineTo(top[0], top[1]);
+        context.strokeStyle = "#5a4a3f";
+        context.lineWidth = 1.6;
+        context.stroke();
+        context.beginPath();
+        context.arc(top[0], top[1], Math.max(2.8, tree.canopyRadiusM * scale * 1.15), 0, Math.PI * 2);
+        context.fillStyle = colorWithAlpha(tree.color, 0.88);
+        context.fill();
+      }
+      for (const pose of sampleDecorativeVehiclePoses(this.streetscape, this.decorativeElapsedSec)) {
+        const fx = Math.sin(pose.headingRad) * 1.9;
+        const fy = Math.cos(pose.headingRad) * 1.9;
+        const rx = fy * 0.45;
+        const ry = -fx * 0.45;
+        const corners = [
+          [pose.x + fx + rx, pose.y + fy + ry],
+          [pose.x + fx - rx, pose.y + fy - ry],
+          [pose.x - fx - rx, pose.y - fy - ry],
+          [pose.x - fx + rx, pose.y - fy + ry],
+        ].map((pt) => project(pt[0], pt[1], 0.9));
+        context.beginPath();
+        corners.forEach((pt, idx) => (idx ? context.lineTo(pt[0], pt[1]) : context.moveTo(pt[0], pt[1])));
+        context.closePath();
+        context.fillStyle = pose.color;
+        context.fill();
+      }
     }
 
     if (this.focusTarget) {
@@ -1669,6 +1944,10 @@ export class MapScene {
   }
 
   destroy() {
+    if (this.decorativeTrafficTimer) {
+      clearInterval(this.decorativeTrafficTimer);
+      this.decorativeTrafficTimer = null;
+    }
     if (this.streetMode) this.exitStreetNavigation({ reason: "destroy", animate: false });
     if (this.environmentFrameHandle !== null) cancelAnimationFrame(this.environmentFrameHandle);
     this.environmentFrameHandle = null;
