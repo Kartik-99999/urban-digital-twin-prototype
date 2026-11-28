@@ -1461,7 +1461,7 @@ $("#excavationNudgePad")?.addEventListener("click", (event) => {
     let angle = (Number(form.elements.angle.value) || 0) + dangle;
     while (angle > 180) angle -= 360;
     while (angle < -180) angle += 360;
-    form.elements.angle.value = String(angle);
+    form.elements.angle.value = String(Number(angle.toFixed(3)));
   }
   runExcavationCheck();
 });
