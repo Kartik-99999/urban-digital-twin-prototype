@@ -1,5 +1,7 @@
 import { inverseWgs84Utm } from "./utm.js";
 
+export const GEOGRAPHIC_REFERENCE_ONLY = "geographic-reference-only";
+
 const MAX_TEXT_LENGTH = 20_000_000;
 const MAX_FEATURES = 10_000;
 const MAX_POSITIONS = 250_000;
@@ -232,7 +234,7 @@ function normalizeMetadata(metadata, filename) {
     coordinateTransformation: String(metadata.coordinateTransformation || "identity"),
     verticalReferenceSystem: "unknown",
     importedAt: new Date().toISOString(),
-    storageScope: "current browser session only; file is not uploaded or added to the repository",
+    storageScope: "layer selection and review are held in the current browser session",
   });
 }
 
@@ -297,6 +299,7 @@ export function parseGeoJsonImport(text, metadata = {}, filename = "import.geojs
     metadata: Object.freeze({
       ...normalizeMetadata({
         ...metadata,
+        contentClass: parsed.contentClass === GEOGRAPHIC_REFERENCE_ONLY ? GEOGRAPHIC_REFERENCE_ONLY : metadata.contentClass,
         sourceCoordinateReferenceSystem: crs.source,
         coordinateTransformation: crs.operation,
         processingMethod: crs.processingMethod || metadata.processingMethod,

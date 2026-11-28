@@ -1,6 +1,6 @@
 import { STUDY, SYNTHETIC_ROAD_CORRIDORS } from "./model.js";
 import { createWgs84EnuFrame } from "./geodesy.js";
-import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
+import { assertReviewedGeoJsonImport, GEOGRAPHIC_REFERENCE_ONLY } from "./geospatial-import.js";
 import { sampleSimulationFieldAtLocal, validateSimulationResult } from "./simulation-result.js";
 
 export const CONSEQUENCE_GRAPH_FORMAT = "urban-consequence-graph";
@@ -29,6 +29,7 @@ function assertFinitePositive(value, label) {
 }
 
 function isImportedRoadFeature(feature, metadata) {
+  if (metadata.contentClass === GEOGRAPHIC_REFERENCE_ONLY) return false;
   const type = feature?.geometry?.type;
   if (type !== "LineString" && type !== "MultiLineString") return false;
   const tags = feature.properties?.tags;

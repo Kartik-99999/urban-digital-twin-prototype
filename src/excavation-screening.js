@@ -1,6 +1,6 @@
 import { STUDY, SYNTHETIC_ROAD_CORRIDORS, SYNTHETIC_UTILITIES, checkExcavation } from "./model.js";
 import { createWgs84EnuFrame } from "./geodesy.js";
-import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
+import { assertReviewedGeoJsonImport, GEOGRAPHIC_REFERENCE_ONLY } from "./geospatial-import.js";
 import { clipSegmentToExcavationFootprint, orientedExcavationFootprint } from "./excavation-geometry.js";
 import { sampleSimulationFieldAtLocal } from "./simulation-result.js";
 
@@ -275,7 +275,7 @@ export function screenExcavationWithContext(
     if (metadata.coordinateReferenceSystem !== "OGC:CRS84") {
       throw new TypeError("Excavation screening requires OGC:CRS84 coordinates for imported layers.");
     }
-    if (!INFRASTRUCTURE_CATEGORIES.has(metadata.assetCategory)) continue;
+    if (metadata.contentClass === GEOGRAPHIC_REFERENCE_ONLY || !INFRASTRUCTURE_CATEGORIES.has(metadata.assetCategory)) continue;
 
     const declaredAccuracy = metadata.positionalAccuracyM;
     const accuracyKnown = declaredAccuracy !== null && Number.isFinite(declaredAccuracy);
