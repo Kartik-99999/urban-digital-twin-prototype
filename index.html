@@ -216,6 +216,11 @@
       <form method="dialog" class="modal-card" id="excavationForm">
         <div class="modal-heading"><div><span class="eyebrow-small">INTERVENTION 01</span><h2>Excavation test</h2></div><button class="modal-close" aria-label="Close">×</button></div>
         <p class="modal-intro">Place a proposed trench in the study area. Where supported, the map opens a dimensioned cutaway; otherwise it shows the footprint. The preview uses an ellipsoid surface and synthetic utility lines, not terrain or soil physics, and cannot establish excavation safety.</p>
+        <div id="excavationPresetBar" class="excavation-presets" role="group" aria-label="Excavation presets">
+          <button type="button" class="excavation-preset-btn" data-length="6" data-width="1.2" data-depth="1.5" data-angle="0">Service pit · 6×1.2×1.5 m</button>
+          <button type="button" class="excavation-preset-btn" data-length="12" data-width="1.4" data-depth="2.2" data-angle="0">Drain lateral · 12×1.4×2.2 m</button>
+          <button type="button" class="excavation-preset-btn" data-length="24" data-width="1.8" data-depth="2.8" data-angle="90">Main crossing · 24×1.8×2.8 m</button>
+        </div>
         <div class="input-grid">
           <label>Length <span><input name="length" type="number" min="1" max="80" step="1" value="18" /> <i>m</i></span></label>
           <label>Width <span><input name="width" type="number" min="0.2" max="12" step="0.1" value="1.2" /> <i>m</i></span></label>
@@ -223,6 +228,19 @@
           <label>Orientation <span><input name="angle" type="number" min="-180" max="180" step="5" value="0" /> <i>°</i></span></label>
         </div>
         <div class="pick-location"><span class="pick-target">⌖</span><span><b>Pick location on map</b><small id="pickLocationText">Approx. center of study extent</small></span><button type="button" id="pickLocationButton">PICK</button></div>
+        <div id="excavationNudgePad" class="excavation-nudge-row" role="group" aria-label="Nudge trench location and orientation">
+          <span>NUDGE TRENCH</span>
+          <button type="button" class="excavation-nudge-btn" data-dx="-2" data-dy="0" data-dangle="0">← 2 m W</button>
+          <button type="button" class="excavation-nudge-btn" data-dx="2" data-dy="0" data-dangle="0">2 m E →</button>
+          <button type="button" class="excavation-nudge-btn" data-dx="0" data-dy="2" data-dangle="0">↑ 2 m N</button>
+          <button type="button" class="excavation-nudge-btn" data-dx="0" data-dy="-2" data-dangle="0">↓ 2 m S</button>
+          <button type="button" class="excavation-nudge-btn" data-dx="0" data-dy="0" data-dangle="-15">⟲ −15°</button>
+          <button type="button" class="excavation-nudge-btn" data-dx="0" data-dy="0" data-dangle="15">⟳ +15°</button>
+        </div>
+        <div class="excavation-profile-wrap">
+          <div class="excavation-profile-head"><span>ILLUSTRATIVE DEPTH PROFILE · RELATIVE GROUND</span><small id="excavationProfileScale">0 – 4.0 m</small></div>
+          <canvas id="excavationProfileCanvas" width="380" height="148" aria-label="Illustrative excavation vertical depth profile"></canvas>
+        </div>
         <div class="result-box" id="excavationResult"><span class="result-glyph">i</span><span>Run the check to see potential conflicts and the model’s limits.</span></div>
         <div class="modal-actions"><button type="button" class="text-button" id="cancelExcavation">Cancel</button><button type="button" class="modal-primary" id="runExcavation">Check synthetic assets <span>→</span></button></div>
       </form>

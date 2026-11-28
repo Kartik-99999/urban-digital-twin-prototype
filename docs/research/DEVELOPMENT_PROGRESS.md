@@ -1059,3 +1059,26 @@ Run street mode in a supported browser and assess acceleration, stopping, and sy
 ### Next engineering objective
 
 - Advance interactive spatial excavation tools (`src/excavation-screening.js`, `index.html`, `src/app.js`) with live footprint nudging/presets, road-corridor & flooded-cell overlap screening, and a scaled 2D vertical utility cross-section visualizer exposing depth uncertainty bands, while keeping browser acceptance and external solver execution tracked as open blockers.
+
+
+## 28 Nov 2026 — interactive excavation presets, nudge controls, corridor/flood screening, and vertical depth profile
+
+### Completed and verified
+
+- Extended `screenExcavationWithContext` in `src/excavation-screening.js` with `roadCorridorOverlaps` (intersecting `SYNTHETIC_ROAD_CORRIDORS` carriageway ribbons) and `surfaceWaterExposure` (sampling active `simulationRenderResult` cells over the rotated cut footprint via `sampleSimulationFieldAtLocal`), plus exported `buildExcavationProfileDiagramData` for vertical depth visualization while preserving existing `overallStatus` rules and safety disclaimers.
+- Added trench presets (`#excavationPresetBar`), coordinate/angle nudge controls (`#excavationNudgePad`), and a scaled 2D cross-section canvas (`#excavationProfileCanvas` showing surface water, road pavement strip, proposed trench envelope, positioned synthetic utilities, and explicit `depth UNKNOWN` horizontal-buffer bands for unverified imports) in `index.html`, `src/styles.css`, and `src/app.js`.
+- Added unit tests in `tests/excavation-screening.test.mjs` covering road corridor overlap detection, modeled surface-water ponding exposure across grid cells, and `buildExcavationProfileDiagramData`.
+- Re-ran `npm test` (**162/162 pass**), `node --check` across all `src/*.js`, `tests/*.mjs`, and `scripts/*.mjs` files, `docs/schemas/*.json` validation, `node scripts/run-analytical-benchmarks.mjs` (4/4 suites pass; `l1ChangesDecreaseWithRefinement: false`), and `git diff --check`.
+
+### Implemented but browser-unverified
+
+- Interactive trench presets, E/W/N/S/angle nudge updates on the Cesium cutaway, and `#excavationProfileCanvas` rendering remain unverified in a running browser (`MachPortRendezvousServer: Permission denied (1100)` blocks headless Chromium in this sandbox).
+- External solvers (ANUGA and EPA SWMM) remain uninstalled and unexecuted due to offline/blocked DNS and inactive Docker daemon.
+
+### Files changed
+
+- Updated `src/excavation-screening.js`, `src/app.js`, `index.html`, `src/styles.css`, `tests/excavation-screening.test.mjs`, `README.md`, `docs/ARCHITECTURE.md`, `docs/research/ROADMAP.md`, `docs/research/DECISION_LOG.md` (D-051), and this log.
+
+### Next engineering objective
+
+- Complete interactive browser verification on `http://127.0.0.1:4173` (custom virtual drain picking, blockage colors, `Δ Branch` overlay, streetscape props/wet pavement, playback speed/reset, live excavation cross-section/nudging, street building clearance, and `?renderMetrics=1` baseline) and external ANUGA/SWMM execution once network/browser sandbox restrictions are lifted, alongside Phase 0 Chennai data-permission acquisition.

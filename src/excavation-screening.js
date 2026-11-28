@@ -1,7 +1,8 @@
-import { STUDY, SYNTHETIC_UTILITIES, checkExcavation } from "./model.js";
+import { STUDY, SYNTHETIC_ROAD_CORRIDORS, SYNTHETIC_UTILITIES, checkExcavation } from "./model.js";
 import { createWgs84EnuFrame } from "./geodesy.js";
 import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 import { clipSegmentToExcavationFootprint, orientedExcavationFootprint } from "./excavation-geometry.js";
+import { sampleSimulationFieldAtLocal } from "./simulation-result.js";
 
 const STUDY_FRAME = createWgs84EnuFrame({
   longitudeDeg: STUDY.centerLon,
@@ -135,14 +136,91 @@ function featureHitsExcavation(geometry, intervention, marginM) {
   return false;
 }
 
+function corridorRibbonPolygon(start, end, widthM) {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const len = Math.hypot(dx, dy);
+  if (len <= 0) return null;
+  const nx = (-dy / len) * (widthM / 2);
+  const ny = (dx / len) * (widthM / 2);
+  return [
+    [start[0] + nx, start[1] + ny],
+    [end[0] + nx, end[1] + ny],
+    [end[0] - nx, end[1] - ny],
+    [start[0] - nx, start[1] - ny],
+  ];
+}
+
+function sampleSurfaceWaterExposure(cutFootprint, simulationRenderResult, frameIndex) {
+  if (!simulationRenderResult?.grid || !simulationRenderResult?.frames?.[frameIndex]) {
+    return Object.freeze({
+      available: false,
+      runId: null,
+      frameIndex: null,
+      wetCellCount: 0,
+      peakWaterDepthM: 0,
+      dewateringAdvisory: false,
+    });
+  }
+  const grid = simulationRenderResult.grid;
+  const minE = Math.min(...cutFootprint.map((p) => p[0]));
+  const maxE = Math.max(...cutFootprint.map((p) => p[0]));
+  const minN = Math.min(...cutFootprint.map((p) => p[1]));
+  const maxN = Math.max(...cutFootprint.map((p) => p[1]));
+  const seen = new Set();
+  let wetCellCount = 0;
+  let peakWaterDepthM = 0;
+
+  const colMin = Math.max(0, Math.floor((minE - grid.originEastM) / grid.cellSizeM));
+  const colMax = Math.min(grid.columns - 1, Math.floor((maxE - grid.originEastM) / grid.cellSizeM));
+  const rowSouthMin = Math.max(0, Math.floor((minN - grid.originNorthM) / grid.cellSizeM));
+  const rowSouthMax = Math.min(grid.rows - 1, Math.floor((maxN - grid.originNorthM) / grid.cellSizeM));
+  const halfCell = grid.cellSizeM / 2;
+
+  for (let rs = rowSouthMin; rs <= rowSouthMax; rs += 1) {
+    for (let col = colMin; col <= colMax; col += 1) {
+      const cx = grid.originEastM + (col + 0.5) * grid.cellSizeM;
+      const cy = grid.originNorthM + (rs + 0.5) * grid.cellSizeM;
+      const cellSquare = [
+        [cx - halfCell, cy - halfCell],
+        [cx + halfCell, cy - halfCell],
+        [cx + halfCell, cy + halfCell],
+        [cx - halfCell, cy + halfCell],
+      ];
+      if (!polygonsOverlapOrTouch(cutFootprint, cellSquare)) continue;
+      const sample = sampleSimulationFieldAtLocal(simulationRenderResult, frameIndex, cx, cy);
+      if (!sample.inBounds || seen.has(sample.cellIndex)) continue;
+      seen.add(sample.cellIndex);
+      if (sample.waterDepthM > peakWaterDepthM) peakWaterDepthM = sample.waterDepthM;
+      if (sample.visibleInRenderer) wetCellCount += 1;
+    }
+  }
+
+  return Object.freeze({
+    available: true,
+    runId: simulationRenderResult.run.runId,
+    frameIndex,
+    wetCellCount,
+    peakWaterDepthM,
+    dewateringAdvisory: peakWaterDepthM >= 0.004,
+  });
+}
+
 /**
  * Run uncertainty-aware geometric conflict screening combining synthetic utilities,
- * synthetic building setbacks, and optional reviewed imported layers without merging
- * unverified user imports into synthetic clearances or claiming excavation safety.
+ * synthetic building setbacks, optional reviewed imported layers, synthetic road
+ * corridors, and optional modeled surface-water depths without claiming excavation safety.
  */
 export function screenExcavationWithContext(
   intervention,
-  { syntheticUtilities = SYNTHETIC_UTILITIES, syntheticBuildings = [], reviewedImports = [] } = {},
+  {
+    syntheticUtilities = SYNTHETIC_UTILITIES,
+    syntheticBuildings = [],
+    reviewedImports = [],
+    syntheticRoadCorridors = SYNTHETIC_ROAD_CORRIDORS,
+    simulationRenderResult = null,
+    frameIndex = 0,
+  } = {},
 ) {
   const syntheticCheck = checkExcavation(intervention, syntheticUtilities);
   const cutFootprint = syntheticCheck.footprint;
@@ -161,6 +239,29 @@ export function screenExcavationWithContext(
       buildingDirect.push(Object.freeze({ index, x: bldg.x, y: bldg.y, heightM: bldg.heightM }));
     } else if (polygonsOverlapOrTouch(bufferedFootprint, bldgPoly)) {
       buildingNearby.push(Object.freeze({ index, x: bldg.x, y: bldg.y, heightM: bldg.heightM }));
+    }
+  }
+
+  const roadCorridorOverlaps = [];
+  for (const corridor of syntheticRoadCorridors) {
+    const widthM = corridor.widthM || 10;
+    const coords = corridor.coordinates || [];
+    let overlaps = false;
+    for (let i = 0; i < coords.length - 1; i += 1) {
+      const poly = corridorRibbonPolygon(coords[i], coords[i + 1], widthM);
+      if (poly && polygonsOverlapOrTouch(cutFootprint, poly)) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps) {
+      roadCorridorOverlaps.push(Object.freeze({
+        id: corridor.id,
+        name: corridor.name,
+        widthM,
+        overlapType: "roadway-cut-exposure",
+        provenanceStatus: "synthetic",
+      }));
     }
   }
 
@@ -207,6 +308,8 @@ export function screenExcavationWithContext(
     }
   }
 
+  const surfaceWaterExposure = sampleSurfaceWaterExposure(cutFootprint, simulationRenderResult, frameIndex);
+
   let overallStatus = syntheticCheck.status;
   if (overallStatus !== "potential-conflict") {
     if (buildingDirect.length > 0) {
@@ -228,6 +331,8 @@ export function screenExcavationWithContext(
       nearby: Object.freeze(buildingNearby),
       note: "Synthetic building footprints have no structural footing depth or soil-stability data.",
     }),
+    roadCorridorOverlaps: Object.freeze(roadCorridorOverlaps),
+    surfaceWaterExposure,
     importedLayerOverlaps: Object.freeze(importedOverlaps),
     uncertaintyIndicators: Object.freeze({
       syntheticRecordsOnlyForDepth: true,
@@ -241,6 +346,52 @@ export function screenExcavationWithContext(
       "Synthetic building proximity uses 2D footprints only; foundation depths and shoring stability are not modeled.",
       "Imported layers remain unverified user data; vertical utility depths are treated as unknown unless separately surveyed.",
     ]),
+  });
+}
+
+/**
+ * Build structured, provenance-preserving vertical depth profile data for rendering a
+ * scaled 2D cross-section of a proposed excavation and any unknown-depth uncertainties.
+ */
+export function buildExcavationProfileDiagramData(intervention, screening) {
+  const trenchDepthM = Number(intervention?.depthM) || 0;
+  const trenchWidthM = Number(intervention?.widthM) || 0;
+  const directUtilities = (screening?.syntheticUtilities?.direct || []).map((asset) => ({
+    id: asset.id,
+    name: asset.name,
+    type: asset.type,
+    depthTopM: asset.depthTopM,
+    depthBottomM: asset.depthBottomM,
+    color: asset.color,
+    relation: "direct",
+  }));
+  const nearbyUtilities = (screening?.syntheticUtilities?.nearby || []).map((asset) => ({
+    id: asset.id,
+    name: asset.name,
+    type: asset.type,
+    depthTopM: asset.depthTopM,
+    depthBottomM: asset.depthBottomM,
+    color: asset.color,
+    relation: "nearby",
+  }));
+  const utilities = directUtilities.concat(nearbyUtilities);
+  const maxUtilityBottom = utilities.reduce((max, item) => Math.max(max, item.depthBottomM || 0), 0);
+  const maxProfileDepthM = Number(Math.max(4, Math.ceil(Math.max(trenchDepthM, maxUtilityBottom) + 0.6)).toFixed(1));
+  const importedUnknowns = (screening?.importedLayerOverlaps || []).map((item) => Object.freeze({
+    featureName: item.featureName,
+    assetCategory: item.assetCategory,
+    effectiveBufferM: item.effectiveBufferM,
+    verticalDatumStatus: item.verticalDatumStatus,
+    depthKnown: false,
+  }));
+  return Object.freeze({
+    trenchWidthM,
+    trenchDepthM,
+    maxProfileDepthM,
+    utilities: Object.freeze(utilities.map((item) => Object.freeze(item))),
+    importedUnknowns: Object.freeze(importedUnknowns),
+    roadCorridorOverlaps: screening?.roadCorridorOverlaps || Object.freeze([]),
+    waterExposure: screening?.surfaceWaterExposure || Object.freeze({ available: false, dewateringAdvisory: false, peakWaterDepthM: 0 }),
   });
 }
 

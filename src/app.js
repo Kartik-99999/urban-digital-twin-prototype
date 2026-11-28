@@ -17,7 +17,7 @@ import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenar
 import { createSyntheticRenderResult } from "./simulation-result.js";
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { createConsequenceGraph } from "./consequence-engine.js";
-import { screenExcavationWithContext } from "./excavation-screening.js";
+import { buildExcavationProfileDiagramData, screenExcavationWithContext } from "./excavation-screening.js";
 import { buildPilotLocationIndex, searchPilotLocations } from "./spatial-search.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
@@ -1247,6 +1247,13 @@ function renderExcavationBox(screening) {
   } else if (bldgNearby.length) {
     parts.push(`Within ${screening.syntheticBuildingProximity.setbackBufferM} m setback of ${bldgNearby.length} synthetic building(s).`);
   }
+  if (screening.roadCorridorOverlaps?.length) {
+    parts.push(`Cuts ${screening.roadCorridorOverlaps.map((r) => r.name).join(", ")} (illustrative roadway corridor).`);
+  }
+  if (screening.surfaceWaterExposure?.dewateringAdvisory) {
+    const water = screening.surfaceWaterExposure;
+    parts.push(`Modeled surface ponding at footprint (up to ${(water.peakWaterDepthM * 100).toFixed(1)} cm across ${water.wetCellCount} cell(s); screening only).`);
+  }
   if (impOverlaps.length) {
     const labels = impOverlaps.slice(0, 3).map((item) => {
       const bufLabel = item.declaredAccuracyM !== null
@@ -1263,6 +1270,111 @@ function renderExcavationBox(screening) {
   parts.push("Unmapped utilities, soil stability, and actual depths remain unknown; this does not certify excavation safety.");
   body.textContent = parts.join(" ");
   box.append(glyph, body);
+}
+
+function drawExcavationProfile(dimensions, screening) {
+  const canvas = $("#excavationProfileCanvas");
+  const scaleLabel = $("#excavationProfileScale");
+  if (!canvas) return;
+  const profile = buildExcavationProfileDiagramData(dimensions, screening);
+  if (scaleLabel) scaleLabel.textContent = `0 – ${profile.maxProfileDepthM.toFixed(1)} m`;
+  const context = canvas.getContext?.("2d");
+  if (!context) return;
+
+  const w = canvas.width || 380;
+  const h = canvas.height || 148;
+  context.clearRect(0, 0, w, h);
+  context.fillStyle = "#0c1412";
+  context.fillRect(0, 0, w, h);
+
+  const groundY = 26;
+  const bottomY = h - 16;
+  const depthScale = (bottomY - groundY) / profile.maxProfileDepthM;
+  const yForDepth = (depthM) => groundY + depthM * depthScale;
+
+  // Depth grid lines each 1 m
+  context.strokeStyle = "rgba(226, 240, 225, 0.08)";
+  context.lineWidth = 1;
+  context.fillStyle = "#7a887f";
+  context.font = "9px monospace";
+  for (let m = 1; m <= Math.floor(profile.maxProfileDepthM); m += 1) {
+    const ym = yForDepth(m);
+    context.beginPath();
+    context.moveTo(28, ym);
+    context.lineTo(w - 8, ym);
+    context.stroke();
+    context.fillText(`${m}m`, 4, ym + 3);
+  }
+
+  // Optional active surface water ponding banner above datum
+  if (profile.waterExposure?.dewateringAdvisory) {
+    const pondHeight = Math.min(12, Math.max(4, profile.waterExposure.peakWaterDepthM * 25));
+    context.fillStyle = "rgba(120, 219, 208, 0.35)";
+    context.fillRect(60, groundY - pondHeight, w - 120, pondHeight);
+    context.fillStyle = "#8ce7dc";
+    context.fillText(`Surface water ${(profile.waterExposure.peakWaterDepthM * 100).toFixed(1)} cm`, 64, groundY - 4);
+  }
+
+  // Road carriageway slab indicator when trench intersects a synthetic corridor
+  if (profile.roadCorridorOverlaps?.length) {
+    context.fillStyle = "rgba(162, 174, 166, 0.45)";
+    context.fillRect(48, groundY - 3, w - 96, 3);
+  }
+
+  // Ground line (relative approx datum)
+  context.strokeStyle = "rgba(201, 240, 108, 0.72)";
+  context.lineWidth = 1.5;
+  context.beginPath();
+  context.moveTo(28, groundY);
+  context.lineTo(w - 8, groundY);
+  context.stroke();
+
+  // Proposed excavation cut envelope
+  const trenchW = Math.max(76, Math.min(180, profile.trenchWidthM * 42));
+  const trenchX = (w - trenchW) / 2;
+  const trenchBottomY = Math.min(bottomY, yForDepth(profile.trenchDepthM));
+  context.fillStyle = "rgba(255, 188, 115, 0.12)";
+  context.fillRect(trenchX, groundY, trenchW, trenchBottomY - groundY);
+  context.strokeStyle = "#ffbc73";
+  context.lineWidth = 1.5;
+  context.setLineDash([4, 3]);
+  context.strokeRect(trenchX, groundY, trenchW, trenchBottomY - groundY);
+  context.setLineDash([]);
+  context.fillStyle = "#f2c68c";
+  context.fillText(`Cut ${profile.trenchWidthM.toFixed(1)}×${profile.trenchDepthM.toFixed(1)}m`, trenchX + 6, trenchBottomY - 5);
+
+  // Synthetic utilities positioned by declared top/bottom depth intervals
+  for (let index = 0; index < profile.utilities.length; index += 1) {
+    const asset = profile.utilities[index];
+    const yTop = yForDepth(asset.depthTopM);
+    const yBot = yForDepth(asset.depthBottomM);
+    const barH = Math.max(4, yBot - yTop);
+    const direct = asset.relation === "direct";
+    const barX = direct ? trenchX - 18 : trenchX + trenchW + 8;
+    const barW = direct ? trenchW + 36 : 70;
+    context.fillStyle = asset.color || "#78dbd0";
+    context.globalAlpha = direct ? 0.92 : 0.45;
+    context.fillRect(barX, yTop, barW, barH);
+    context.globalAlpha = 1;
+    context.fillStyle = "#e3ece4";
+    context.fillText(`${asset.name} (${asset.depthTopM.toFixed(2)}–${asset.depthBottomM.toFixed(2)}m)`, Math.min(w - 175, Math.max(32, barX + 4)), yTop - 2);
+  }
+
+  // Explicit unknown-depth warning zone for unverified imported infrastructure overlaps
+  if (profile.importedUnknowns.length > 0) {
+    const unkY = bottomY - 14;
+    context.fillStyle = "rgba(255, 137, 110, 0.16)";
+    context.fillRect(32, unkY, w - 44, 14);
+    context.strokeStyle = "rgba(255, 137, 110, 0.65)";
+    context.strokeRect(32, unkY, w - 44, 14);
+    context.fillStyle = "#ff9d86";
+    const first = profile.importedUnknowns[0];
+    context.fillText(
+      `Imported (${profile.importedUnknowns.length}): depth UNKNOWN · ±${first.effectiveBufferM.toFixed(1)}m horiz.`,
+      38,
+      unkY + 10,
+    );
+  }
 }
 
 function readExcavationFormDimensions() {
@@ -1295,14 +1407,49 @@ function runExcavationCheck() {
   const screening = screenExcavationWithContext(dimensions, {
     syntheticBuildings: scene.buildings,
     reviewedImports: scene.getReviewedImportRecords(),
+    simulationRenderResult: scene.result,
+    frameIndex: scene.frameIndex,
   });
   renderExcavationBox(screening);
+  drawExcavationProfile(dimensions, screening);
   scene.showExcavation({
     ...dimensions,
     status: screening.overallStatus === "horizontal-overlap-depth-unknown" ? "nearby" : screening.overallStatus,
     directAssets: screening.syntheticUtilities.direct,
   });
 }
+
+$("#excavationPresetBar")?.addEventListener("click", (event) => {
+  const button = event.target.closest(".excavation-preset-btn");
+  if (!button) return;
+  const form = $("#excavationForm");
+  form.elements.length.value = button.dataset.length;
+  form.elements.width.value = button.dataset.width;
+  form.elements.depth.value = button.dataset.depth;
+  form.elements.angle.value = button.dataset.angle;
+  runExcavationCheck();
+});
+
+$("#excavationNudgePad")?.addEventListener("click", (event) => {
+  const button = event.target.closest(".excavation-nudge-btn");
+  if (!button) return;
+  const dx = Number(button.dataset.dx) || 0;
+  const dy = Number(button.dataset.dy) || 0;
+  const dangle = Number(button.dataset.dangle) || 0;
+  state.selectedLocation = {
+    x: Math.max(-124, Math.min(124, Number((state.selectedLocation.x + dx).toFixed(1)))),
+    y: Math.max(-124, Math.min(124, Number((state.selectedLocation.y + dy).toFixed(1)))),
+  };
+  elements.pickLocationText.textContent = `Local offset: ${state.selectedLocation.x.toFixed(1)} m east, ${state.selectedLocation.y.toFixed(1)} m north`;
+  const form = $("#excavationForm");
+  if (dangle !== 0) {
+    let angle = (Number(form.elements.angle.value) || 0) + dangle;
+    while (angle > 180) angle -= 360;
+    while (angle < -180) angle += 360;
+    form.elements.angle.value = String(angle);
+  }
+  runExcavationCheck();
+});
 
 function exportSummary() {
   if (!state.resultSet) return;
@@ -1438,7 +1585,19 @@ document.querySelectorAll(".mode-button").forEach((button) => {
   button.addEventListener("click", () => updateMode(button.dataset.mode));
 });
 
-$("#excavateButton").addEventListener("click", () => openDialog(dialogs.excavation));
+$("#excavateButton").addEventListener("click", () => {
+  const preview = readExcavationFormDimensions();
+  if (preview) {
+    const screening = screenExcavationWithContext(preview, {
+      syntheticBuildings: scene.buildings,
+      reviewedImports: scene.getReviewedImportRecords(),
+      simulationRenderResult: scene.result,
+      frameIndex: scene.frameIndex,
+    });
+    drawExcavationProfile(preview, screening);
+  }
+  openDialog(dialogs.excavation);
+});
 $("#rainButton").addEventListener("click", () => openDialog(dialogs.rainfall));
 $("#aboutButton").addEventListener("click", () => openDialog(dialogs.about));
 $("#importGeoJsonButton").addEventListener("click", () => openDialog(dialogs.geoJson));

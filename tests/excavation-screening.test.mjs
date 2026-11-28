@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STUDY } from "../src/model.js";
+import { STUDY, SYNTHETIC_ROAD_CORRIDORS, createSyntheticDrains, createSyntheticGrid } from "../src/model.js";
 import { createWgs84EnuFrame } from "../src/geodesy.js";
+import { runRainfallScenario } from "../src/scenario.js";
+import { createSyntheticRenderResult } from "../src/simulation-result.js";
 import { attestGeoJsonImportForSession, parseGeoJsonImport } from "../src/geospatial-import.js";
-import { screenExcavationWithContext } from "../src/excavation-screening.js";
+import { buildExcavationProfileDiagramData, screenExcavationWithContext } from "../src/excavation-screening.js";
 
 const SHA = "sha256:" + "c".repeat(64);
 const REVIEWED_AT = "2026-11-27T11:00:00.000Z";
@@ -69,4 +71,37 @@ test("excavation screening flags imported lines with declared or unknown accurac
   assert.equal(flagged.importedLayerOverlaps[0].depthKnown, false);
   assert.equal(flagged.uncertaintyIndicators.hasUnknownImportedAccuracy, true);
   assert.equal(flagged.uncertaintyIndicators.hasUnknownVerticalDepth, true);
+});
+
+test("excavation screening detects synthetic road corridor overlap, modeled water exposure, and profile diagram data", async () => {
+  const cells = createSyntheticGrid();
+  const run = await runRainfallScenario({
+    scenarioName: "Excavation wet test",
+    rainfallMm: 180,
+    durationHours: 2,
+    cells,
+    drains: createSyntheticDrains(false),
+  });
+  const renderResult = createSyntheticRenderResult(run.output, run.manifest, { cells });
+
+  const roadAndWetCut = { x: 18, y: -42, widthM: 2, lengthM: 12, depthM: 2.4, angleDeg: 0 };
+  const screening = screenExcavationWithContext(roadAndWetCut, {
+    syntheticRoadCorridors: SYNTHETIC_ROAD_CORRIDORS,
+    simulationRenderResult: renderResult,
+    frameIndex: renderResult.frames.length - 1,
+  });
+
+  assert.ok(screening.roadCorridorOverlaps.some((item) => item.id === "synthetic-corridor-s1"));
+  assert.equal(screening.surfaceWaterExposure.available, true);
+  assert.equal(screening.surfaceWaterExposure.runId, run.manifest.runId);
+  assert.ok(screening.surfaceWaterExposure.wetCellCount > 0);
+  assert.ok(screening.surfaceWaterExposure.peakWaterDepthM >= 0.004);
+  assert.equal(screening.surfaceWaterExposure.dewateringAdvisory, true);
+
+  const profile = buildExcavationProfileDiagramData(roadAndWetCut, screening);
+  assert.equal(profile.trenchDepthM, 2.4);
+  assert.equal(profile.trenchWidthM, 2);
+  assert.ok(profile.maxProfileDepthM >= 4);
+  assert.ok(profile.utilities.length >= 1);
+  assert.equal(profile.waterExposure.dewateringAdvisory, true);
 });
