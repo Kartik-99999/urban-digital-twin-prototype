@@ -7,6 +7,9 @@ export const DEFAULT_RENDERER_VISIBILITY_THRESHOLD_M = 0.004;
 const SYNTHETIC_ROUTING_WET_THRESHOLD_M = 0.0001;
 const SYNTHETIC_REPORTING_THRESHOLD_M = 0.05;
 
+// Only objects built, validated and recursively frozen in this module qualify.
+const verifiedSnapshots = new WeakSet();
+
 function assertObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(`${label} must be an object.`);
@@ -203,7 +206,9 @@ export function createSyntheticRenderResult(output, manifest, { cells = null } =
       ],
     },
   };
-  return deepFreeze(validateSimulationResult(renderResult));
+  deepFreeze(validateSimulationResult(renderResult));
+  verifiedSnapshots.add(renderResult);
+  return renderResult;
 }
 
 function validateOptionalFieldDescriptors(result, expectedValues) {
@@ -247,6 +252,7 @@ function validateOptionalFieldDescriptors(result, expectedValues) {
 
 /** Validate and return a renderer-safe result without coercing units or coordinate metadata. */
 export function validateSimulationResult(result) {
+  if (verifiedSnapshots.has(result)) return result;
   assertObject(result, "simulation result");
   if (result.format !== SIMULATION_RESULT_FORMAT || result.version !== SIMULATION_RESULT_VERSION) {
     throw new TypeError("Unsupported simulation result format or version.");
