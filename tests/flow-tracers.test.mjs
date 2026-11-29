@@ -81,3 +81,15 @@ test("tracers advect downstream, respect the time-lapse factor and are determini
   a.setField(result, 0);
   assert.equal(a.particles, before);
 });
+
+test("trail resampling returns a fixed count of distinct, evenly spaced points", async () => {
+  const { resampleTrail } = await import("../src/flow-tracers.js");
+  const points = resampleTrail([[0, 0], [3, 0], [3, 4]], 8);
+  assert.equal(points.length, 8);
+  assert.deepEqual(points[0], [0, 0]);
+  assert.deepEqual(points[7], [3, 4]);
+  const steps = points.slice(1).map((point, index) => Math.hypot(point[0] - points[index][0], point[1] - points[index][1]));
+  for (const step of steps) assert.ok(Math.abs(step - 1) < 1e-9, "7 m path in 7 equal steps");
+  assert.equal(resampleTrail([[1, 1]], 8), null);
+  assert.equal(resampleTrail([[1, 1], [1, 1]], 8), null);
+});

@@ -22,7 +22,7 @@ import {
 } from "./water-grid-renderer.js";
 import { createNeighborhoodArchitecture, createArchitecturePrimitive, paintNeighborhoodArchitecture } from "./neighborhood-architecture.js";
 import { RenderPassMetrics } from "./render-metrics.js";
-import { FlowTracers } from "./flow-tracers.js";
+import { FlowTracers, resampleTrail } from "./flow-tracers.js";
 import {
   nearestStreetEntrance,
   computeSurfaceWetness,
@@ -1374,15 +1374,24 @@ export class MapScene {
       this.viewer.scene.requestRender();
       return;
     }
+    const vertexCount = this.flowTracers.settings.trailPoints;
     if (!this.flowTracerCollection) {
       this.flowTracerCollection = this.viewer.scene.primitives.add(new Cesium.PolylineCollection());
       const color = Cesium.Color.fromCssColorString("#dffcff").withAlpha(0.7);
+      // Every polyline keeps the same vertex count, so per-frame updates rewrite
+      // positions instead of rebuilding the collection's vertex arrays.
+      const initial = Array.from({ length: vertexCount }, (_, index) => new Cesium.Cartesian3(index, 0, 0));
+      this.flowTracerScratch = [];
       for (let index = 0; index < this.flowTracers.settings.count; index += 1) {
         this.flowTracerCollection.add({
           show: false,
           width: 2,
-          positions: [Cesium.Cartesian3.ZERO, Cesium.Cartesian3.UNIT_X],
+          positions: initial,
           material: Cesium.Material.fromType("Color", { color }),
+        });
+        this.flowTracerScratch.push({
+          flat: new Array(vertexCount * 3).fill(0),
+          positions: Array.from({ length: vertexCount }, () => new Cesium.Cartesian3()),
         });
       }
     }
@@ -1391,17 +1400,20 @@ export class MapScene {
     for (let index = 0; index < this.flowTracerCollection.length; index += 1) {
       const polyline = this.flowTracerCollection.get(index);
       const particle = particles[index];
-      if (!particle?.active || particle.trail.length < 2) {
-        polyline.show = false;
+      const points = particle?.active ? resampleTrail(particle.trail, vertexCount) : null;
+      if (!points) {
+        if (polyline.show) polyline.show = false;
         continue;
       }
-      const flat = [];
-      for (const [east, north] of particle.trail) {
-        const [longitude, latitude] = localToDegrees(east, north);
-        flat.push(longitude, latitude, 0.2);
+      const scratch = this.flowTracerScratch[index];
+      for (let point = 0; point < vertexCount; point += 1) {
+        const [longitude, latitude] = localToDegrees(points[point][0], points[point][1]);
+        scratch.flat[point * 3] = longitude;
+        scratch.flat[point * 3 + 1] = latitude;
+        scratch.flat[point * 3 + 2] = 0.2;
       }
-      polyline.positions = Cesium.Cartesian3.fromDegreesArrayHeights(flat);
-      polyline.show = true;
+      polyline.positions = Cesium.Cartesian3.fromDegreesArrayHeights(scratch.flat, Cesium.Ellipsoid.WGS84, scratch.positions);
+      if (!polyline.show) polyline.show = true;
     }
     this.viewer.scene.requestRender();
   }

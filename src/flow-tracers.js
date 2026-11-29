@@ -187,3 +187,30 @@ export class FlowTracers {
     return this.particles.filter((particle) => particle.active && particle.trail.length > 1);
   }
 }
+
+/**
+ * Resample a trail to exactly `count` points evenly spaced by arc length, or
+ * return null for a trail too short to draw. A fixed point count lets a renderer
+ * update vertex positions without reallocating its buffers.
+ */
+export function resampleTrail(trail, count) {
+  if (!Array.isArray(trail) || trail.length < 2 || count < 2) return null;
+  const cumulative = [0];
+  for (let index = 1; index < trail.length; index += 1) {
+    cumulative.push(cumulative[index - 1] + Math.hypot(trail[index][0] - trail[index - 1][0], trail[index][1] - trail[index - 1][1]));
+  }
+  const total = cumulative[cumulative.length - 1];
+  if (!(total > 1e-6)) return null;
+  const points = [];
+  let segment = 1;
+  for (let index = 0; index < count; index += 1) {
+    const distance = total * index / (count - 1);
+    while (segment < trail.length - 1 && cumulative[segment] < distance) segment += 1;
+    const span = cumulative[segment] - cumulative[segment - 1];
+    const t = span > 0 ? (distance - cumulative[segment - 1]) / span : 0;
+    const [e0, n0] = trail[segment - 1];
+    const [e1, n1] = trail[segment];
+    points.push([e0 + (e1 - e0) * t, n0 + (n1 - n0) * t]);
+  }
+  return points;
+}
