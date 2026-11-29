@@ -1117,3 +1117,14 @@ Branch `engineering/solver-backed-pilot`, from `main` at `ec2215f` (PR #1 merged
 ### Next engineering objective
 
 Couple the pilot surface to a SWMM network at the same 12 inlets (weir/orifice exchange with surcharge) using the verified storage-exchange pattern, and replace the capacity sinks in the precomputed results; then extend the catalogue to the other hyetographs.
+
+### Pre-landing review fixes (same day)
+
+A `/review` pass (seven specialist readers plus an adversarial reader; Codex unavailable because its configured model is not supported for the account) found one blocking defect and a set of smaller ones. All were fixed and re-verified:
+
+- **Blocking:** after viewing one case in ANUGA, running or loading any other storm rendered the previous case's solver records in the report, consequence graph and export, and kept them if the new inputs had no solver case. Solver state is now reset when the result set is replaced; a Chromium journey covers the transition.
+- **Verification gaps:** the cross-platform comparer now checks velocity components (0.05 m/s, fixed before the first hosted run) and refuses mismatched frame or cell counts; a Python unit test proves it exits 1 on depth or velocity drift. The non-negativity check now inspects ANUGA's raw `stage − bed` before output clamping (the minimum is exactly 0.0 m in all three cases); the regenerated results are numerically identical to the earlier files. The refinement comparison now requires three meshes. The street-height regression asserts the camera collision flag directly and was shown to fail with the fix removed.
+- **Robustness:** the browser validates every payload field it reads (ledger, checks, lake-at-rest, solver identity, positive per-component scales), decodes north velocity with its own scale, revalidates cached files, times out after 20 s, retries a failed catalogue on the next run, fetches baseline and branch in parallel and decodes each verified file once. Solver run records carry their own manifest version and the screening model's residual sign convention.
+- **Interface:** the panel's run ID follows the selected producer, the report toggle keeps keyboard focus, the corridor speed reads "peak cell-mean", the Water note discloses the 100× streak time-lapse, "−0.0%" no longer appears, and table values keep their units on one line.
+- **Rendering:** tracer polylines now keep a fixed vertex count. App-driven p95 was 19.8–20.8 ms in three later runs against 28.0 ms in the single earlier run; effective rates (54–55 fps) are within run-to-run variation. Intervals of 90–130 ms also occur without tracers, so they are not attributed to them. [Report](../../benchmarks/reports/rendering-apple-m4-2026-11-29-fixed-vertex.json)
+- Tests: `npm test` **189/189**; Python unit tests 8 OK; Playwright **10/10**.
