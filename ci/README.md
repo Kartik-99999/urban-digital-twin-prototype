@@ -7,6 +7,7 @@ The Engineering checks workflow runs for pull requests, pushes to main and manua
 | Node regression | Runs the repository's `npm test` on 18.20.8, 22.22.0 and 24.11.1. Node 18 needs `NODE_OPTIONS=--experimental-global-webcrypto` for the browser-compatible SHA-256 implementation. |
 | Verification | Checks tracked JavaScript, Python and shell syntax, runs ShellCheck, discovers Python regression tests, compiles every Draft 2020-12 schema and validates actual baseline and branched exports. The analytical artifact records the result, error stream, commit and Node version. |
 | Browser | Uses the separate `e2e` lockfile, a pinned Cesium package and Playwright Chromium. Journey screenshots and measurements are uploaded from `e2e/test-results`. |
+| Scientific (pilot) | `scientific.yml` job `pilot-surface` installs the hashed ANUGA lock, recomputes each catalogued pilot case on Linux and compares it with the committed browser result (5 mm per cell, 1 m³ storage and capture). |
 | Document intake | Generates a synthetic PDF on macOS 15 and exercises PDFKit extraction, source fingerprints, authorization and output protection. The existing smoke script reports a specific Vision model-cache permission failure as an OCR skip. |
 
 To reproduce the verification job from the repository root on Linux, install Node 22.22.0, Python 3.12 and ShellCheck, then run:

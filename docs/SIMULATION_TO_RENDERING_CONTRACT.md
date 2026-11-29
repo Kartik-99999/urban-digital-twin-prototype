@@ -1,6 +1,6 @@
 # Simulation-to-rendering data contract
 
-**Status:** implemented for the existing synthetic raster model only. External ANUGA/SWMM adapters, mesh fields, network fields, and physical solver coupling remain unimplemented.
+**Status:** implemented for the synthetic raster model and for precomputed ANUGA surface results aggregated to the same raster (see *External solver producer* below). Mesh fields, network fields, live solver execution and physical coupling in the browser remain unimplemented.
 
 ## Boundary and authority
 
@@ -101,3 +101,17 @@ No external solver is installed, and no ANUGA/SWMM output has been produced in t
 - [`anuga_drainage` volume audit](https://anuga-drainage.readthedocs.io/en/latest/diagnostics.html) separates surface, pipe, and coupling residuals and documents timestep ordering.
 
 The first implementation target is an exporter for a locally generated, verified minimal coupled result; its exact storage format should be selected after measuring that artifact and the renderer's memory/performance needs.
+
+
+## External solver producer (implemented)
+
+`benchmarks/anuga/pilot_surface.py --result` writes `urban-external-solver-result` v1: case ID and file hash, solver case key, grid fingerprint, solver/platform versions, aggregation rules, integer-quantised frames (depth 10⁻⁵ m, velocity 10⁻⁴ m/s), the full volume ledger, per-inlet capture and the run's own checks. `scripts/build-solver-catalog.mjs` fingerprints each file into `catalog.json`.
+
+In the browser, `src/solver-results.js`:
+
+1. matches a run only when SHA-256 of its manifest's `inputs.rainfall`, `inputs.grid`, `inputs.drainage` and output interval equals a catalogued `solverCaseKey`;
+2. refuses a file whose byte length or SHA-256 differs from the catalogue, whose case key differs, or whose own checks failed;
+3. refuses it if the live synthetic grid's fingerprint differs from the solver's input grid;
+4. decodes it into `urban-simulation-result` v2 with `producerKind: "external-solver"`, `fields.velocity.available: true`, derived stage from the shared bed, and quality metadata stating that inputs are synthetic and uncalibrated; the result is validated once, frozen and registered as a verified snapshot.
+
+A solver run record reuses the browser run's inputs verbatim and takes every output metric from the solver ledger or decoded frames. Flow tracers (`src/flow-tracers.js`) read only these velocity fields; they interpolate between wet cell centres, never extrapolate, and are a declared 100× time-lapse of one frame.

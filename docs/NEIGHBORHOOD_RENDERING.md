@@ -10,6 +10,7 @@ The synthetic neighborhood uses 30 deterministic building footprints from the ex
 | Streets, crossings, traffic, street furniture and planting | Existing original deterministic `src/pilot-streetscape.js` presets | Project source. Positions and dimensions are illustrative. |
 | Basemap raster | Interactive OpenStreetMap tile service with in-view attribution. Partial tile outages leave the local Cesium scene available. | Existing service policy and attribution apply. See [OpenStreetMap's tile policy](https://operations.osmfoundation.org/policies/tiles/) and [attribution terms](https://www.openstreetmap.org/copyright). |
 | Water display | Source depth, derived/published relative stage or branch depth difference for the active result frame | Inherits input provenance. Raster cells express field values on the source lattice. Decorative materials carry no hydraulic parameters. |
+| Flow tracers | Original code in `src/flow-tracers.js`; particles advected through solver-emitted velocity at a declared 100× time-lapse | Project source. Appear only for results that carry velocity (currently the precomputed ANUGA catalogue); never for the screening model. |
 
 ## Rendering and editing
 
@@ -22,3 +23,7 @@ The two-point trench interaction uses the same local start coordinate for the ma
 ## Browser verification and scope
 
 Chromium 141 with Cesium 1.147.0 rendered the revised overview and street entry in the Playwright journey. At 1280 × 800 CSS pixels, one headless ANGLE SwiftShader run measured a 14.5 ms median main-thread render pass and a 1,164 ms median interval between requested street frames over 24 intervals (0.84 effective frames/s). Transparent local test tiles isolate the 3D display from the public basemap. This configuration rendered the buildings and roads but was too slow for comfortable continuous movement. Representative device GPU measurements and further scene-density and material work are outstanding. This scene is a procedural rendering milestone, with no claim of photorealism or measured local building geometry.
+
+## Measured GPU rendering, 29 November 2026
+
+`e2e/rendering.perf.mjs` (run with `npx playwright test -c playwright.gpu.config.mjs` in `e2e/`) repeats one journey on the host GPU and on SwiftShader: aerial view, ANUGA water with animated flow tracers, then street level. On an Apple M4 through ANGLE Metal (headless Chromium 141, 1280 × 800, DPR 1, transparent local tiles) the median interval between Cesium renders was 16.6 ms for the aerial view and street level (60 effective fps) and 16.7 ms with 640 animated tracers over ANUGA water (55.7 fps, p95 28 ms). SwiftShader on the same machine gave 5.3, 5.0 and 3.8 fps. The 60 Hz frame cadence caps these intervals, so they show headroom only down to that limit; GPU time was not measured. A visible Retina window (DPR 2) or a lower-end GPU will differ. [Report](../benchmarks/reports/rendering-apple-m4-2026-11-29.json)
