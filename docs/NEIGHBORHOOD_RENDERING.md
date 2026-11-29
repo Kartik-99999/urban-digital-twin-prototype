@@ -27,3 +27,7 @@ Chromium 141 with Cesium 1.147.0 rendered the revised overview and street entry 
 ## Measured GPU rendering, 29 November 2026
 
 `e2e/rendering.perf.mjs` (run with `npx playwright test -c playwright.gpu.config.mjs` in `e2e/`) repeats one journey on the host GPU and on SwiftShader: aerial view, ANUGA water with animated flow tracers, then street level. On an Apple M4 through ANGLE Metal (headless Chromium 141, 1280 × 800, DPR 1, transparent local tiles) the median interval between Cesium renders was 16.6 ms for the aerial view and street level (60 effective fps) and 16.7 ms with 640 animated tracers over ANUGA water (55.7 fps, p95 28 ms). SwiftShader on the same machine gave 5.3, 5.0 and 3.8 fps. The 60 Hz frame cadence caps these intervals, so they show headroom only down to that limit; GPU time was not measured. A visible Retina window (DPR 2) or a lower-end GPU will differ. [Report](../benchmarks/reports/rendering-apple-m4-2026-11-29.json)
+
+## Mapped footprints and the massing toggle
+
+Reviewing **Chennai pilot buildings** adds 51 whole OSM footprints (ODbL, reference only) with explicit outlines. The **▦** scene control hides the synthetic massing: the generated buildings disappear from Cesium and the canvas fallback, and first-person navigation collides with the mapped footprints instead. Excavation setbacks, water and every calculation keep using the synthetic grid, which the interface continues to label. OSM records no heights for these footprints, so they are drawn flat rather than extruded to an estimate.
