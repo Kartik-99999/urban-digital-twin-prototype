@@ -52,15 +52,25 @@ export function gridArrays(cells) {
   };
 }
 
+// Elevations come from Math.exp/sin/cos, whose last bit can differ between
+// JavaScript engines (Chrome 158 and Node 24 disagree by 8.9e-16 m on one
+// cell). Fingerprint values at 1e-6 so engines agree; that is far finer than
+// any physical meaning of these synthetic inputs.
+export const GRID_FINGERPRINT_VERSION = "urban-grid-fingerprint-2";
+const FINGERPRINT_DECIMALS = 6;
+
 export async function computeGridFingerprint(cells) {
   const arrays = gridArrays(cells);
+  const rounded = Object.fromEntries(Object.entries(arrays)
+    .map(([key, values]) => [key, values.map((value) => value.toFixed(FINGERPRINT_DECIMALS))]));
   return "sha256:" + await sha256Hex(canonicalJson({
+    fingerprintVersion: GRID_FINGERPRINT_VERSION,
     rows: STUDY.rows,
     columns: STUDY.cols,
     cellSizeM: STUDY.cellSizeM,
     originEastM: -STUDY.extentM / 2,
     originNorthM: -STUDY.extentM / 2,
     rowOrder: "south-to-north",
-    ...arrays,
+    ...rounded,
   }));
 }

@@ -12,7 +12,7 @@
    "solverCaseKey": "sha256:d40eeebfd8403247a05cdfd1db1560eee67888d7b4c56da2078705a69f770521",
    "file": "baseline-150mm-3h-uniform.json",
    "bytes": 561002,
-   "sha256": "sha256:dfd784c3dc0c1c9bab7bb5e885946d6b41dbce9632306a4773fbc816340d43d3",
+   "sha256": "sha256:9ce7f222848ac8c9681be53f974fecfa103bad4ccacd3d44e56d3f68d196e3fa",
    "solver": {
     "solver": "ANUGA",
     "solverVersion": "4.2.0",
@@ -46,7 +46,7 @@
    "solverCaseKey": "sha256:40abf15ad47932aaf03e96b79bbf0df97b83c48591f45f0b9534dfaba28b26c5",
    "file": "central-crossing-blocked-150mm-3h-uniform.json",
    "bytes": 561172,
-   "sha256": "sha256:bdd62be33670b76a8644268ee4bc49e15748075be9e4bc213cf926665ed5270c",
+   "sha256": "sha256:5af8ed5dd13470daf18028f8783da7e84d6ce863afae2d32337e6a3211aa6ff6",
    "solver": {
     "solver": "ANUGA",
     "solverVersion": "4.2.0",
@@ -80,7 +80,7 @@
    "solverCaseKey": "sha256:e9b26fb95690df28a3436831e8f42a32aa441c8e627b99ec7486750ec278993c",
    "file": "two-virtual-drains-150mm-3h-uniform.json",
    "bytes": 560887,
-   "sha256": "sha256:ccb1441340c5788bbfe7becabaf824dcce1d431a59ba160c02d06b9ae8353405",
+   "sha256": "sha256:70194534853b127eeb062823dca62fde184b9f392a00688673914417dff998a9",
    "solver": {
     "solver": "ANUGA",
     "solverVersion": "4.2.0",

@@ -78,6 +78,16 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
   await page.keyboard.press("Escape");
   await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
   expect(await collisionDetection()).toBe(true);
+  // The non-animated exit (reset view; also renderer fallback) must restore collision
+  // detection and end at an aerial pose. Street mode hides the control, so invoke its handler
+  // directly. The reset replaces the view in the same tick, so no transient clamp is observable here.
+  await page.locator("#streetMode").click();
+  await expect.poll(() => page.evaluate(
+    () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
+  await page.evaluate(() => document.querySelector("#resetView").click());
+  await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
+  expect(await collisionDetection()).toBe(true);
+  expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeGreaterThan(100);
   await page.locator("#lightingToggle").click();
   await expect(page.locator("#lightingToggle")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);

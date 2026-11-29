@@ -514,16 +514,20 @@ export class MapScene {
       if (this.previousCameraInputState !== null) {
         this.viewer.scene.screenSpaceCameraController.enableInputs = this.previousCameraInputState;
       }
+      const cartographic = this.viewer.camera.positionCartographic;
+      const aerial = {
+        destination: window.Cesium.Cartesian3.fromRadians(cartographic.longitude, cartographic.latitude, 150),
+        orientation: { heading: this.viewer.camera.heading, pitch: radians(-48), roll: 0 },
+      };
+      if (!animate && !this.fallbackVisible) {
+        // Lift the eye before collision detection returns, or Cesium's 130 m clamp jerks it upward.
+        this.viewer.camera.setView(aerial);
+      }
       if (this.previousCollisionDetection !== null && this.previousCollisionDetection !== undefined) {
         this.viewer.scene.screenSpaceCameraController.enableCollisionDetection = this.previousCollisionDetection;
       }
       if (animate && !this.fallbackVisible) {
-        const cartographic = this.viewer.camera.positionCartographic;
-        this.viewer.camera.flyTo({
-          destination: window.Cesium.Cartesian3.fromRadians(cartographic.longitude, cartographic.latitude, 150),
-          orientation: { heading: this.viewer.camera.heading, pitch: radians(-48), roll: 0 },
-          duration: 1,
-        });
+        this.viewer.camera.flyTo({ ...aerial, duration: 1 });
       }
       this.viewer.scene.requestRender();
     }
