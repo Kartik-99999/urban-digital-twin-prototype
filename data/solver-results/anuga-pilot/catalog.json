@@ -12,7 +12,7 @@
    "solverCaseKey": "sha256:d40eeebfd8403247a05cdfd1db1560eee67888d7b4c56da2078705a69f770521",
    "file": "baseline-150mm-3h-uniform.json",
    "bytes": 561002,
-   "sha256": "sha256:61fd96fae5a7b553a32eb9f3cfde63d8e73b372fd976b458e4643dc8661a0e2c",
+   "sha256": "sha256:dfd784c3dc0c1c9bab7bb5e885946d6b41dbce9632306a4773fbc816340d43d3",
    "solver": {
     "solver": "ANUGA",
     "solverVersion": "4.2.0",
@@ -33,7 +33,7 @@
     "operatorsMatchSolverIntegral": true,
     "inletsWithinCapacity": true,
     "infiltrationWithinCapacity": true,
-    "finiteNonNegativeDepths": true
+    "nonNegativeSolverDepths": true
    },
    "lakeAtRestPassed": true,
    "finalStorageM3": 7738.00839821172,
@@ -46,7 +46,7 @@
    "solverCaseKey": "sha256:40abf15ad47932aaf03e96b79bbf0df97b83c48591f45f0b9534dfaba28b26c5",
    "file": "central-crossing-blocked-150mm-3h-uniform.json",
    "bytes": 561172,
-   "sha256": "sha256:54cf7585b994f46976d4bb5382a1cc75fe403a344d71cf3e1018638c8b68e36e",
+   "sha256": "sha256:bdd62be33670b76a8644268ee4bc49e15748075be9e4bc213cf926665ed5270c",
    "solver": {
     "solver": "ANUGA",
     "solverVersion": "4.2.0",
@@ -67,7 +67,7 @@
     "operatorsMatchSolverIntegral": true,
     "inletsWithinCapacity": true,
     "infiltrationWithinCapacity": true,
-    "finiteNonNegativeDepths": true
+    "nonNegativeSolverDepths": true
    },
    "lakeAtRestPassed": true,
    "finalStorageM3": 7906.464214291325,
@@ -80,7 +80,7 @@
    "solverCaseKey": "sha256:e9b26fb95690df28a3436831e8f42a32aa441c8e627b99ec7486750ec278993c",
    "file": "two-virtual-drains-150mm-3h-uniform.json",
    "bytes": 560887,
-   "sha256": "sha256:85d90a5b9a4ecafaa5a857eb4ce3757825717fe0a2ef4f77521e76c525110e7d",
+   "sha256": "sha256:ccb1441340c5788bbfe7becabaf824dcce1d431a59ba160c02d06b9ae8353405",
    "solver": {
     "solver": "ANUGA",
     "solverVersion": "4.2.0",
@@ -101,7 +101,7 @@
     "operatorsMatchSolverIntegral": true,
     "inletsWithinCapacity": true,
     "infiltrationWithinCapacity": true,
-    "finiteNonNegativeDepths": true
+    "nonNegativeSolverDepths": true
    },
    "lakeAtRestPassed": true,
    "finalStorageM3": 7569.442509050417,

@@ -37,7 +37,7 @@ def order(e_coarse, e_fine, ratio=2.0):
 
 def main():
     out, *pairs = sys.argv[1:]
-    if len(pairs) < 4 or len(pairs) % 2:
+    if len(pairs) < 6 or len(pairs) % 2:
         raise SystemExit(__doc__)
     runs = []
     for report_path, fields_path in zip(pairs[::2], pairs[1::2]):
@@ -86,7 +86,8 @@ def main():
         }
     checks = {
         "allRunsPassed": all(m["passed"] and m["lakeAtRestPassed"] for m in metrics),
-        "successiveFinalL1DifferencesDecrease": all(b < a for a, b in zip(l1, l1[1:])) if len(l1) > 1 else None,
+        # Three meshes are the minimum for a trend; fewer cannot pass.
+        "successiveFinalL1DifferencesDecrease": len(l1) >= 2 and all(b < a for a, b in zip(l1, l1[1:])),
     }
     report = {
         "benchmark": "anuga-pilot-mesh-refinement",
@@ -95,7 +96,7 @@ def main():
         "pythonVersion": runs[0][0]["pythonVersion"], "platform": runs[0][0]["platform"],
         "acceptance": "Successive final-frame L1 depth-volume differences decrease with refinement; every run closes its volume ledger and passes lake-at-rest.",
         "runs": metrics, "successive": successive, "observedOrder": observed,
-        "checks": checks, "passed": all(v is not False for v in checks.values()),
+        "checks": checks, "passed": all(checks.values()),
         "scope": "Discretisation sensitivity for one synthetic case with piecewise-constant 8 m inputs. It is not validation against observations, and cell-scale bed steps are part of the modeled problem.",
     }
     with open(out, "w") as handle:

@@ -173,9 +173,13 @@ def run(case, refinement):
     step = case["output"]["intervalSeconds"]
     frames, ledger = [], []
     peak_depth = np.zeros(cell_count)
+    min_raw_depth = float("inf")
     started = time.perf_counter()
     internal_steps = 0
     for t in domain.evolve(yieldstep=step, finaltime=final_time):
+        # Inspect ANUGA's own stage - bed before cell_fields clamps it for output.
+        raw = domain.quantities["stage"].centroid_values - domain.quantities["elevation"].centroid_values
+        min_raw_depth = min(min_raw_depth, float(raw.min()))
         depth, u, v = cell_fields(domain, cell_of_triangle, cell_count, cell_area)
         if not (np.isfinite(depth).all() and np.isfinite(u).all() and np.isfinite(v).all()):
             raise ValueError(f"Non-finite solver state at {t} s")
@@ -219,14 +223,14 @@ def run(case, refinement):
             for item in ledger) <= VOLUME_TOLERANCE_M3,
         "inletsWithinCapacity": capacity_ok,
         "infiltrationWithinCapacity": infiltration_ok,
-        "finiteNonNegativeDepths": all(float(f["depth"].min()) >= 0.0 for f in frames),
+        "nonNegativeSolverDepths": min_raw_depth >= -1e-9,
     }
     return {
         "solver": "ANUGA", "solverVersion": solver_version, "flowAlgorithm": domain.get_flow_algorithm(),
         "pythonVersion": platform.python_version(), "numpyVersion": np.__version__,
         "platform": platform.platform(), "parallelProcesses": anuga.numprocs,
         "refinement": refinement, "triangles": int(len(domain.areas)), "domainAreaM2": domain_area,
-        "internalSteps": int(internal_steps), "wallClockSeconds": elapsed,
+        "internalSteps": int(internal_steps), "wallClockSeconds": elapsed, "minimumRawCentroidDepthM": min_raw_depth,
         "expectedRainfallVolumeM3": expected_rain,
         "inletSinks": [{k: s[k] for k in ("cellIndex", "inletIds", "capacityM3s")}
                        | {"capturedM3": -float(s["operator"].get_total_applied_volume())} for s in sinks],

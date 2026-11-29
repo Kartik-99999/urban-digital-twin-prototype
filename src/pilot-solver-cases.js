@@ -114,7 +114,7 @@ export async function buildPilotSolverCases() {
         representation: "capacity sink over the containing 8 m cell; no pipe network",
       })),
       boundary: "closed (reflective) on all four edges, matching the browser model",
-      output: { intervalSeconds: 300, finalTimeSeconds: EVENT.durationHours * 3600 },
+      output: { intervalSeconds: manifest.model.time_step_minutes * 60, finalTimeSeconds: EVENT.durationHours * 3600 },
     });
   }
   return cases;
