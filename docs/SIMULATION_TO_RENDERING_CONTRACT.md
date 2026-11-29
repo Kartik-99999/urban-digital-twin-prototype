@@ -110,7 +110,7 @@ The first implementation target is an exporter for a locally generated, verified
 In the browser, `src/solver-results.js`:
 
 1. matches a run only when SHA-256 of its manifest's `inputs.rainfall`, `inputs.grid`, `inputs.drainage` and output interval equals a catalogued `solverCaseKey`;
-2. refuses a file whose byte length or SHA-256 differs from the catalogue, whose case key differs, or whose own checks failed;
+2. refuses a file whose byte length or SHA-256 differs from the catalogue, whose case key differs, or whose own checks failed. The catalogue is itself fetched from the same origin and is not pinned in shipped code, so this detects corruption, caching errors and partial deploys, not a coordinated rewrite of both catalogue and result;
 3. refuses it if the live synthetic grid's fingerprint differs from the solver's input grid;
 4. decodes it into `urban-simulation-result` v2 with `producerKind: "external-solver"`, `fields.velocity.available: true`, derived stage from the shared bed, and quality metadata stating that inputs are synthetic and uncalibrated; the result is validated once, frozen and registered as a verified snapshot.
 
