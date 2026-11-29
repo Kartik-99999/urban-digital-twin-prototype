@@ -1,0 +1,4 @@
+# Byte-verified artifacts: the browser and CI compare these files' exact SHA-256,
+# so line-ending conversion on checkout (e.g. core.autocrlf) must never touch them.
+data/solver-results/** -text
+benchmarks/anuga/pilot-cases/*.json -text
