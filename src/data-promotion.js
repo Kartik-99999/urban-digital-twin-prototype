@@ -34,7 +34,7 @@ export function assessLayerPromotion(importRecord) {
       metadata.userAttestedAuthorized ? "user attested local display" : "not attested",
       "Confirm local display rights in the review step."),
     criterion("license-identified", "License identified",
-      !UNRESOLVED_LICENSES.test(String(metadata.license || "").trim()),
+      String(metadata.license ?? "").trim() !== "" && !UNRESOLVED_LICENSES.test(String(metadata.license).trim()),
       metadata.license || "none",
       "Record the dataset's actual license."),
     criterion("license-permits-modelling", "License review permits modelling and derived outputs",

@@ -49,4 +49,10 @@ test("undocumented imports are blocked with a remedy for every unmet criterion",
     if (item.status === "unmet") assert.ok(item.remedy, `${item.id} needs a remedy`);
   }
   assert.throws(() => assessLayerPromotion(null), TypeError);
+  const licenseOf = (license) => assessLayerPromotion({ metadata: { layerName: "x", license } })
+    .criteria.find((item) => item.id === "license-identified").status;
+  for (const missing of [undefined, null, "", "   ", "Unspecified", "license review required"]) {
+    assert.equal(licenseOf(missing), "unmet", `license ${JSON.stringify(missing)} must not count as identified`);
+  }
+  assert.equal(licenseOf("ODbL-1.0"), "met");
 });
