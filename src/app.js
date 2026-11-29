@@ -514,6 +514,13 @@ function updateProducerControls() {
   }
 }
 
+// Solver records belong to one result set; drop them before a new set renders.
+function invalidateSolverResults() {
+  solverToken += 1;
+  state.solver = { status: "checking", message: "", baseline: null, branch: null, entries: null };
+  state.producer = "screening";
+}
+
 async function attachSolverResults() {
   const token = ++solverToken;
   const set = state.resultSet;
@@ -814,6 +821,7 @@ function renderImportedGeoJsonLayers() {
 
 function loadHistoryRecord(record) {
   state.resultSet = { baseline: record.baseline, branch: record.branch || null };
+  invalidateSolverResults();
   state.activeScenario = record.branch && record.activeScenario === "branch" ? "branch" : "baseline";
   state.currentRunRecord = state.resultSet[state.activeScenario];
   state.currentResult = state.currentRunRecord.output;
@@ -1367,6 +1375,7 @@ async function runRainfallScenario() {
       })
       : null;
     state.resultSet = { baseline, branch };
+    invalidateSolverResults();
     state.activeScenario = branch ? "branch" : "baseline";
     state.currentRunRecord = branch || baseline;
     state.currentResult = state.currentRunRecord.output;

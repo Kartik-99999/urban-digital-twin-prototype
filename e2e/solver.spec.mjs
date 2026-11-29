@@ -108,3 +108,17 @@ test("inputs without a precomputed case stay on the screening model and say so",
   await expect(page.locator("#timelineTitle")).toHaveText(/^Rainfall screening/);
   expect(errors).toEqual([]);
 });
+
+test("an unmatched rerun after an ANUGA view drops the previous solver output", async ({ page }) => {
+  const errors = await openScene(page, "fallback");
+  await page.evaluate(() => history.replaceState(null, "", "/?producer=solver"));
+  await page.reload();
+  await runStorm(page);
+  await expect(page.locator("#reportEyebrow")).toHaveText(/ANUGA 2D SOLVER OUTPUT/);
+  await page.locator("#reportClose").click();
+  await runStorm(page, { totalMm: "120" });
+  await expect(page.locator("#reportSolver")).toHaveAttribute("data-status", "no-match");
+  await expect(page.locator("#reportEyebrow")).toHaveText(/SCREENING OUTPUT/);
+  await expect(page.locator("#reportConsequences")).toContainText("Depths: synthetic screening model.");
+  expect(errors).toEqual([]);
+});
