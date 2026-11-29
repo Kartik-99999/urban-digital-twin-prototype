@@ -26,6 +26,12 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
   await expect.poll(() => page.evaluate(
     () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height
   )).toBeLessThan(3);
+  // Regression: the aerial controller's 130 m collision clamp must not own the street camera.
+  const collisionDetection = () => page.evaluate(
+    () => window.__urbanTwinRenderMetrics.scene.screenSpaceCameraController.enableCollisionDetection);
+  expect(await collisionDetection()).toBe(false);
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
   const before = await cameraPosition();
   await page.keyboard.down("w");
   try { await expect.poll(cameraPosition).not.toEqual(before); }
@@ -68,8 +74,10 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
     };
   });
   await saveJson(info, "street-performance", { browser: browser.version(), ...measurements });
+  expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
   await page.keyboard.press("Escape");
   await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
+  expect(await collisionDetection()).toBe(true);
   await page.locator("#lightingToggle").click();
   await expect(page.locator("#lightingToggle")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
@@ -87,9 +95,25 @@ test("display the reviewed Chennai road extract and render a calculated water fr
   await page.locator("#geoJsonRightsConfirmed").check();
   await page.locator("#addGeoJsonLayer").click();
   await expect(page.locator("#geoJsonStatus")).toContainText("Added 20 visual features");
+  await page.locator("#reviewPilotBuildings").click();
+  await expect(page.locator("#geoJsonReviewSummary")).toContainText("51");
+  await expect(page.locator("#addGeoJsonLayer")).toBeDisabled();
+  await page.locator("#geoJsonRightsConfirmed").check();
+  await page.locator("#addGeoJsonLayer").click();
+  await expect(page.locator("#geoJsonStatus")).toContainText("Added 51 visual features");
   await page.locator("#cancelGeoJson").click();
   await expect(page.locator("#importedAttribution")).toContainText("OpenStreetMap");
   await screenshot(page, info, "reviewed-streets");
+  await page.locator("#massingToggle").click();
+  await expect(page.locator("#massingToggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#modeNote")).toContainText("reference only");
+  const obstacles = await page.evaluate(() => window.__urbanTwinStreetObstacles());
+  expect(obstacles.syntheticBuildingCount).toBe(0);
+  expect(obstacles.importedBuildingCount).toBeGreaterThan(40);
+  await page.waitForTimeout(500);
+  await screenshot(page, info, "mapped-footprints");
+  await page.locator("#massingToggle").click();
+  expect((await page.evaluate(() => window.__urbanTwinStreetObstacles())).syntheticBuildingCount).toBeGreaterThan(0);
 
   await page.locator("#rainButton").click();
   await page.locator("#runRain").click();

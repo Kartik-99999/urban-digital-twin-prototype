@@ -116,6 +116,24 @@ Raw SWMM results report zero flooded volume, successful routing convergence at e
 
 For an already installed `runswmm`, set `SWMM_RUNSWMM` and run `scripts/run-swmm-smoke.sh`. The optional `SWMM_OUTPUT_DIR` selects a fresh destination. No external solver is invoked by the browser.
 
+## ANUGA on the browser's pilot inputs, 29 November 2026
+
+The standalone fixtures above use their own idealised domains. This run gives ANUGA the browser's actual synthetic problem: the 32 × 32, 8 m elevation grid, its two land-cover classes (Manning n 0.025 / 0.075, infiltration 1.8 / 13.5 mm/h), the twelve synthetic inlets at 0.008 m³/s each and the six-interval hyetograph. `scripts/export-pilot-solver-cases.mjs` writes these inputs from the interface's own functions to `benchmarks/anuga/pilot-cases/`; `node --test` fails if the committed cases drift from the model.
+
+`benchmarks/anuga/pilot_surface.py CASE OUT --refinement R` builds a rectangular cross mesh with R × R squares per input cell and sets bed and roughness at centroids, so bed, vertex and edge values stay piecewise constant on the 8 m cells at every R. Rain is one `Rate_operator`; infiltration is one negative `Rate_operator` per class, which ANUGA clamps to the available depth; each inlet cell is an `Inlet_operator` with negative discharge, which extracts at most the water present. All edges are reflective, matching the browser model. Results are aggregated to the 8 m cells as volume / area and momentum-weighted velocity (zero below 1 mm mean depth).
+
+Checks per run: every 300 s output time sampled; applied rain equals the forcing; closed boundary; ledger `storage − (rain + infiltration + inlet + boundary)` within 0.001 m³; operator totals equal ANUGA's fractional-step integral; no inlet or infiltration class exceeds its rate; finite non-negative depths; and lake-at-rest on the stepped bed (stage held at the 40th percentile of bed elevation, about 40 % of triangles wet, 120 s): stage deviation ≤ 10⁻⁸ m, speed ≤ 10⁻⁶ m/s, no volume change.
+
+| Triangles | Internal steps | Wall time (M4, 1 thread) | Inlet capture (m³) | Final storage (m³) | Peak cell depth (m) | Ledger residual (m³) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4,096 | 895 | 13 s | 1,013.65 | 7,735.02 | 1.3121 | ~10⁻⁹ |
+| 16,384 | 1,789 | 131 s | 1,010.66 | 7,738.01 | 1.3094 | ~10⁻⁹ |
+| 65,536 | 3,573 | 1,090 s | 1,004.52 | 7,744.15 | 1.3072 | ~10⁻⁹ |
+
+The acceptance criterion declared before execution, decreasing final-frame L1 depth differences between successive meshes, passes (103.2 → 84.0 m³; largest cell 12.1 → 7.7 mm). The observed order is low (≈ 0.3). Inlet capture does not converge over this range (order ≈ −1.0): capacity sinks on 8 m cells are supply-limited, so captured volume depends on how flow toward each sink is resolved. A network-coupled inlet with a head-dependent exchange law should replace them before capture is interpreted. [Refinement report](../benchmarks/reports/anuga-pilot-refinement-2026-11-29.json)
+
+The browser catalogue uses 16,384 triangles for three cases: the baseline, the two-virtual-drain preset and 100 % blockage of the central-crossing inlets. On identical inputs the screening model captures 732 m³ (ANUGA 1,011 m³), retains 8,016 m³ (7,738 m³) and peaks at 0.84 m (1.31 m). The two virtual drains change ANUGA's peak by −1.1 cm and the screening model's by −0.08 cm. These are differences between two numerical treatments of one synthetic problem; neither is a flood prediction. The cross-platform job `pilot-surface` in `.github/workflows/scientific.yml` recomputes each case on Linux and compares it with the committed file: 5 mm per cell, 0.05 m/s per velocity component, 1 m³ for storage and capture, identical frame times and cell counts. Its first hosted run (PR #2) matched all three cases to one quantization step (10⁻⁵ m depth, 10⁻⁴ m/s velocity), with storage within 0.0002 m³. [Catalogue](../data/solver-results/anuga-pilot/catalog.json) · [Notice](../data/solver-results/NOTICE.md)
+
 ## Solver-neutral coupling accounting contract
 
 `src/coupling-ledger.js` now defines the accounting boundary for a future surface/network adapter; its input shape is recorded in `docs/schemas/coupled-step.schema.json`. It accepts each component's starting and ending stored volume, aggregated external inflows/outflows, the timestep interval, and individual exchanged volumes with one direction (`surface → network` or `network → surface`). A transfer is supplied once, then credited and debited equally by the ledger. It reports surface, network, and combined residuals per step and across an ordered run; it also flags time gaps and discontinuous storage handoffs.
@@ -131,4 +149,4 @@ The exchange terms cancel because each is counted on both sides. The ledger does
 
 ## Next scientific checks
 
-Extend independently reproducible coupling checks to overflow, wet/dry transitions, open boundaries and timestep/grid sensitivity. Continue comparing subsystem storage changes, realized exchange and native SWMM continuity. The current standalone and controlled storage cases precede any neighborhood calibration. The interactive rainfall screen still uses its documented synthetic producer.
+Couple the pilot surface to a SWMM network at the same inlets, replacing the capacity sinks. Extend independently reproducible coupling checks to overflow, wet/dry transitions, open boundaries and timestep/grid sensitivity. Continue comparing subsystem storage changes, realized exchange and native SWMM continuity. The current standalone and controlled storage cases precede any neighborhood calibration. The interactive rainfall screen still uses its documented synthetic producer.

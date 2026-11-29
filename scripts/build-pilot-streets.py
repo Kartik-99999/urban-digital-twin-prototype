@@ -1,39 +1,16 @@
 """Capture a bounded OSM street extract, or rebuild the exact pinned object versions."""
 import argparse
-from datetime import datetime, timezone
-import hashlib
 import json
 from pathlib import Path
-from urllib.request import Request, urlopen
-import xml.etree.ElementTree as ET
+
+from osm_pilot import BBOX, MAP_URL, digest, parse_xml, read_map_capture, serialize, versioned_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data/chennai-streets"
-BBOX = (80.2638, 13.0738, 80.2662, 13.0762)  # west, south, east, north
-API = "https://api.openstreetmap.org/api/0.6/"
-MAP_URL = API + "map?bbox=" + ",".join(map(str, BBOX))
 ROADS = {"primary", "secondary", "tertiary", "residential", "living_street",
          "unclassified", "primary_link", "secondary_link", "tertiary_link"}
-MAX_BYTES = 4_000_000
 LAYER_FILE = "pantheon-roads.geojson"
 LOCK_FILE = "osm-versions.json"
-
-
-def fetch(url):
-    req = Request(url, headers={"User-Agent": "urban-digital-twin-prototype/0.1 (bounded OSM pilot extract)"})
-    with urlopen(req, timeout=30) as response:
-        data = response.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ValueError("OSM response exceeds this pilot's 4 MB limit")
-    return data
-
-
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def serialize(data):
-    return (json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode()
 
 
 def selected(tags):
@@ -103,20 +80,6 @@ def build(ways, nodes):
     return serialize(collection), way_versions, node_versions
 
 
-def versioned_objects(kind, pins):
-    objects = {}
-    items = list(pins.items())
-    for i in range(0, len(items), 50):
-        group = items[i:i + 50]
-        ids = ",".join(f"{key}v{version}" for key, version in group)
-        xml = ET.fromstring(fetch(f"{API}{kind}s?{kind}s={ids}"))
-        for obj in xml.findall(kind):
-            objects[obj.attrib["id"]] = obj
-    if {k: int(obj.attrib["version"]) for k, obj in objects.items()} != pins:
-        raise ValueError(f"OSM did not return the exact pinned {kind} versions")
-    return objects
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -137,18 +100,8 @@ def main():
         if digest(layer) != lock["layerSha256"] or (way_pins, node_pins) != (lock["ways"], lock["nodes"]):
             raise ValueError("Reconstructed layer differs from the pinned extract")
     else:
-        if args.input_map:
-            if not args.retrieved_at or args.input_map.stat().st_size > MAX_BYTES:
-                raise ValueError("Local map capture requires its acquisition time and at most 4 MB")
-            data = args.input_map.read_bytes()
-            retrieved = args.retrieved_at
-        else:
-            data = fetch(MAP_URL)
-            retrieved = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        xml = ET.fromstring(data)
-        bounds = xml.find("bounds")
-        if bounds is None or tuple(float(bounds.attrib[k]) for k in ("minlon", "minlat", "maxlon", "maxlat")) != BBOX:
-            raise ValueError("The input must be an OSM map response for the exact pilot bounds")
+        data, retrieved = read_map_capture(args)
+        xml = parse_xml(data)
         ways = {x.attrib["id"]: x for x in xml.findall("way")}
         nodes = {x.attrib["id"]: x for x in xml.findall("node")}
         layer, way_pins, node_pins = build(ways, nodes)

@@ -1,0 +1,111 @@
+{
+ "format": "urban-external-solver-catalog",
+ "version": 1,
+ "description": "Precomputed ANUGA 2D surface results for browser scenarios whose physical inputs match exactly. All inputs are synthetic.",
+ "producedBy": "benchmarks/anuga/pilot_surface.py --refinement 2",
+ "refinementReport": "benchmarks/reports/anuga-pilot-refinement-2026-11-29.json",
+ "entries": [
+  {
+   "caseId": "baseline-150mm-3h-uniform",
+   "title": "Baseline · 150 mm over 3 h, uniform",
+   "parentCaseId": null,
+   "solverCaseKey": "sha256:d40eeebfd8403247a05cdfd1db1560eee67888d7b4c56da2078705a69f770521",
+   "file": "baseline-150mm-3h-uniform.json",
+   "bytes": 561002,
+   "sha256": "sha256:dfd784c3dc0c1c9bab7bb5e885946d6b41dbce9632306a4773fbc816340d43d3",
+   "solver": {
+    "solver": "ANUGA",
+    "solverVersion": "4.2.0",
+    "flowAlgorithm": "DE0",
+    "pythonVersion": "3.14.5",
+    "numpyVersion": "2.5.5",
+    "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+    "refinement": 2,
+    "triangles": 16384,
+    "internalSteps": 1789
+   },
+   "passed": true,
+   "checks": {
+    "sampledEveryOutputTime": true,
+    "appliedRainMatchesForcing": true,
+    "closedBoundary": true,
+    "volumeLedgerCloses": true,
+    "operatorsMatchSolverIntegral": true,
+    "inletsWithinCapacity": true,
+    "infiltrationWithinCapacity": true,
+    "nonNegativeSolverDepths": true
+   },
+   "lakeAtRestPassed": true,
+   "finalStorageM3": 7738.00839821172,
+   "inletCaptureM3": 1010.6636017933852
+  },
+  {
+   "caseId": "central-crossing-blocked-150mm-3h-uniform",
+   "title": "Central crossing inlets blocked · 150 mm over 3 h, uniform",
+   "parentCaseId": "baseline-150mm-3h-uniform",
+   "solverCaseKey": "sha256:40abf15ad47932aaf03e96b79bbf0df97b83c48591f45f0b9534dfaba28b26c5",
+   "file": "central-crossing-blocked-150mm-3h-uniform.json",
+   "bytes": 561172,
+   "sha256": "sha256:bdd62be33670b76a8644268ee4bc49e15748075be9e4bc213cf926665ed5270c",
+   "solver": {
+    "solver": "ANUGA",
+    "solverVersion": "4.2.0",
+    "flowAlgorithm": "DE0",
+    "pythonVersion": "3.14.5",
+    "numpyVersion": "2.5.5",
+    "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+    "refinement": 2,
+    "triangles": 16384,
+    "internalSteps": 1796
+   },
+   "passed": true,
+   "checks": {
+    "sampledEveryOutputTime": true,
+    "appliedRainMatchesForcing": true,
+    "closedBoundary": true,
+    "volumeLedgerCloses": true,
+    "operatorsMatchSolverIntegral": true,
+    "inletsWithinCapacity": true,
+    "infiltrationWithinCapacity": true,
+    "nonNegativeSolverDepths": true
+   },
+   "lakeAtRestPassed": true,
+   "finalStorageM3": 7906.464214291325,
+   "inletCaptureM3": 842.2077857047161
+  },
+  {
+   "caseId": "two-virtual-drains-150mm-3h-uniform",
+   "title": "Two virtual drains · 150 mm over 3 h, uniform",
+   "parentCaseId": "baseline-150mm-3h-uniform",
+   "solverCaseKey": "sha256:e9b26fb95690df28a3436831e8f42a32aa441c8e627b99ec7486750ec278993c",
+   "file": "two-virtual-drains-150mm-3h-uniform.json",
+   "bytes": 560887,
+   "sha256": "sha256:ccb1441340c5788bbfe7becabaf824dcce1d431a59ba160c02d06b9ae8353405",
+   "solver": {
+    "solver": "ANUGA",
+    "solverVersion": "4.2.0",
+    "flowAlgorithm": "DE0",
+    "pythonVersion": "3.14.5",
+    "numpyVersion": "2.5.5",
+    "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+    "refinement": 2,
+    "triangles": 16384,
+    "internalSteps": 1781
+   },
+   "passed": true,
+   "checks": {
+    "sampledEveryOutputTime": true,
+    "appliedRainMatchesForcing": true,
+    "closedBoundary": true,
+    "volumeLedgerCloses": true,
+    "operatorsMatchSolverIntegral": true,
+    "inletsWithinCapacity": true,
+    "infiltrationWithinCapacity": true,
+    "nonNegativeSolverDepths": true
+   },
+   "lakeAtRestPassed": true,
+   "finalStorageM3": 7569.442509050417,
+   "inletCaptureM3": 1179.2294909520635
+  }
+ ]
+}

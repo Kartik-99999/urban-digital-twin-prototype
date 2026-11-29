@@ -49,3 +49,38 @@ test("manual file import preserves reference-only intent through consequence and
   const result = screenExcavationWithContext({ x: 0, y: 0, widthM: 4, lengthM: 4, depthM: 1 }, { reviewedImports: [reviewed] });
   assert.equal(result.importedLayerOverlaps.length, 0);
 });
+
+test("pinned Chennai building footprints are whole, unheighted, reference-only and pass navigation checks", async () => {
+  const { loadPilotBuildingLayer } = await import("../src/pilot-geography.js");
+  const { extractReviewedBuildingObstacles } = await import("../src/imported-building-obstacles.js");
+  const buildingsRoot = new URL("../data/chennai-buildings/", import.meta.url);
+  const record = await loadPilotBuildingLayer(readBundled);
+  const lock = JSON.parse(await readFile(new URL("osm-versions.json", buildingsRoot), "utf8"));
+  assert.equal(record.metadata.sourceContentSha256, `sha256:${lock.layerSha256}`);
+  assert.equal(record.metadata.contentClass, GEOGRAPHIC_REFERENCE_ONLY);
+  assert.equal(record.metadata.assetCategory, "buildings");
+  assert.equal(record.metadata.userAttestedAuthorized, false);
+  assert.equal(record.featureCount, Object.keys(lock.ways).length);
+  assert.equal(record.featureCount, 51);
+  for (const feature of record.geojson.features) {
+    const { osm_way, osm_version } = feature.properties;
+    assert.equal(osm_version, lock.ways[osm_way]);
+    assert.ok(Object.keys(feature.properties).every((key) => ["osm_way", "osm_version", "building", "name", "height", "building_levels_tag"].includes(key)));
+    assert.equal(feature.geometry.type, "Polygon");
+    const ring = feature.geometry.coordinates[0];
+    assert.deepEqual(ring[0], ring[ring.length - 1], "footprint rings are closed, never clipped open");
+    assert.equal(feature.properties.height, undefined, "no height tag exists at capture and none is invented");
+  }
+  assert.ok(record.geojson.features.some((f) => f.properties.name === "St. John the Baptist Church"));
+  assert.throws(() => extractReviewedBuildingObstacles(record), /attest/);
+  const reviewed = attestGeoJsonImportForSession(record, { authorized: true });
+  const obstacles = extractReviewedBuildingObstacles(reviewed);
+  assert.ok(obstacles.obstacles.length >= 40, `expected most footprints as obstacles, got ${obstacles.obstacles.length}`);
+  const screened = screenExcavationWithContext({ x: 0, y: 0, widthM: 200, lengthM: 200, depthM: 2 }, { reviewedImports: [reviewed] });
+  assert.equal(screened.importedLayerOverlaps.length, 0, "reference-only footprints never enter excavation screening");
+});
+
+test("building review rejects altered bytes", async () => {
+  const { loadPilotBuildingLayer } = await import("../src/pilot-geography.js");
+  await assert.rejects(loadPilotBuildingLayer(async () => new Response("{}")), /differs from its pinned SHA-256/);
+});

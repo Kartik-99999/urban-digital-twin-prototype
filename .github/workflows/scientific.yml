@@ -17,6 +17,9 @@ on:
       - 'scripts/*solver*.sh'
       - 'scripts/run-swmm-smoke.sh'
       - 'tests/test_swmm_report.py'
+      - 'data/solver-results/**'
+      - 'src/model.js'
+      - 'src/pilot-solver-cases.js'
 
 permissions:
   contents: read
@@ -82,5 +85,52 @@ jobs:
         with:
           name: scientific-coupled-storage
           path: ${{ runner.temp }}/coupled/
+          if-no-files-found: warn
+          retention-days: 14
+
+  pilot-surface:
+    name: ANUGA pilot ${{ matrix.case }}
+    strategy:
+      fail-fast: false
+      matrix:
+        case:
+          - baseline-150mm-3h-uniform
+          - two-virtual-drains-150mm-3h-uniform
+          - central-crossing-blocked-150mm-3h-uniform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      PILOT_CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - name: Install the hashed ANUGA lock
+        run: |
+          mkdir -p "$RUNNER_TEMP/pilot"
+          python -m venv "$RUNNER_TEMP/pilot-env"
+          "$RUNNER_TEMP/pilot-env/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt 2>&1 | tee "$RUNNER_TEMP/pilot/install.log"
+          "$RUNNER_TEMP/pilot-env/bin/python" -m pip check
+          "$RUNNER_TEMP/pilot-env/bin/python" -m pip freeze --all > "$RUNNER_TEMP/pilot/packages.txt"
+        shell: bash
+      - name: Recompute the case and compare it with the committed browser result
+        run: |
+          "$RUNNER_TEMP/pilot-env/bin/python" benchmarks/anuga/pilot_surface.py \
+            "benchmarks/anuga/pilot-cases/$PILOT_CASE.json" "$RUNNER_TEMP/pilot/report.json" \
+            --refinement 2 --result "$RUNNER_TEMP/pilot/result.json" 2> "$RUNNER_TEMP/pilot/run.log"
+          python3 benchmarks/anuga/compare_pilot_results.py \
+            "data/solver-results/anuga-pilot/$PILOT_CASE.json" "$RUNNER_TEMP/pilot/result.json" | tee "$RUNNER_TEMP/pilot/comparison.json"
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scientific-pilot-${{ matrix.case }}
+          path: ${{ runner.temp }}/pilot/
           if-no-files-found: warn
           retention-days: 14

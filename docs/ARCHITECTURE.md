@@ -69,3 +69,19 @@ Excavation intersects a rotated rectangular footprint with synthetic line segmen
 ## Data access gate
 
 The research workspace found a Ward 58 drainage drawing that warns against copying, reproduction, publication, and unauthorized handling. It was not used to build the prototype. Use it only after written permission explicitly covers digitization, derived data, display, report/export, and public release. Until then, underground assets remain synthetic.
+
+## External solver results (29 November 2026)
+
+```text
+src/model.js + drainage-plan.js ──► export-pilot-solver-cases.mjs ──► pilot-cases/*.json
+                                                                           │
+                                                   pilot_surface.py (ANUGA 4.2.0, outside the browser)
+                                                                           │
+                                         data/solver-results/anuga-pilot/*.json + catalog.json (SHA-256)
+                                                                           │
+browser run manifest ── solver case key ──► match? ── verify bytes, key, grid ──► urban-simulation-result v2
+                                                                           │            (velocity available)
+                                         scene · timeline · Δ · probe · corridor graph · report comparison
+```
+
+The browser never runs ANUGA. It shows a solver result only for a run whose physical inputs hash to a catalogued case. The screening run remains the stored record; the solver record is an alternative producer for display and analysis.

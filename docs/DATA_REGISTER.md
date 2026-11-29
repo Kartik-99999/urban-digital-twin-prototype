@@ -41,3 +41,11 @@ Use separate status values such as `synthetic`, `digitized_unverified`, `source_
 **OSM-CHENNAI-PANTHEON-20261128** contains 20 community-mapped street ways clipped to 80.2638–80.2662°E and 13.0738–13.0762°N around the existing Chennai display anchor. The named streets are Pantheon Road, Langs Garden Road, Whannels Road and Chennakulanthia Street. The area is identified by its streets. No ward boundary, authoritative catchment, ground elevation, building height, underground infrastructure or hydraulic input is claimed.
 
 The editable road extract is licensed under ODbL 1.0 and attributed to © OpenStreetMap contributors. It carries a pinned SHA-256 and a separate source-version lock for 20 ways and 143 nodes. The published version was acquired from the small-area map endpoint on 28 November 2026. The browser requires session review and the collection is marked geographic reference only. The original mixed-content API payload is excluded. [Database notice and reproducibility instructions](../data/chennai-streets/NOTICE.md) · [OSM API object history](https://wiki.openstreetmap.org/wiki/API_v0.6)
+
+## Bundled OSM pilot snapshots
+
+`data/chennai-streets/` (20 road centerlines, 28 November 2026) and `data/chennai-buildings/` (51 building footprints, 29 November 2026) are version-locked OSM extracts of the same window under ODbL, each with a NOTICE, a lock of way and node versions, and a replay command that reproduced the distributed file byte for byte. Both are declared geographic reference only. Footprints carry no heights; none are estimated.
+
+## Derived solver results
+
+`data/solver-results/anuga-pilot/` contains ANUGA 4.2.0 outputs computed from the prototype's own synthetic grid, land cover and inlets (exported to `benchmarks/anuga/pilot-cases/`). No external geographic, municipal or meteorological data enters them, so they carry no third-party data rights. ANUGA is Apache-2.0 software; its outputs here are project-generated. They remain synthetic, uncalibrated and unsuitable for decisions about any real location. See the [notice](../data/solver-results/NOTICE.md).

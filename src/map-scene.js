@@ -12,7 +12,7 @@ import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 import { extractReviewedBuildingObstacles } from "./imported-building-obstacles.js";
 import { extractReviewedRoadCorridors } from "./consequence-engine.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
-import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
+import { BUILDING_FOOTPRINT_STYLE, DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
 import {
   extractVelocityArrows,
   WATER_FIELD_MODES,
@@ -22,6 +22,7 @@ import {
 } from "./water-grid-renderer.js";
 import { createNeighborhoodArchitecture, createArchitecturePrimitive, paintNeighborhoodArchitecture } from "./neighborhood-architecture.js";
 import { RenderPassMetrics } from "./render-metrics.js";
+import { FlowTracers, resampleTrail } from "./flow-tracers.js";
 import {
   nearestStreetEntrance,
   computeSurfaceWetness,
@@ -207,6 +208,8 @@ export class MapScene {
     this.fallbackNightFactor = 0;
     this.environmentFrameHandle = null;
     this.buildings = createBuildingFootprints();
+    // Display-only: hiding the generated massing never removes it from calculations.
+    this.syntheticMassingVisible = true;
     this.architecture = createNeighborhoodArchitecture(this.buildings);
     this.architectureCanvas = null;
     this.waterCanvasCache = null;
@@ -236,6 +239,11 @@ export class MapScene {
     this.focusEntity = null;
     this.excavationEntities = [];
     this.velocityEntities = [];
+    this.flowTracers = new FlowTracers();
+    this.flowTracerCollection = null;
+    this.flowTracerFrameHandle = null;
+    this.flowTracerLastTimeMs = null;
+    this.flowTracerFallbackTimeMs = 0;
     this.excavationClippingPolygons = null;
     this.previousClippingPolygons = null;
     this.currentExcavation = null;
@@ -446,6 +454,10 @@ export class MapScene {
     const controller = this.viewer.scene.screenSpaceCameraController;
     this.previousCameraInputState = controller.enableInputs;
     controller.enableInputs = false;
+    // The aerial controller clamps the eye to ground + minimumZoomDistance (130 m)
+    // whenever it renders; street navigation owns the camera height instead.
+    this.previousCollisionDetection = controller.enableCollisionDetection;
+    controller.enableCollisionDetection = false;
     this.viewer.camera.cancelFlight();
     this.viewer.camera.flyTo({
       destination: Cesium.Cartesian3.fromDegrees(this.streetPose.longitudeDeg, this.streetPose.latitudeDeg, STREET_CAMERA_HEIGHT_M),
@@ -467,10 +479,12 @@ export class MapScene {
     const importedObstacles = this.importedLayers
       .filter((layer) => layer.show)
       .flatMap((layer) => layer.obstacles || []);
+    // Walls you cannot see are not obstacles: hidden synthetic massing leaves navigation to mapped footprints.
+    const synthetic = this.syntheticMassingVisible ? this.buildings : [];
     return {
-      synthetic: this.buildings,
+      synthetic,
       imported: importedObstacles,
-      all: [...this.buildings, ...importedObstacles],
+      all: [...synthetic, ...importedObstacles],
     };
   }
 
@@ -478,7 +492,7 @@ export class MapScene {
     const visibleImportedLayers = this.importedLayers.filter((layer) => layer.show && layer.obstacles?.length);
     const importedBuildingCount = visibleImportedLayers.reduce((sum, layer) => sum + layer.obstacles.length, 0);
     return {
-      syntheticBuildingCount: this.buildings.length,
+      syntheticBuildingCount: this.syntheticMassingVisible ? this.buildings.length : 0,
       importedBuildingCount,
       importedLayerCount: visibleImportedLayers.length,
     };
@@ -500,6 +514,9 @@ export class MapScene {
       if (this.previousCameraInputState !== null) {
         this.viewer.scene.screenSpaceCameraController.enableInputs = this.previousCameraInputState;
       }
+      if (this.previousCollisionDetection !== null && this.previousCollisionDetection !== undefined) {
+        this.viewer.scene.screenSpaceCameraController.enableCollisionDetection = this.previousCollisionDetection;
+      }
       if (animate && !this.fallbackVisible) {
         const cartographic = this.viewer.camera.positionCartographic;
         this.viewer.camera.flyTo({
@@ -511,6 +528,7 @@ export class MapScene {
       this.viewer.scene.requestRender();
     }
     this.previousCameraInputState = null;
+    this.previousCollisionDetection = null;
     this.onStreetModeChange(false, { available: this.streetNavigationAvailable, reason });
   }
 
@@ -940,7 +958,8 @@ export class MapScene {
       const features = layer.geojson.features;
       const groupsByKey = new Map();
       for (const feature of features) {
-        const style = isOsm ? osmVisualStyle(feature) : DEFAULT_IMPORTED_STYLE;
+        const style = isOsm ? osmVisualStyle(feature)
+          : (layer.metadata.assetCategory === "buildings" ? BUILDING_FOOTPRINT_STYLE : DEFAULT_IMPORTED_STYLE);
         const extruded = isOsm && feature.properties?.feature_class === "building-footprint"
           && Number.isFinite(feature.properties.visual_base_height_m)
           && Number.isFinite(feature.properties.visual_top_height_m)
@@ -987,6 +1006,20 @@ export class MapScene {
             entity.polygon.material = Cesium.Color.fromCssColorString(group.style.color).withAlpha(group.style.fillAlpha);
             entity.polygon.outline = true;
             entity.polygon.outlineColor = Cesium.Color.fromCssColorString("#d7fff7").withAlpha(0.8);
+          }
+        }
+        if (!group.extruded && group.style === BUILDING_FOOTPRINT_STYLE) {
+          // Ground-clamped polygons cannot draw outlines; trace each mapped footprint explicitly.
+          const time = Cesium.JulianDate.now();
+          for (const entity of dataSource.entities.values) {
+            const hierarchy = entity.polygon?.hierarchy?.getValue(time);
+            if (!hierarchy?.positions?.length) continue;
+            entity.polyline = new Cesium.PolylineGraphics({
+              positions: [...hierarchy.positions, hierarchy.positions[0]],
+              clampToGround: true,
+              width: 2,
+              material: Cesium.Color.fromCssColorString("#d7fff7").withAlpha(0.9),
+            });
           }
         }
         dataSources.push(dataSource);
@@ -1109,7 +1142,10 @@ export class MapScene {
 
   setMode(mode) {
     this.mode = mode;
-    if (this.fallbackVisible) this.drawFallback();
+    if (this.fallbackVisible) {
+      this.syncFlowTracers();
+      this.drawFallback();
+    }
     if (!this.viewer || this.fallbackVisible || !this.baseImageryLayer) return;
     const underground = mode === "underground";
     this.baseImageryLayer.alpha = underground ? 0.32 : 0.78;
@@ -1127,18 +1163,27 @@ export class MapScene {
     }
     for (const entity of this.streetscapeEntities) entity.show = mode === "surface" || mode === "rainfall";
     for (const entity of this.vehicleEntities) entity.show = mode === "surface" || mode === "rainfall";
-    this.architecturePrimitive.show = mode === "surface" || mode === "rainfall";
+    const architectureMode = mode === "surface" || mode === "rainfall";
+    this.architecturePrimitive.show = this.syntheticMassingVisible && architectureMode;
     for (let index = 0; index < this.buildingEntities.length; index += 1) {
       const building = this.buildings[index];
-      this.buildingEntities[index].show = !this.architecturePrimitive.show;
+      this.buildingEntities[index].show = this.syntheticMassingVisible && !architectureMode;
       this.buildingEntities[index].box.material = window.Cesium.Color.fromCssColorString(building.color)
         .withAlpha(underground ? 0.18 : mode === "terrain" ? 0.26 : 0.68);
     }
     if (this.waterLayer) this.waterLayer.show = mode === "rainfall";
     this.waterGridPrimitive?.setVisible(mode === "rainfall" && Boolean(this.result));
+    this.syncFlowTracers();
     this.refreshVelocityEntities();
     if (this.terrainLayer) this.terrainLayer.show = mode === "terrain";
     this.viewer.scene.requestRender();
+  }
+
+  setSyntheticMassingVisible(visible) {
+    this.syntheticMassingVisible = Boolean(visible);
+    if (this.viewer && !this.fallbackVisible) this.setMode(this.mode);
+    this.drawFallback();
+    return this.syntheticMassingVisible;
   }
 
   setComparisonResults(baselineResult, branchResult) {
@@ -1184,6 +1229,8 @@ export class MapScene {
     if (this.result && !WaterGridPrimitive.supportsGrid(this.result.grid)) {
       this.refreshWaterLayer();
     }
+    this.syncFlowTracers();
+    this.refreshVelocityEntities();
     this.drawFallback();
     return this.waterFieldMode;
   }
@@ -1313,6 +1360,7 @@ export class MapScene {
       this.waterFieldMode = "depth";
       this.waterGridPrimitive?.setFieldMode("depth");
     }
+    this.syncFlowTracers();
     this.refreshWaterLayer();
     if (this.inspectedLocalPoint && this.result) {
       this.inspectSimulationAtLocal(this.inspectedLocalPoint.eastM, this.inspectedLocalPoint.northM);
@@ -1322,9 +1370,116 @@ export class MapScene {
     this.drawFallback();
   }
 
+  /** Bind tracers to the active velocity frame; hidden for Δ mode and velocity-free results. */
+  syncFlowTracers() {
+    const show = this.mode === "rainfall" && Boolean(this.result) && this.waterFieldMode !== "delta";
+    const active = show && this.flowTracers.setField(this.result, this.frameIndex);
+    if (!show) this.flowTracers.clear();
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    if (active && reducedMotion) this.flowTracers.settle();
+    this.renderFlowTracers();
+    if (active && !reducedMotion) this.startFlowTracerLoop();
+    else this.stopFlowTracerLoop();
+  }
+
+  flowTracerStatus() {
+    return {
+      active: this.flowTracers.active,
+      animating: this.flowTracerFrameHandle !== null,
+      visibleTrails: this.flowTracers.trails().length,
+      timeScale: this.flowTracers.settings.timeScale,
+      frameIndex: this.flowTracers.frameIndex,
+      producerKind: this.flowTracers.result?.run?.producerKind || null,
+    };
+  }
+
+  renderFlowTracers() {
+    if (!this.viewer || this.fallbackVisible) return;
+    const Cesium = window.Cesium;
+    if (!this.flowTracers.active) {
+      if (this.flowTracerCollection) this.flowTracerCollection.show = false;
+      this.viewer.scene.requestRender();
+      return;
+    }
+    const vertexCount = this.flowTracers.settings.trailPoints;
+    if (!this.flowTracerCollection) {
+      this.flowTracerCollection = this.viewer.scene.primitives.add(new Cesium.PolylineCollection());
+      const color = Cesium.Color.fromCssColorString("#dffcff").withAlpha(0.7);
+      // Every polyline keeps the same vertex count, so per-frame updates rewrite
+      // positions instead of rebuilding the collection's vertex arrays.
+      const initial = Array.from({ length: vertexCount }, (_, index) => new Cesium.Cartesian3(index, 0, 0));
+      this.flowTracerScratch = [];
+      for (let index = 0; index < this.flowTracers.settings.count; index += 1) {
+        this.flowTracerCollection.add({
+          show: false,
+          width: 2,
+          positions: initial,
+          material: Cesium.Material.fromType("Color", { color }),
+        });
+        this.flowTracerScratch.push({
+          flat: new Array(vertexCount * 3).fill(0),
+          positions: Array.from({ length: vertexCount }, () => new Cesium.Cartesian3()),
+        });
+      }
+    }
+    this.flowTracerCollection.show = true;
+    const particles = this.flowTracers.particles;
+    for (let index = 0; index < this.flowTracerCollection.length; index += 1) {
+      const polyline = this.flowTracerCollection.get(index);
+      const particle = particles[index];
+      const points = particle?.active ? resampleTrail(particle.trail, vertexCount) : null;
+      if (!points) {
+        if (polyline.show) polyline.show = false;
+        continue;
+      }
+      const scratch = this.flowTracerScratch[index];
+      for (let point = 0; point < vertexCount; point += 1) {
+        const [longitude, latitude] = localToDegrees(points[point][0], points[point][1]);
+        scratch.flat[point * 3] = longitude;
+        scratch.flat[point * 3 + 1] = latitude;
+        scratch.flat[point * 3 + 2] = 0.2;
+      }
+      polyline.positions = Cesium.Cartesian3.fromDegreesArrayHeights(scratch.flat, Cesium.Ellipsoid.WGS84, scratch.positions);
+      if (!polyline.show) polyline.show = true;
+    }
+    this.viewer.scene.requestRender();
+  }
+
+  startFlowTracerLoop() {
+    if (this.flowTracerFrameHandle !== null) return;
+    this.flowTracerLastTimeMs = null;
+    const tick = (timeMs) => {
+      if (!this.flowTracers.active || this.mode !== "rainfall") {
+        this.flowTracerFrameHandle = null;
+        return;
+      }
+      const dt = this.flowTracerLastTimeMs === null ? 0 : (timeMs - this.flowTracerLastTimeMs) / 1000;
+      this.flowTracerLastTimeMs = timeMs;
+      if (document.visibilityState === "visible") {
+        this.flowTracers.step(dt);
+        if (this.fallbackVisible) {
+          if (timeMs - this.flowTracerFallbackTimeMs > 40) {
+            this.flowTracerFallbackTimeMs = timeMs;
+            this.drawFallback();
+          }
+        } else {
+          this.renderFlowTracers();
+        }
+      }
+      this.flowTracerFrameHandle = requestAnimationFrame(tick);
+    };
+    this.flowTracerFrameHandle = requestAnimationFrame(tick);
+  }
+
+  stopFlowTracerLoop() {
+    if (this.flowTracerFrameHandle !== null) cancelAnimationFrame(this.flowTracerFrameHandle);
+    this.flowTracerFrameHandle = null;
+  }
+
   setFrame(index) {
     if (!this.result) return;
     this.frameIndex = Math.max(0, Math.min(this.result.frames.length - 1, index));
+    this.syncFlowTracers();
     this.refreshWaterLayer();
     if (this.inspectedLocalPoint) {
       this.inspectSimulationAtLocal(this.inspectedLocalPoint.eastM, this.inspectedLocalPoint.northM);
@@ -1375,7 +1530,7 @@ export class MapScene {
     if (!this.viewer || this.fallbackVisible) return;
     for (const entity of this.velocityEntities) this.viewer.entities.remove(entity);
     this.velocityEntities = [];
-    if (this.mode !== "rainfall" || !this.result) return;
+    if (this.mode !== "rainfall" || !this.result || this.flowTracers.active) return;
     const arrows = extractVelocityArrows(this.result, this.frameIndex);
     if (!arrows.length) return;
     const Cesium = window.Cesium;
@@ -1756,12 +1911,28 @@ export class MapScene {
       context.restore();
       context.strokeStyle = "rgba(232, 255, 251, 0.85)";
       context.lineWidth = 1.4;
-      for (const arrow of extractVelocityArrows(this.result, this.frameIndex)) {
+      for (const arrow of this.flowTracers.active ? [] : extractVelocityArrows(this.result, this.frameIndex)) {
         const start = project(arrow.startEastM, arrow.startNorthM, 0.14);
         const end = project(arrow.endEastM, arrow.endNorthM, 0.14);
         context.beginPath();
         context.moveTo(start[0], start[1]);
         context.lineTo(end[0], end[1]);
+        context.stroke();
+      }
+      if (this.flowTracers.active) {
+        context.strokeStyle = "rgba(223, 252, 255, 0.62)";
+        context.lineWidth = 1.1;
+        context.beginPath();
+        for (const tracer of this.flowTracers.trails()) {
+          const [e0, n0] = tracer.trail[0];
+          const p0 = project(e0, n0, 0.2);
+          context.moveTo(p0[0], p0[1]);
+          for (let point = 1; point < tracer.trail.length; point += 1) {
+            const [e, n] = tracer.trail[point];
+            const projected = project(e, n, 0.2);
+            context.lineTo(projected[0], projected[1]);
+          }
+        }
         context.stroke();
       }
     }
@@ -1823,7 +1994,9 @@ export class MapScene {
       context.stroke();
     }
 
-    if (this.mode === "surface" || this.mode === "rainfall") {
+    if (!this.syntheticMassingVisible) {
+      // Generated massing hidden by the viewer; mapped footprints draw with the imported layers.
+    } else if (this.mode === "surface" || this.mode === "rainfall") {
       // Camera and geometry stay fixed during playback. Rebuild the transparent
       // architecture layer only when its pixel projection changes.
       const key = [width, height, ratio, this.zoomScale].join("/");
@@ -1870,7 +2043,8 @@ export class MapScene {
       if (!layer.show) continue;
       for (const feature of layer.geojson.features) {
         const isOsm = layer.metadata.dataFormat === "OpenStreetMap XML 0.6";
-        const style = isOsm ? osmVisualStyle(feature) : DEFAULT_IMPORTED_STYLE;
+        const style = isOsm ? osmVisualStyle(feature)
+          : (layer.metadata.assetCategory === "buildings" ? BUILDING_FOOTPRINT_STYLE : DEFAULT_IMPORTED_STYLE);
         const osmHeight = isOsm && feature.properties?.feature_class === "building-footprint";
         paintImportedGeometry(
           context,
@@ -2018,6 +2192,7 @@ export class MapScene {
   }
 
   destroy() {
+    this.stopFlowTracerLoop();
     if (this.decorativeTrafficTimer) {
       clearInterval(this.decorativeTrafficTimer);
       this.decorativeTrafficTimer = null;
