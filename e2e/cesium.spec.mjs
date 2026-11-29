@@ -26,7 +26,10 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
   await expect.poll(() => page.evaluate(
     () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height
   )).toBeLessThan(3);
-  // Regression: the aerial controller's 130 m collision clamp must not lift the eye after entry.
+  // Regression: the aerial controller's 130 m collision clamp must not own the street camera.
+  const collisionDetection = () => page.evaluate(
+    () => window.__urbanTwinRenderMetrics.scene.screenSpaceCameraController.enableCollisionDetection);
+  expect(await collisionDetection()).toBe(false);
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
   const before = await cameraPosition();
@@ -71,8 +74,10 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
     };
   });
   await saveJson(info, "street-performance", { browser: browser.version(), ...measurements });
+  expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
   await page.keyboard.press("Escape");
   await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
+  expect(await collisionDetection()).toBe(true);
   await page.locator("#lightingToggle").click();
   await expect(page.locator("#lightingToggle")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);

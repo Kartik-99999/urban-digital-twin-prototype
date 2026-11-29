@@ -122,3 +122,20 @@ test("an unmatched rerun after an ANUGA view drops the previous solver output", 
   await expect(page.locator("#reportConsequences")).toContainText("Depths: synthetic screening model.");
   expect(errors).toEqual([]);
 });
+
+test("a result file that fails its fingerprint is refused and the screening model stays", async ({ page }) => {
+  const errors = await openScene(page, "fallback");
+  await page.route("**/data/solver-results/anuga-pilot/baseline-150mm-3h-uniform.json", async (route) => {
+    const response = await route.fetch();
+    const body = Buffer.from(await response.body());
+    body[body.length - 5] ^= 1;
+    await route.fulfill({ response, body });
+  });
+  await runStorm(page);
+  await expect(page.locator("#reportSolver")).toHaveAttribute("data-status", "error");
+  await expect(page.locator("#reportSolver")).toContainText("does not match its catalogue fingerprint");
+  await expect(page.locator("#reportEyebrow")).toHaveText(/SCREENING OUTPUT/);
+  await page.locator("#reportClose").click();
+  await expect(page.locator("#producerButton")).toBeHidden();
+  expect(errors).toEqual([]);
+});
