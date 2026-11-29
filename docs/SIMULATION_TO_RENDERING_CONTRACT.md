@@ -111,7 +111,7 @@ In the browser, `src/solver-results.js`:
 
 1. matches a run only when SHA-256 of its manifest's `inputs.rainfall`, `inputs.grid`, `inputs.drainage` and output interval equals a catalogued `solverCaseKey`;
 2. refuses a file whose byte length or SHA-256 differs from the catalogue, whose case key differs, or whose own checks failed. The catalogue is itself fetched from the same origin and is not pinned in shipped code, so this detects corruption, caching errors and partial deploys, not a coordinated rewrite of both catalogue and result;
-3. refuses it if the live synthetic grid's fingerprint differs from the solver's input grid;
+3. refuses it if the live synthetic grid's fingerprint differs from the solver's input grid. The fingerprint hashes grid values rounded to 1 µm, because JavaScript engines can differ in the last bit of `Math.exp`/`sin`/`cos` (observed between Chrome 158 and Node 24);
 4. decodes it into `urban-simulation-result` v2 with `producerKind: "external-solver"`, `fields.velocity.available: true`, derived stage from the shared bed, and quality metadata stating that inputs are synthetic and uncalibrated; the result is validated once, frozen and registered as a verified snapshot.
 
 A solver run record (`manifestVersion: urban-external-solver-run-1.0`, distinct from `urban-run-manifest-1.0` because its run ID and lineage point at the solver result) reuses the browser run's inputs verbatim and takes every output metric from the solver ledger or decoded frames. Its volume residual uses the screening model's sign convention (sources − losses − storage). Flow tracers (`src/flow-tracers.js`) read only these velocity fields; they interpolate between wet cell centres, never extrapolate, and are a declared 100× time-lapse of one frame.
