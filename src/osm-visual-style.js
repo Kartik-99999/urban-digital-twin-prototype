@@ -30,3 +30,4 @@ export function osmVisualStyle(feature) {
 }
 
 export const DEFAULT_IMPORTED_STYLE = STYLES.context;
+export const BUILDING_FOOTPRINT_STYLE = STYLES.building;

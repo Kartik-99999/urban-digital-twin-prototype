@@ -8,6 +8,7 @@ import {
   formatDepth,
 } from "./model.js";
 import { buildDrainagePlan } from "./drainage-plan.js";
+import { assessLayerPromotion } from "./data-promotion.js";
 import { excavationCenterline } from "./excavation-geometry.js";
 import { MapScene } from "./map-scene.js";
 import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
@@ -25,6 +26,7 @@ import {
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { createConsequenceGraph, describeConsequenceProducer } from "./consequence-engine.js";
 import { buildExcavationProfileDiagramData, screenExcavationWithContext } from "./excavation-screening.js";
+import { MAX_EXCAVATION_ALTERNATIVES, addExcavationAlternative, summarizeExcavationAlternative } from "./excavation-alternatives.js";
 import { buildPilotLocationIndex, searchPilotLocations } from "./spatial-search.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
@@ -61,6 +63,8 @@ const state = {
   evidenceGraph: null,
   consequenceGraph: null,
   producer: "screening",
+  excavationAlternatives: Object.freeze([]),
+  lastExcavation: null,
   producerPreference: new URLSearchParams(location.search).get("producer") === "solver" ? "solver" : "screening",
   solver: { status: "idle", message: "", baseline: null, branch: null, entries: null },
 };
@@ -824,7 +828,21 @@ function renderImportedGeoJsonLayers() {
       `SHA-256: ${layer.metadata.sourceContentSha256 || "not available"}`,
       "Verification: unverified user import; not used by simulation.",
     ].join("\n");
-    details.append(title, provenance);
+    const promotion = assessLayerPromotion(layer);
+    const readiness = document.createElement("details");
+    readiness.className = "promotion-readiness";
+    readiness.dataset.status = promotion.status;
+    const readinessSummary = document.createElement("summary");
+    readinessSummary.textContent = `Calculation use: ${promotion.status.replaceAll("-", " ")} · ${promotion.metCount}/${promotion.criteriaCount} criteria met · not promoted`;
+    const criteriaList = document.createElement("ul");
+    for (const item of promotion.criteria) {
+      const entry = document.createElement("li");
+      entry.dataset.status = item.status;
+      entry.textContent = `${item.status === "met" ? "✓" : "✗"} ${item.label} — ${item.evidence}${item.remedy ? ` · Next: ${item.remedy}` : ""}`;
+      criteriaList.append(entry);
+    }
+    readiness.append(readinessSummary, criteriaList);
+    details.append(title, provenance, readiness);
 
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -873,7 +891,9 @@ function updateMode(mode, options = {}) {
     button.classList.toggle("is-active", button.dataset.mode === mode);
   });
   const notes = {
-    surface: "Surface view · synthetic building massing",
+    surface: scene.syntheticMassingVisible
+      ? "Surface view · synthetic building massing"
+      : "Surface view · synthetic massing hidden · reviewed OSM footprints are reference only",
     underground: "X-ray · diagram lines float above ground; depth is not to scale",
     terrain: "Elevation · synthetic 8 m grid; no surveyed DEM",
     rainfall: state.currentRunRecord?.renderResult
@@ -1693,6 +1713,8 @@ function runExcavationCheck() {
   });
   renderExcavationBox(screening);
   drawExcavationProfile(dimensions, screening);
+  state.lastExcavation = { dimensions, screening };
+  $("#saveExcavationAlternative").disabled = false;
   scene.showExcavation({
     ...dimensions,
     status: screening.overallStatus === "horizontal-overlap-depth-unknown" ? "nearby" : screening.overallStatus,
@@ -1916,6 +1938,7 @@ scene = new MapScene({
 if (new URLSearchParams(location.search).get("renderMetrics") === "1") {
   // Read-only diagnostics for browser verification; exposes no mutable scene state.
   window.__urbanTwinFlowTracers = () => Object.freeze(scene.flowTracerStatus());
+  window.__urbanTwinStreetObstacles = () => Object.freeze(scene.getStreetObstacleSummary());
 }
 $("#streetMode").disabled = !scene.streetNavigationAvailable;
 $("#streetMode").title = scene.streetNavigationAvailable
@@ -1996,20 +2019,31 @@ for (const selector of geoJsonProvenanceFields) {
     clearPendingGeoJsonImport("Provenance changed. Validate and review the file again.");
   });
 }
-$("#reviewPilotStreets").addEventListener("click", async () => {
-  clearPendingGeoJsonImport("Checking the bundled Chennai street extract…");
+async function reviewPinnedPilotLayer(loaderName, checkingText, readyText) {
+  clearPendingGeoJsonImport(checkingText);
   const epoch = geoReviewEpoch;
   try {
-    const { loadPilotStreetLayer } = await import("./pilot-geography.js");
-    const parsed = await loadPilotStreetLayer();
+    const geography = await import("./pilot-geography.js");
+    const parsed = await geography[loaderName]();
     if (geoReviewEpoch !== epoch) return;
     pendingGeoJsonImport = parsed;
     renderGeoJsonReview(parsed);
-    $("#geoJsonStatus").textContent = "Review the source and extent before adding these public streets as visual context.";
+    $("#geoJsonStatus").textContent = readyText;
   } catch (error) {
     if (geoReviewEpoch === epoch) $("#geoJsonStatus").textContent = error.message;
   }
-});
+}
+
+$("#reviewPilotStreets").addEventListener("click", () => reviewPinnedPilotLayer(
+  "loadPilotStreetLayer",
+  "Checking the bundled Chennai street extract…",
+  "Review the source and extent before adding these public streets as visual context.",
+));
+$("#reviewPilotBuildings").addEventListener("click", () => reviewPinnedPilotLayer(
+  "loadPilotBuildingLayer",
+  "Checking the bundled Chennai building footprints…",
+  "Review the source and extent before adding these mapped footprints as visual context. Heights are not in the source and are not estimated.",
+));
 $("#reviewGeoJsonButton").addEventListener("click", async () => {
   const file = $("#geoJsonFile").files?.[0];
   const button = $("#reviewGeoJsonButton");
@@ -2118,6 +2152,80 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
 });
 $("#runRain").addEventListener("click", runRainfallScenario);
 $("#runExcavation").addEventListener("click", runExcavationCheck);
+$("#saveExcavationAlternative").addEventListener("click", () => {
+  if (!state.lastExcavation) return;
+  const { dimensions, screening } = state.lastExcavation;
+  const producerLabel = scene.result?.run?.producerKind === "external-solver" ? "ANUGA 2D" : "screening model";
+  const count = state.excavationAlternatives.length + 1;
+  const alternative = summarizeExcavationAlternative(dimensions, screening, { label: "Option " + String.fromCharCode(64 + Math.min(count, 26)), producerLabel });
+  state.excavationAlternatives = addExcavationAlternative(state.excavationAlternatives, alternative);
+  renderExcavationAlternatives();
+});
+
+function renderExcavationAlternatives() {
+  const section = $("#excavationAlternatives");
+  const table = $("#excavationAlternativesTable");
+  const list = state.excavationAlternatives;
+  section.hidden = list.length === 0;
+  table.replaceChildren();
+  if (!list.length) return;
+  const rows = [
+    ["Centre (local m)", (a) => `${a.centerLocalM.eastM.toFixed(1)} E, ${a.centerLocalM.northM.toFixed(1)} N`],
+    ["Cut (L × W × D)", (a) => `${a.lengthM.toFixed(1)} × ${a.widthM.toFixed(1)} × ${a.depthM.toFixed(1)} m`],
+    ["Volume", (a) => `${a.volumeM3.toFixed(1)}\u00a0m³`],
+    ["Screening status", (a) => a.statusLabel],
+    ["Synthetic utilities intersected", (a) => a.syntheticUtilitiesIntersected.length ? a.syntheticUtilitiesIntersected.join(", ") : "none recorded"],
+    ["Synthetic utilities within 2 m", (a) => String(a.syntheticUtilitiesNearby)],
+    ["Synthetic buildings within setback", (a) => String(a.syntheticBuildingsWithinSetback)],
+    ["Synthetic road corridors cut", (a) => String(a.roadCorridorsCut)],
+    ["Imported overlaps · depth unknown", (a) => String(a.importedOverlapsDepthUnknown)],
+    ["Modeled ponding at cut", (a) => a.modeledPondingPeakM === null ? "—" : `${(a.modeledPondingPeakM * 100).toFixed(1)}\u00a0cm (${a.pondingProducer})`],
+    ["Unmapped infrastructure", (a) => a.unmappedInfrastructure],
+  ];
+  const head = document.createElement("tr");
+  head.append(document.createElement("th"));
+  list.forEach((alternative, index) => {
+    const cell = document.createElement("th");
+    const focus = document.createElement("button");
+    focus.type = "button";
+    focus.className = "excavation-alt-focus";
+    focus.textContent = alternative.label;
+    focus.title = "Restore this cut in the editor and 3D view";
+    focus.addEventListener("click", () => restoreExcavationAlternative(index));
+    cell.append(focus);
+    head.append(cell);
+  });
+  table.append(head);
+  for (const [label, read] of rows) {
+    const tr = document.createElement("tr");
+    const name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = label;
+    tr.append(name);
+    for (const alternative of list) {
+      const td = document.createElement("td");
+      td.textContent = read(alternative);
+      tr.append(td);
+    }
+    table.append(tr);
+  }
+  const note = document.createElement("caption");
+  note.textContent = `Up to ${MAX_EXCAVATION_ALTERNATIVES} cuts. Counts come from the same synthetic and reviewed-import screening; none of them establishes that a cut is safe.`;
+  table.prepend(note);
+}
+
+function restoreExcavationAlternative(index) {
+  const alternative = state.excavationAlternatives[index];
+  if (!alternative) return;
+  const form = $("#excavationForm");
+  form.elements.namedItem("length").value = alternative.lengthM;
+  form.elements.width.value = alternative.widthM;
+  form.elements.depth.value = alternative.depthM;
+  form.elements.angle.value = alternative.angleDeg;
+  state.selectedLocation = { x: alternative.centerLocalM.eastM, y: alternative.centerLocalM.northM };
+  elements.pickLocationText.textContent = `Local offset: ${state.selectedLocation.x.toFixed(1)} m east, ${state.selectedLocation.y.toFixed(1)} m north`;
+  runExcavationCheck();
+}
 $("#excavationForm").addEventListener("input", () => {
   if (scene.currentExcavation) runExcavationCheck();
   else updateExcavationVolume(readExcavationFormDimensions());
@@ -2337,6 +2445,14 @@ $("#zoomIn").addEventListener("click", () => scene.zoom(1));
 $("#zoomOut").addEventListener("click", () => scene.zoom(-1));
 $("#resetView").addEventListener("click", () => scene.resetView());
 $("#lightingToggle").addEventListener("click", () => scene.toggleSolarLighting());
+$("#massingToggle").addEventListener("click", (event) => {
+  const visible = scene.setSyntheticMassingVisible(!scene.syntheticMassingVisible);
+  event.currentTarget.setAttribute("aria-pressed", String(!visible));
+  event.currentTarget.title = visible
+    ? "Hide the synthetic building massing to see reviewed OSM footprints · calculations keep the synthetic grid"
+    : "Show the synthetic building massing";
+  updateMode(state.mode, { skipDialog: true });
+});
 $("#waterFieldModeButton").addEventListener("click", () => {
   const modes = ["depth"];
   if (scene.result?.fields?.waterSurfaceStage?.available) modes.push("stage");

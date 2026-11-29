@@ -95,9 +95,25 @@ test("display the reviewed Chennai road extract and render a calculated water fr
   await page.locator("#geoJsonRightsConfirmed").check();
   await page.locator("#addGeoJsonLayer").click();
   await expect(page.locator("#geoJsonStatus")).toContainText("Added 20 visual features");
+  await page.locator("#reviewPilotBuildings").click();
+  await expect(page.locator("#geoJsonReviewSummary")).toContainText("51");
+  await expect(page.locator("#addGeoJsonLayer")).toBeDisabled();
+  await page.locator("#geoJsonRightsConfirmed").check();
+  await page.locator("#addGeoJsonLayer").click();
+  await expect(page.locator("#geoJsonStatus")).toContainText("Added 51 visual features");
   await page.locator("#cancelGeoJson").click();
   await expect(page.locator("#importedAttribution")).toContainText("OpenStreetMap");
   await screenshot(page, info, "reviewed-streets");
+  await page.locator("#massingToggle").click();
+  await expect(page.locator("#massingToggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#modeNote")).toContainText("reference only");
+  const obstacles = await page.evaluate(() => window.__urbanTwinStreetObstacles());
+  expect(obstacles.syntheticBuildingCount).toBe(0);
+  expect(obstacles.importedBuildingCount).toBeGreaterThan(40);
+  await page.waitForTimeout(500);
+  await screenshot(page, info, "mapped-footprints");
+  await page.locator("#massingToggle").click();
+  expect((await page.evaluate(() => window.__urbanTwinStreetObstacles())).syntheticBuildingCount).toBeGreaterThan(0);
 
   await page.locator("#rainButton").click();
   await page.locator("#runRain").click();

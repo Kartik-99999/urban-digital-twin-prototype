@@ -56,6 +56,7 @@
 
         <div class="scene-controls" aria-label="Map controls">
           <button id="lightingToggle" class="lighting-toggle" aria-label="Switch to night lighting" aria-pressed="false" title="View-only solar lighting · 16:00 IST">☼</button>
+          <button id="massingToggle" class="lighting-toggle" aria-label="Hide synthetic building massing" aria-pressed="false" title="Hide the synthetic building massing to see reviewed OSM footprints · calculations keep the synthetic grid">▦</button>
           <span></span>
           <button id="zoomIn" aria-label="Zoom in">+</button>
           <button id="zoomOut" aria-label="Zoom out">−</button>
@@ -120,7 +121,7 @@
         <div class="modal-heading"><div><span class="eyebrow-small">LOCAL DATA · SESSION ONLY</span><h2>Import a vector layer</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
         <p class="modal-intro">Review a local GeoJSON, OSM XML 0.6, or OGC KML 2.2 vector layer before it enters the scene. Files remain in this browser session and are never uploaded. Imported geometry is visual context only; it does not become a verified utility record or simulation input.</p>
         <input id="geoJsonFile" type="file" accept=".geojson,.json,.osm,.xml,.kml,application/geo+json,application/json,application/xml,text/xml,application/vnd.google-earth.kml+xml" hidden />
-        <button type="button" id="reviewPilotStreets" class="history-export pilot-streets-button">Review Chennai pilot streets</button>
+        <button type="button" id="reviewPilotStreets" class="history-export pilot-streets-button">Review Chennai pilot streets</button><button type="button" id="reviewPilotBuildings" class="history-export pilot-streets-button">Review Chennai pilot buildings</button>
         <div class="geojson-file-row"><span id="geoJsonFileName">No file selected</span><button type="button" class="history-export" id="chooseGeoJsonButton">Choose file</button></div>
         <div class="geojson-metadata-grid">
           <label>Layer name<input id="geoJsonLayerName" type="text" maxlength="100" placeholder="Drainage survey, land use…" /></label>
@@ -247,7 +248,11 @@
           <canvas id="excavationProfileCanvas" width="380" height="148" aria-label="Illustrative excavation vertical depth profile"></canvas>
         </div>
         <div class="result-box" id="excavationResult"><span class="result-glyph">i</span><span>Run the check to see potential conflicts and the model’s limits.</span></div>
-        <div class="modal-actions"><button type="button" class="text-button" id="cancelExcavation">Cancel</button><button type="button" class="modal-primary" id="runExcavation">Check synthetic assets <span>→</span></button></div>
+        <section class="excavation-alternatives" id="excavationAlternatives" hidden aria-label="Compared excavation alternatives">
+          <div class="excavation-alternatives-head"><span>ALTERNATIVES · SAME SCREENING, NO SCORE</span><small>Unmapped assets remain unknown for every option.</small></div>
+          <div class="excavation-alternatives-scroll"><table id="excavationAlternativesTable"></table></div>
+        </section>
+        <div class="modal-actions"><button type="button" class="text-button" id="cancelExcavation">Cancel</button><button type="button" class="text-button" id="saveExcavationAlternative" disabled>Save as alternative</button><button type="button" class="modal-primary" id="runExcavation">Check synthetic assets <span>→</span></button></div>
       </form>
     </dialog>
 

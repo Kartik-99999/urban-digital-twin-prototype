@@ -12,7 +12,7 @@ import { assertReviewedGeoJsonImport } from "./geospatial-import.js";
 import { extractReviewedBuildingObstacles } from "./imported-building-obstacles.js";
 import { extractReviewedRoadCorridors } from "./consequence-engine.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
-import { DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
+import { BUILDING_FOOTPRINT_STYLE, DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
 import {
   extractVelocityArrows,
   WATER_FIELD_MODES,
@@ -208,6 +208,8 @@ export class MapScene {
     this.fallbackNightFactor = 0;
     this.environmentFrameHandle = null;
     this.buildings = createBuildingFootprints();
+    // Display-only: hiding the generated massing never removes it from calculations.
+    this.syntheticMassingVisible = true;
     this.architecture = createNeighborhoodArchitecture(this.buildings);
     this.architectureCanvas = null;
     this.waterCanvasCache = null;
@@ -477,10 +479,12 @@ export class MapScene {
     const importedObstacles = this.importedLayers
       .filter((layer) => layer.show)
       .flatMap((layer) => layer.obstacles || []);
+    // Walls you cannot see are not obstacles: hidden synthetic massing leaves navigation to mapped footprints.
+    const synthetic = this.syntheticMassingVisible ? this.buildings : [];
     return {
-      synthetic: this.buildings,
+      synthetic,
       imported: importedObstacles,
-      all: [...this.buildings, ...importedObstacles],
+      all: [...synthetic, ...importedObstacles],
     };
   }
 
@@ -488,7 +492,7 @@ export class MapScene {
     const visibleImportedLayers = this.importedLayers.filter((layer) => layer.show && layer.obstacles?.length);
     const importedBuildingCount = visibleImportedLayers.reduce((sum, layer) => sum + layer.obstacles.length, 0);
     return {
-      syntheticBuildingCount: this.buildings.length,
+      syntheticBuildingCount: this.syntheticMassingVisible ? this.buildings.length : 0,
       importedBuildingCount,
       importedLayerCount: visibleImportedLayers.length,
     };
@@ -954,7 +958,8 @@ export class MapScene {
       const features = layer.geojson.features;
       const groupsByKey = new Map();
       for (const feature of features) {
-        const style = isOsm ? osmVisualStyle(feature) : DEFAULT_IMPORTED_STYLE;
+        const style = isOsm ? osmVisualStyle(feature)
+          : (layer.metadata.assetCategory === "buildings" ? BUILDING_FOOTPRINT_STYLE : DEFAULT_IMPORTED_STYLE);
         const extruded = isOsm && feature.properties?.feature_class === "building-footprint"
           && Number.isFinite(feature.properties.visual_base_height_m)
           && Number.isFinite(feature.properties.visual_top_height_m)
@@ -1001,6 +1006,20 @@ export class MapScene {
             entity.polygon.material = Cesium.Color.fromCssColorString(group.style.color).withAlpha(group.style.fillAlpha);
             entity.polygon.outline = true;
             entity.polygon.outlineColor = Cesium.Color.fromCssColorString("#d7fff7").withAlpha(0.8);
+          }
+        }
+        if (!group.extruded && group.style === BUILDING_FOOTPRINT_STYLE) {
+          // Ground-clamped polygons cannot draw outlines; trace each mapped footprint explicitly.
+          const time = Cesium.JulianDate.now();
+          for (const entity of dataSource.entities.values) {
+            const hierarchy = entity.polygon?.hierarchy?.getValue(time);
+            if (!hierarchy?.positions?.length) continue;
+            entity.polyline = new Cesium.PolylineGraphics({
+              positions: [...hierarchy.positions, hierarchy.positions[0]],
+              clampToGround: true,
+              width: 2,
+              material: Cesium.Color.fromCssColorString("#d7fff7").withAlpha(0.9),
+            });
           }
         }
         dataSources.push(dataSource);
@@ -1144,10 +1163,11 @@ export class MapScene {
     }
     for (const entity of this.streetscapeEntities) entity.show = mode === "surface" || mode === "rainfall";
     for (const entity of this.vehicleEntities) entity.show = mode === "surface" || mode === "rainfall";
-    this.architecturePrimitive.show = mode === "surface" || mode === "rainfall";
+    const architectureMode = mode === "surface" || mode === "rainfall";
+    this.architecturePrimitive.show = this.syntheticMassingVisible && architectureMode;
     for (let index = 0; index < this.buildingEntities.length; index += 1) {
       const building = this.buildings[index];
-      this.buildingEntities[index].show = !this.architecturePrimitive.show;
+      this.buildingEntities[index].show = this.syntheticMassingVisible && !architectureMode;
       this.buildingEntities[index].box.material = window.Cesium.Color.fromCssColorString(building.color)
         .withAlpha(underground ? 0.18 : mode === "terrain" ? 0.26 : 0.68);
     }
@@ -1157,6 +1177,13 @@ export class MapScene {
     this.refreshVelocityEntities();
     if (this.terrainLayer) this.terrainLayer.show = mode === "terrain";
     this.viewer.scene.requestRender();
+  }
+
+  setSyntheticMassingVisible(visible) {
+    this.syntheticMassingVisible = Boolean(visible);
+    if (this.viewer && !this.fallbackVisible) this.setMode(this.mode);
+    this.drawFallback();
+    return this.syntheticMassingVisible;
   }
 
   setComparisonResults(baselineResult, branchResult) {
@@ -1967,7 +1994,9 @@ export class MapScene {
       context.stroke();
     }
 
-    if (this.mode === "surface" || this.mode === "rainfall") {
+    if (!this.syntheticMassingVisible) {
+      // Generated massing hidden by the viewer; mapped footprints draw with the imported layers.
+    } else if (this.mode === "surface" || this.mode === "rainfall") {
       // Camera and geometry stay fixed during playback. Rebuild the transparent
       // architecture layer only when its pixel projection changes.
       const key = [width, height, ratio, this.zoomScale].join("/");
@@ -2014,7 +2043,8 @@ export class MapScene {
       if (!layer.show) continue;
       for (const feature of layer.geojson.features) {
         const isOsm = layer.metadata.dataFormat === "OpenStreetMap XML 0.6";
-        const style = isOsm ? osmVisualStyle(feature) : DEFAULT_IMPORTED_STYLE;
+        const style = isOsm ? osmVisualStyle(feature)
+          : (layer.metadata.assetCategory === "buildings" ? BUILDING_FOOTPRINT_STYLE : DEFAULT_IMPORTED_STYLE);
         const osmHeight = isOsm && feature.properties?.feature_class === "building-footprint";
         paintImportedGeometry(
           context,

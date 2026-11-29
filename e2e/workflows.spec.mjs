@@ -28,6 +28,20 @@ test("draw, rotate and screen a two-metre trench on the local canvas", async ({ 
   await expect(page.locator("#excavationResult")).toContainText(/unknown/i);
   expect(parseFloat(await page.locator("#excavationVolume").textContent())).toBeCloseTo(length * 1.5 * 2, 0);
   await screenshot(page, info, "excavation");
+
+  // Compare two depths of the same alignment, then restore the first.
+  await page.locator("#saveExcavationAlternative").click();
+  await page.locator("[name=depth]").fill("0.3");
+  await page.locator("#runExcavation").click();
+  await page.locator("#saveExcavationAlternative").click();
+  const table = page.locator("#excavationAlternativesTable");
+  await expect(page.locator("#excavationAlternatives")).toBeVisible();
+  await expect(table.locator(".excavation-alt-focus")).toHaveText(["Option A", "Option B"]);
+  await expect(table).toContainText("Unmapped infrastructure");
+  await expect(table).toContainText("none of them establishes that a cut is safe");
+  await screenshot(page, info, "excavation-alternatives");
+  await table.locator(".excavation-alt-focus", { hasText: "Option A" }).click();
+  await expect(page.locator("[name=depth]")).toHaveValue("2");
   expect(errors).toEqual([]);
 });
 
@@ -117,6 +131,11 @@ test("review a local vector, attest its source and control visibility", async ({
   await page.locator("#geoJsonRightsConfirmed").check();
   await page.locator("#addGeoJsonLayer").click();
   await expect(page.locator("#geoJsonStatus")).toContainText("Added 1 visual features");
+  const readiness = page.locator(".promotion-readiness").first();
+  await expect(readiness).toHaveAttribute("data-status", "blocked");
+  await expect(readiness.locator("summary")).toContainText("not promoted");
+  await readiness.locator("summary").click();
+  await expect(readiness).toContainText("Independent geometry check");
   await page.getByRole("button", { name: "Hide Browser fixture" }).click();
   await page.getByRole("button", { name: "Show Browser fixture" }).click();
   await page.locator("#cancelGeoJson").click();
