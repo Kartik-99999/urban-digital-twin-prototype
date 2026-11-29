@@ -1,0 +1,66 @@
+// Identify externally computed solver results by the physical inputs of a run.
+// Scenario names, timestamps and lineage are deliberately excluded: two runs with
+// the same rainfall, synthetic grid descriptor, inlet set and output interval
+// describe the same hydraulic case, whatever the user called them.
+import { canonicalJson } from "./scenario.js";
+import { STUDY } from "./model.js";
+
+export const SOLVER_CASE_FORMAT = "urban-pilot-solver-case";
+export const SOLVER_CASE_VERSION = 1;
+export const SOLVER_CASE_KEY_VERSION = "urban-solver-case-key-1";
+
+async function sha256Hex(text) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("Web Crypto SHA-256 is required to match precomputed solver results.");
+  }
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The exact manifest fields that determine the hydraulic problem. */
+export function solverCaseKeyMaterial(manifest) {
+  if (!manifest?.inputs?.rainfall || !manifest.inputs.grid || !manifest.inputs.drainage || !manifest.model) {
+    throw new TypeError("A complete run manifest is required to derive a solver case key.");
+  }
+  const minutes = manifest.model.time_step_minutes;
+  if (!Number.isFinite(minutes) || minutes <= 0) throw new RangeError("The manifest must declare a positive output interval.");
+  return {
+    keyVersion: SOLVER_CASE_KEY_VERSION,
+    rainfall: manifest.inputs.rainfall,
+    grid: manifest.inputs.grid,
+    drainage: manifest.inputs.drainage,
+    outputIntervalSeconds: minutes * 60,
+  };
+}
+
+export async function computeSolverCaseKey(manifest) {
+  return "sha256:" + await sha256Hex(canonicalJson(solverCaseKeyMaterial(manifest)));
+}
+
+/** Column-major-free, row-ordered arrays of the static synthetic grid inputs. */
+export function gridArrays(cells) {
+  if (!Array.isArray(cells) || cells.length !== STUDY.rows * STUDY.cols) {
+    throw new RangeError(`A complete ${STUDY.rows} × ${STUDY.cols} synthetic grid is required.`);
+  }
+  cells.forEach((cell, index) => {
+    if (cell.row * STUDY.cols + cell.col !== index) throw new RangeError("Grid cells must be ordered south-to-north, west-to-east.");
+  });
+  return {
+    elevationM: cells.map((cell) => cell.elevationM),
+    infiltrationMmHr: cells.map((cell) => cell.infiltrationMmHr),
+    manningN: cells.map((cell) => cell.roughness),
+  };
+}
+
+export async function computeGridFingerprint(cells) {
+  const arrays = gridArrays(cells);
+  return "sha256:" + await sha256Hex(canonicalJson({
+    rows: STUDY.rows,
+    columns: STUDY.cols,
+    cellSizeM: STUDY.cellSizeM,
+    originEastM: -STUDY.extentM / 2,
+    originNorthM: -STUDY.extentM / 2,
+    rowOrder: "south-to-north",
+    ...arrays,
+  }));
+}

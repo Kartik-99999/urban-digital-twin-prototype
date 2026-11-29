@@ -1,0 +1,93 @@
+{
+ "benchmark": "anuga-pilot-mesh-refinement",
+ "caseId": "baseline-150mm-3h-uniform",
+ "caseFileSha256": "sha256:1611d35a19f6422e337afe0589d8343754df6e8ce4210efeadfa3b80b44afa5c",
+ "solver": "ANUGA",
+ "solverVersion": "4.2.0",
+ "flowAlgorithm": "DE0",
+ "pythonVersion": "3.14.5",
+ "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+ "acceptance": "Successive final-frame L1 depth-volume differences decrease with refinement; every run closes its volume ledger and passes lake-at-rest.",
+ "runs": [
+  {
+   "refinement": 1,
+   "triangles": 4096,
+   "internalSteps": 895,
+   "wallClockSeconds": 12.929668875000061,
+   "passed": true,
+   "lakeAtRestPassed": true,
+   "inletCaptureM3": 1013.6548000000018,
+   "infiltrationM3": 1081.7279999999937,
+   "finalStorageM3": 7735.017199998822,
+   "residualM3": -1.2505552149377763e-09,
+   "peakCellDepthM": 1.3121062650453137,
+   "finalMaxCellDepthM": 1.3121062650453137,
+   "maxCellSpeedMps": 0.5728848508664494
+  },
+  {
+   "refinement": 2,
+   "triangles": 16384,
+   "internalSteps": 1789,
+   "wallClockSeconds": 131.10056829099995,
+   "passed": true,
+   "lakeAtRestPassed": true,
+   "inletCaptureM3": 1010.6636017933852,
+   "infiltrationM3": 1081.72800000001,
+   "finalStorageM3": 7738.00839821172,
+   "residualM3": 4.937646735925227e-09,
+   "peakCellDepthM": 1.3094213039793214,
+   "finalMaxCellDepthM": 1.3094213039793214,
+   "maxCellSpeedMps": 0.5517273810423953
+  },
+  {
+   "refinement": 4,
+   "triangles": 65536,
+   "internalSteps": 3573,
+   "wallClockSeconds": 1090.3056144169968,
+   "passed": true,
+   "lakeAtRestPassed": true,
+   "inletCaptureM3": 1004.5183127644983,
+   "infiltrationM3": 1081.728000000014,
+   "finalStorageM3": 7744.153687214063,
+   "residualM3": -2.152773959096521e-08,
+   "peakCellDepthM": 1.3072070512356926,
+   "finalMaxCellDepthM": 1.3072070512356926,
+   "maxCellSpeedMps": 0.5352691516849964
+  }
+ ],
+ "successive": [
+  {
+   "from": 1,
+   "to": 2,
+   "finalDepthL1VolumeM3": 103.21581263417252,
+   "finalDepthMaxCellM": 0.01208584006113278,
+   "peakDepthL1VolumeM3": 98.29912188205176,
+   "peakDepthMaxCellM": 0.01208584006113278,
+   "maxFrameDepthL1VolumeM3": 140.427323737886,
+   "inletCaptureChangeM3": -2.991198206616673,
+   "finalStorageChangeM3": 2.9911982128978707
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "finalDepthL1VolumeM3": 83.99942431742485,
+   "finalDepthMaxCellM": 0.0076505974332669036,
+   "peakDepthL1VolumeM3": 81.22339195566784,
+   "peakDepthMaxCellM": 0.0076505974332669036,
+   "maxFrameDepthL1VolumeM3": 117.4798057922992,
+   "inletCaptureChangeM3": -6.14528902888685,
+   "finalStorageChangeM3": 6.145289002342906
+  }
+ ],
+ "observedOrder": {
+  "finalDepthL1": 0.297212662521502,
+  "inletCapture": -1.0387573545483386,
+  "basis": "log2 ratio of successive differences across the last three meshes; indicative only"
+ },
+ "checks": {
+  "allRunsPassed": true,
+  "successiveFinalL1DifferencesDecrease": true
+ },
+ "passed": true,
+ "scope": "Discretisation sensitivity for one synthetic case with piecewise-constant 8 m inputs. It is not validation against observations, and cell-scale bed steps are part of the modeled problem."
+}
