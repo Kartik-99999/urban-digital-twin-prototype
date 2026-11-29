@@ -60,11 +60,15 @@ test("solver case key ignores names and lineage but changes with physical inputs
   assert.throws(() => solverCaseKeyMaterial({ inputs: {} }), TypeError);
 });
 
-test("grid fingerprint is stable and sensitive to a single elevation change", async () => {
+test("grid fingerprint tolerates last-bit engine differences but not real changes", async () => {
   const cells = createSyntheticGrid();
   const first = await computeGridFingerprint(cells);
   assert.equal(first, await computeGridFingerprint(createSyntheticGrid()));
-  const altered = cells.map((cell, index) => (index === 500 ? { ...cell, elevationM: cell.elevationM + 1e-9 } : cell));
+  // Chrome 158 computes cell 335 one unit in the last place lower than Node 24.
+  const lastBit = cells.map((cell, index) => (index === 335 ? { ...cell, elevationM: 7.906704154946289 } : cell));
+  assert.equal(cells[335].elevationM, 7.90670415494629);
+  assert.equal(first, await computeGridFingerprint(lastBit));
+  const altered = cells.map((cell, index) => (index === 500 ? { ...cell, elevationM: cell.elevationM + 1e-5 } : cell));
   assert.notEqual(first, await computeGridFingerprint(altered));
   await assert.rejects(() => computeGridFingerprint(cells.slice(1)), RangeError);
 });
