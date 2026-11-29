@@ -2,3 +2,5 @@
 # so line-ending conversion on checkout (e.g. core.autocrlf) must never touch them.
 data/solver-results/** -text
 benchmarks/anuga/pilot-cases/*.json -text
+data/chennai-streets/*.geojson -text
+data/chennai-buildings/*.geojson -text
