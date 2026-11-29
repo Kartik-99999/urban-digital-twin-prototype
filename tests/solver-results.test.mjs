@@ -17,6 +17,7 @@ import { createSyntheticRenderResult, sampleSimulationFieldAtLocal } from "../sr
 import { extractVelocityArrows } from "../src/water-grid-renderer.js";
 
 const cells = createSyntheticGrid();
+const resultDir = new URL("../data/solver-results/anuga-pilot/", import.meta.url);
 
 async function browserBaseline() {
   return runRainfallScenario({
@@ -172,8 +173,7 @@ test("solver run record carries solver accounting into the consequence graph wit
 test("committed ANUGA catalogue verifies, decodes and matches runs built through the interface planner", async () => {
   const { readFile } = await import("node:fs/promises");
   const { buildDrainagePlan } = await import("../src/drainage-plan.js");
-  const dir = "data/solver-results/anuga-pilot/";
-  const catalog = validateSolverCatalog(JSON.parse(await readFile(dir + "catalog.json", "utf8")));
+  const catalog = validateSolverCatalog(JSON.parse(await readFile(new URL("catalog.json", resultDir), "utf8")));
   assert.equal(catalog.entries.length, 3);
   const baseline = await browserBaseline();
   const plan = buildDrainagePlan({ baseDrains: createSyntheticDrains(false), blockGroupKey: "central-crossing", blockageFraction: 1 });
@@ -188,7 +188,7 @@ test("committed ANUGA catalogue verifies, decodes and matches runs built through
   assert.equal(branchEntry.caseId, "central-crossing-blocked-150mm-3h-uniform");
 
   const load = async (entry) => {
-    const payload = await parseVerifiedSolverPayload(new Uint8Array(await readFile(dir + entry.file)), entry);
+    const payload = await parseVerifiedSolverPayload(new Uint8Array(await readFile(new URL(entry.file, resultDir))), entry);
     return { payload, result: await createSolverRenderResult(payload, entry, { cells }) };
   };
   const base = await load(baselineEntry);
@@ -218,6 +218,61 @@ test("committed ANUGA catalogue verifies, decodes and matches runs built through
 test("solver catalogue is current with the committed result and case files", async () => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
-  const { stdout } = await promisify(execFile)(process.execPath, ["scripts/build-solver-catalog.mjs", "--check"]);
+  const { stdout } = await promisify(execFile)(process.execPath, [new URL("../scripts/build-solver-catalog.mjs", import.meta.url).pathname, "--check"]);
   assert.match(stdout, /3 catalogued solver results are consistent/);
+});
+
+test("payload shape and decoding guards reject each malformed field", async () => {
+  const record = await browserBaseline();
+  const parseWith = async (mutate) => {
+    const payload = await fixturePayload(record);
+    mutate(payload);
+    const { bytes, entry } = await entryFor(payload);
+    return parseVerifiedSolverPayload(bytes, entry);
+  };
+  await assert.rejects(() => parseWith((p) => { delete p.lakeAtRest; }), /lake-at-rest/);
+  await assert.rejects(() => parseWith((p) => { p.accounting.ledger = []; }), /volume ledger/);
+  await assert.rejects(() => parseWith((p) => { delete p.accounting.ledger[0].storageM3; }), /storageM3/);
+  await assert.rejects(() => parseWith((p) => { p.checks.volumeLedgerCloses = false; }), /checks/);
+  await assert.rejects(() => parseWith((p) => { p.encoding.velocityNorthMps.scale = 0; }), /velocityNorthMps/);
+  const renamed = await fixturePayload(record);
+  renamed.caseId = "other-case";
+  const renamedFile = await entryFor(renamed);
+  await assert.rejects(() => parseVerifiedSolverPayload(renamedFile.bytes, { ...renamedFile.entry, caseId: "fixture-case" }), /catalogue case/);
+  await assert.rejects(() => parseWith((p) => { delete p.solver.solverVersion; }), /solver/);
+
+  const decodeWith = async (mutate) => {
+    const payload = await fixturePayload(record);
+    mutate(payload);
+    const { entry } = await entryFor(payload);
+    return createSolverRenderResult(payload, entry, { cells });
+  };
+  await assert.rejects(() => decodeWith((p) => { p.frames[3].waterDepthM[7] = -1; }), /negative/);
+  await assert.rejects(() => decodeWith((p) => { p.frames[3].waterDepthM[7] = 1.5; }), /integer-quantized/);
+  await assert.rejects(() => decodeWith((p) => { p.frames[3].velocityEastMps.pop(); }), /must contain 1024/);
+  assert.throws(() => validateSolverCatalog({ format: "urban-external-solver-catalog", version: 1,
+    entries: [{ caseId: "x", solverCaseKey: "sha256:" + "a".repeat(64), sha256: "sha256:" + "b".repeat(64), file: "x.json", bytes: 5_000_000 }] }), TypeError);
+});
+
+test("north velocity uses its own declared scale", async () => {
+  const record = await browserBaseline();
+  const payload = await fixturePayload(record);
+  payload.encoding.velocityNorthMps.scale = 2e-4;
+  const { entry } = await entryFor(payload);
+  const result = await createSolverRenderResult(payload, entry, { cells });
+  assert.ok(Math.abs(result.frames[10].velocityNorthMps[300] - (-1200 * 2e-4)) < 1e-12);
+  assert.ok(Math.abs(result.frames[10].velocityEastMps[300] - 2500 * 1e-4) < 1e-12);
+});
+
+test("solver residual uses the screening model's sign convention", async () => {
+  const record = await browserBaseline();
+  const payload = await fixturePayload(record);
+  payload.accounting.ledger[0].residualM3 = 0.25;
+  const { entry } = await entryFor(payload);
+  const renderResult = await createSolverRenderResult(payload, entry, { cells });
+  const solverRecord = createSolverRunRecord({ payload, renderResult, browserRecord: record });
+  assert.equal(solverRecord.output.metrics.massBalanceErrorM3, -0.25);
+  assert.equal(solverRecord.manifest.manifestVersion, "urban-external-solver-run-1.0");
+  assert.equal(solverRecord.manifest.solverCaseKey, payload.solverCaseKey);
+  assert.equal(solverRecord.manifest.inputFingerprint, undefined);
 });

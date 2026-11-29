@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { createSyntheticDrains, createSyntheticGrid, RAINFALL_PATTERNS } from "../src/model.js";
 import { buildDrainagePlan, trialPresetInlets } from "../src/drainage-plan.js";
 import { createRunManifest } from "../src/scenario.js";
@@ -88,8 +89,8 @@ test("exported pilot cases match the keys of runs built through the interface's 
 });
 
 test("committed solver case files are current with the browser model", async () => {
-  const { stdout } = await run(process.execPath, ["scripts/export-pilot-solver-cases.mjs", "--check"]);
+  const { stdout } = await run(process.execPath, [fileURLToPath(new URL("../scripts/export-pilot-solver-cases.mjs", import.meta.url)), "--check"]);
   assert.match(stdout, /3 committed solver cases match/);
-  const committed = JSON.parse(await readFile("benchmarks/anuga/pilot-cases/baseline-150mm-3h-uniform.json", "utf8"));
+  const committed = JSON.parse(await readFile(new URL("../benchmarks/anuga/pilot-cases/baseline-150mm-3h-uniform.json", import.meta.url), "utf8"));
   assert.equal(committed.grid.gridFingerprint, await computeGridFingerprint(createSyntheticGrid()));
 });

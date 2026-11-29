@@ -12,8 +12,10 @@ export const SOLVER_CATALOG_FORMAT = "urban-external-solver-catalog";
 export const SOLVER_RESULT_FORMAT = "urban-external-solver-result";
 export const DEFAULT_SOLVER_CATALOG_URL = "./data/solver-results/anuga-pilot/catalog.json";
 export const SOLVER_MODEL_ID = "anuga-2d-shallow-water";
+export const SOLVER_RUN_MANIFEST_VERSION = "urban-external-solver-run-1.0";
 const REPORTING_THRESHOLD_M = 0.05;
 const MAX_RESULT_BYTES = 4_000_000;
+const FETCH_TIMEOUT_MS = 20_000;
 
 function deepFreeze(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
@@ -41,8 +43,22 @@ export function validateSolverCatalog(catalog) {
   return catalog;
 }
 
-export async function loadSolverCatalog({ url = DEFAULT_SOLVER_CATALOG_URL, fetchImpl = globalThis.fetch } = {}) {
-  const response = await fetchImpl(url, { cache: "no-cache" });
+// Revalidate with the server and give up on a hung request instead of waiting forever.
+async function fetchFresh(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await globalThis.fetch(url, { cache: "no-cache", signal: controller.signal });
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error(`Request timed out after ${FETCH_TIMEOUT_MS / 1000} s.`);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function loadSolverCatalog(url = DEFAULT_SOLVER_CATALOG_URL) {
+  const response = await fetchFresh(url);
   if (!response.ok) throw new Error(`Solver catalogue unavailable (${response.status}).`);
   const catalog = validateSolverCatalog(await response.json());
   return deepFreeze({ ...catalog, baseUrl: new URL(".", new URL(url, globalThis.location?.href || "http://localhost/")).href });
@@ -56,8 +72,8 @@ export async function findSolverEntry(catalog, manifest) {
 }
 
 /** Fetch a catalogued result and refuse it unless its bytes match the catalogue. */
-export async function fetchVerifiedSolverPayload(catalog, entry, { fetchImpl = globalThis.fetch } = {}) {
-  const response = await fetchImpl(new URL(entry.file, catalog.baseUrl).href);
+export async function fetchVerifiedSolverPayload(catalog, entry) {
+  const response = await fetchFresh(new URL(entry.file, catalog.baseUrl).href);
   if (!response.ok) throw new Error(`Solver result ${entry.caseId} unavailable (${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   return parseVerifiedSolverPayload(bytes, entry);
@@ -73,7 +89,41 @@ export async function parseVerifiedSolverPayload(bytes, entry) {
     throw new TypeError("Solver result does not describe its catalogue case.");
   }
   if (payload.passed !== true) throw new Error(`Solver result ${entry.caseId} did not pass its own verification checks.`);
+  validatePayloadShape(payload);
   return payload;
+}
+
+function positiveScale(encoding, key) {
+  const scale = encoding?.[key]?.scale;
+  if (encoding?.[key]?.type !== "integer-quantized" || typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) {
+    throw new TypeError(`Solver result encoding.${key} must declare a positive integer-quantized scale.`);
+  }
+  return scale;
+}
+
+// Every field the interface reads is checked here, before any view switches.
+function validatePayloadShape(payload) {
+  positiveScale(payload.encoding, "waterDepthM");
+  positiveScale(payload.encoding, "velocityEastMps");
+  positiveScale(payload.encoding, "velocityNorthMps");
+  const ledger = payload.accounting?.ledger;
+  if (!Array.isArray(ledger) || ledger.length === 0) throw new TypeError("Solver result must include its volume ledger.");
+  for (const key of ["rainfallAppliedM3", "infiltrationM3", "inletCaptureM3", "boundaryNetInflowM3", "storageM3", "residualM3"]) {
+    if (!Number.isFinite(ledger[ledger.length - 1][key])) throw new TypeError(`Solver ledger is missing ${key}.`);
+  }
+  if (!Array.isArray(payload.accounting.inletSinks) || !Array.isArray(payload.accounting.infiltrationClasses)) {
+    throw new TypeError("Solver result must list its inlet sinks and infiltration classes.");
+  }
+  if (!payload.checks || typeof payload.checks !== "object" || !Object.values(payload.checks).every((value) => value === true)) {
+    throw new TypeError("Solver result checks must all be present and true.");
+  }
+  if (payload.lakeAtRest?.passed !== true) throw new TypeError("Solver result must record a passed lake-at-rest check.");
+  const solver = payload.solver;
+  if (!solver || typeof solver.solver !== "string" || typeof solver.solverVersion !== "string"
+      || typeof solver.flowAlgorithm !== "string" || !Number.isInteger(solver.triangles)) {
+    throw new TypeError("Solver result must identify its solver, version, algorithm and mesh.");
+  }
+  if (!Array.isArray(payload.frames) || payload.frames.length < 2) throw new TypeError("Solver result must contain timed frames.");
 }
 
 function decode(values, scale, expected, label) {
@@ -94,8 +144,9 @@ export async function createSolverRenderResult(payload, entry, { cells }) {
     throw new Error("The current synthetic grid differs from the grid this solver result was computed on.");
   }
   const cellCount = STUDY.rows * STUDY.cols;
-  const depthScale = payload.encoding.waterDepthM.scale;
-  const speedScale = payload.encoding.velocityEastMps.scale;
+  const depthScale = positiveScale(payload.encoding, "waterDepthM");
+  const eastScale = positiveScale(payload.encoding, "velocityEastMps");
+  const northScale = positiveScale(payload.encoding, "velocityNorthMps");
   let maximumWaterDepthM = 0;
   let maximumSpeedMps = 0;
   let minimumStageM = Infinity;
@@ -103,8 +154,8 @@ export async function createSolverRenderResult(payload, entry, { cells }) {
   const bedElevationM = cells.map((cell) => cell.elevationM);
   const frames = payload.frames.map((frame, index) => {
     const waterDepthM = decode(frame.waterDepthM, depthScale, cellCount, `frames[${index}].waterDepthM`);
-    const velocityEastMps = decode(frame.velocityEastMps, speedScale, cellCount, `frames[${index}].velocityEastMps`);
-    const velocityNorthMps = decode(frame.velocityNorthMps, speedScale, cellCount, `frames[${index}].velocityNorthMps`);
+    const velocityEastMps = decode(frame.velocityEastMps, eastScale, cellCount, `frames[${index}].velocityEastMps`);
+    const velocityNorthMps = decode(frame.velocityNorthMps, northScale, cellCount, `frames[${index}].velocityNorthMps`);
     for (let cell = 0; cell < cellCount; cell += 1) {
       if (waterDepthM[cell] < 0) throw new RangeError("Solver depths cannot be negative.");
       maximumWaterDepthM = Math.max(maximumWaterDepthM, waterDepthM[cell]);
@@ -209,7 +260,7 @@ export async function createSolverRenderResult(payload, entry, { cells }) {
         `${solver.solver} ${solver.solverVersion} (${solver.flowAlgorithm}, ${solver.triangles.toLocaleString("en-IN")} triangles) solved the shallow-water equations on synthetic inputs outside the browser.`,
         "Inlets are capacity sinks on 8 m cells; no pipe network, surcharge or outfall is modeled in this result.",
         "Terrain, land cover, roughness and infiltration are synthetic; this is not a flood prediction for any real place.",
-        `Values are quantized to ${depthScale} m depth and ${speedScale} m/s velocity for transport.`,
+        `Values are quantized to ${depthScale} m depth and ${eastScale} m/s velocity for transport.`,
       ],
     },
     provenance: {
@@ -225,10 +276,6 @@ export async function createSolverRenderResult(payload, entry, { cells }) {
   return freezeVerifiedSimulationResult(result);
 }
 
-function sumBy(items, key) {
-  return items.reduce((sum, item) => sum + item[key], 0);
-}
-
 /**
  * Express a solver result in the run-record shape the report and consequence
  * engine already read. Inputs are copied verbatim from the matching browser run;
@@ -238,25 +285,18 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
   const ledger = payload.accounting.ledger;
   const final = ledger[ledger.length - 1];
   const cellAreaM2 = STUDY.cellSizeM * STUDY.cellSizeM;
-  let peakDepthM = 0;
-  let peakAffectedAreaM2 = 0;
-  const frames = renderResult.frames.map((frame) => {
-    let affected = 0;
-    for (const depth of frame.waterDepthM) {
-      if (depth > peakDepthM) peakDepthM = depth;
-      if (depth >= REPORTING_THRESHOLD_M) affected += 1;
-    }
-    peakAffectedAreaM2 = Math.max(peakAffectedAreaM2, affected * cellAreaM2);
-    return { minute: frame.timeSeconds / 60, depths: frame.waterDepthM };
-  });
+  const affectedAreasM2 = renderResult.frames.map((frame) =>
+    frame.waterDepthM.reduce((count, depth) => count + (depth >= REPORTING_THRESHOLD_M ? 1 : 0), 0) * cellAreaM2);
+  const frames = renderResult.frames.map((frame) => ({ minute: frame.timeSeconds / 60, depths: frame.waterDepthM }));
   const lastFrame = renderResult.frames[renderResult.frames.length - 1];
   const browserOutput = browserRecord.output;
   const solver = payload.solver;
   const manifest = {
-    manifestVersion: browserRecord.manifest.manifestVersion,
+    // Not an urban-run-manifest: its run ID and lineage point at the solver result.
+    manifestVersion: SOLVER_RUN_MANIFEST_VERSION,
     scenarioId: browserRecord.manifest.scenarioId,
     runId: renderResult.run.runId,
-    inputFingerprint: payload.solverCaseKey,
+    solverCaseKey: payload.solverCaseKey,
     parentRunId,
     scenarioName: browserRecord.manifest.scenarioName,
     scenarioDefinition: { ...browserRecord.manifest.scenarioDefinition, parentRunId },
@@ -283,26 +323,21 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
     },
   };
   const metrics = {
-    peakDepthM,
-    peakAffectedAreaM2,
+    peakDepthM: renderResult.statistics.maximumWaterDepthM,
+    peakAffectedAreaM2: Math.max(...affectedAreasM2),
     rainfallVolumeM3: final.rainfallAppliedM3,
     infiltrationVolumeM3: final.infiltrationM3,
     drainedVolumeM3: final.inletCaptureM3,
     storedVolumeM3: final.storageM3,
-    massBalanceErrorM3: final.residualM3,
+    // Same sign convention as the screening model: sources − losses − storage.
+    massBalanceErrorM3: -final.residualM3,
     boundaryNetInflowM3: final.boundaryNetInflowM3,
     drainCount: browserOutput.metrics.drainCount,
     thresholdDepthM: REPORTING_THRESHOLD_M,
     capturedBySink: payload.accounting.inletSinks,
     infiltrationByClass: payload.accounting.infiltrationClasses,
-    infiltrationCheckM3: sumBy(payload.accounting.infiltrationClasses, "infiltratedM3"),
+    infiltrationCheckM3: payload.accounting.infiltrationClasses.reduce((sum, item) => sum + item.infiltratedM3, 0),
   };
-  let finalAffected = 0;
-  let finalMax = 0;
-  for (const depth of lastFrame.waterDepthM) {
-    if (depth >= REPORTING_THRESHOLD_M) finalAffected += 1;
-    if (depth > finalMax) finalMax = depth;
-  }
   const output = {
     rainfallMm: browserOutput.rainfallMm,
     intensityMmHr: browserOutput.intensityMmHr,
@@ -312,7 +347,11 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
     timeStepMinutes: renderResult.time.nominalStepSeconds / 60,
     steps: frames.length - 1,
     frames,
-    final: { maxDepthM: finalMax, affectedAreaM2: finalAffected * cellAreaM2, storedVolumeM3: final.storageM3 },
+    final: {
+      maxDepthM: Math.max(...lastFrame.waterDepthM),
+      affectedAreaM2: affectedAreasM2[affectedAreasM2.length - 1],
+      storedVolumeM3: final.storageM3,
+    },
     metrics,
     model: {
       name: `${solver.solver} ${solver.solverVersion} 2D shallow-water surface solver (precomputed)`,

@@ -67,10 +67,31 @@ const state = {
 
 let solverToken = 0;
 let solverCatalogError = "";
-const solverCatalogPromise = loadSolverCatalog().catch((error) => {
-  solverCatalogError = error instanceof Error ? error.message : "Solver catalogue unavailable.";
-  return null;
-});
+let solverCatalogPromise = null;
+const verifiedSolverResults = new Map();
+
+// A failed catalogue load is retried on the next run instead of for the whole session.
+function solverCatalog() {
+  if (!solverCatalogPromise) {
+    solverCatalogPromise = loadSolverCatalog().catch((error) => {
+      solverCatalogError = error instanceof Error ? error.message : "Solver catalogue unavailable.";
+      solverCatalogPromise = null;
+      return null;
+    });
+  }
+  return solverCatalogPromise;
+}
+
+// Verified results are immutable for a given catalogue fingerprint, so decode each once.
+function loadVerifiedSolverResult(catalog, entry) {
+  if (!verifiedSolverResults.has(entry.sha256)) {
+    const pending = fetchVerifiedSolverPayload(catalog, entry)
+      .then(async (payload) => ({ payload, renderResult: await createSolverRenderResult(payload, entry, { cells: grid }) }));
+    pending.catch(() => verifiedSolverResults.delete(entry.sha256));
+    verifiedSolverResults.set(entry.sha256, pending);
+  }
+  return verifiedSolverResults.get(entry.sha256);
+}
 
 const elements = {
   scenarioTitle: $(".scenario-title-row h2"),
@@ -487,13 +508,15 @@ function applyProducerSelection(frameIndex = Number(elements.timeSlider.value) |
   showRunInScene(state.currentRunRecord, frame);
   updateTimeline(frame);
   updateProducerControls();
+  updateScenarioPanel();
   setReport(state.resultSet.baseline, state.resultSet.branch);
   if (state.mode === "rainfall") updateMode("rainfall", { skipDialog: true });
 }
 
 function setProducer(producer) {
-  state.producer = producer === "solver" && solverAvailable() ? "solver" : "screening";
-  state.producerPreference = state.producer;
+  if (producer === "solver" && !solverAvailable()) return;
+  state.producer = producer;
+  state.producerPreference = producer;
   applyProducerSelection();
 }
 
@@ -502,14 +525,15 @@ function updateProducerControls() {
   if (!button) return;
   const available = solverAvailable();
   button.hidden = !available;
-  button.setAttribute("aria-pressed", String(state.producer === "solver"));
+  button.dataset.producer = state.producer;
   button.textContent = state.producer === "solver" ? "Model: ANUGA 2D" : "Model: Screening";
   const badge = $("#producerBadge");
   if (badge) {
     badge.hidden = !state.resultSet;
     badge.dataset.producer = state.producer === "solver" ? "solver" : "screening";
-    badge.textContent = state.producer === "solver"
-      ? "ANUGA " + state.solver.baseline.output.model.name.split(" ")[1] + " · precomputed"
+    const producer = state.solver.baseline?.manifest.model.producer;
+    badge.textContent = state.producer === "solver" && producer
+      ? `${producer.solver} ${producer.solverVersion} · precomputed`
       : (state.solver.status === "checking" ? "Checking solver cases…" : "Screening model");
   }
 }
@@ -529,12 +553,14 @@ async function attachSolverResults() {
   updateProducerControls();
   let next;
   try {
-    const catalog = await solverCatalogPromise;
+    const catalog = await solverCatalog();
     if (!catalog) {
       next = { status: "unavailable", message: solverCatalogError || "Solver catalogue unavailable." };
     } else {
-      const baselineEntry = await findSolverEntry(catalog, set.baseline.manifest);
-      const branchEntry = set.branch ? await findSolverEntry(catalog, set.branch.manifest) : null;
+      const [baselineEntry, branchEntry] = await Promise.all([
+        findSolverEntry(catalog, set.baseline.manifest),
+        set.branch ? findSolverEntry(catalog, set.branch.manifest) : null,
+      ]);
       if (!baselineEntry || (set.branch && !branchEntry)) {
         const unmatched = !baselineEntry ? "baseline" : "branch";
         next = {
@@ -543,26 +569,26 @@ async function attachSolverResults() {
           catalogEntries: catalog.entries,
         };
       } else {
-        const basePayload = await fetchVerifiedSolverPayload(catalog, baselineEntry);
-        const baseRender = await createSolverRenderResult(basePayload, baselineEntry, { cells: grid });
-        const baseline = createSolverRunRecord({ payload: basePayload, renderResult: baseRender, browserRecord: set.baseline });
-        let branch = null;
-        if (branchEntry) {
-          const branchPayload = await fetchVerifiedSolverPayload(catalog, branchEntry);
-          const branchRender = await createSolverRenderResult(branchPayload, branchEntry, { cells: grid });
-          branch = createSolverRunRecord({
-            payload: branchPayload,
-            renderResult: branchRender,
+        const [base, branchResult] = await Promise.all([
+          loadVerifiedSolverResult(catalog, baselineEntry),
+          branchEntry ? loadVerifiedSolverResult(catalog, branchEntry) : null,
+        ]);
+        const baseline = createSolverRunRecord({ payload: base.payload, renderResult: base.renderResult, browserRecord: set.baseline });
+        const branch = branchResult
+          ? createSolverRunRecord({
+            payload: branchResult.payload,
+            renderResult: branchResult.renderResult,
             browserRecord: set.branch,
             parentRunId: baseline.manifest.runId,
-          });
-        }
+          })
+          : null;
         next = {
           status: "ready",
           message: "Precomputed ANUGA results match every run in this scenario set.",
           baseline,
           branch,
           entries: { baseline: baselineEntry, branch: branchEntry },
+          refinementReport: catalog.refinementReport,
         };
       }
     }
@@ -846,7 +872,7 @@ function updateMode(mode, options = {}) {
     underground: "X-ray · diagram lines float above ground; depth is not to scale",
     terrain: "Elevation · synthetic 8 m grid; no surveyed DEM",
     rainfall: state.currentRunRecord?.renderResult
-      ? "Water · ANUGA 2D depths and velocities on synthetic inputs; rain is decorative"
+      ? "Water · ANUGA 2D, synthetic inputs · streaks: 100× time-lapse · rain decorative"
       : "Water · synthetic depths are time-step sensitive; rain is decorative",
   };
   elements.modeNote.textContent = notes[mode];
@@ -918,7 +944,7 @@ function updateTimeline(frameIndex) {
   const solverView = Boolean(state.currentRunRecord?.renderResult);
   elements.timelineTitle.textContent = (solverView ? "ANUGA 2D · peak " : "Rainfall screening · peak ") + formatDepth(result.metrics.peakDepthM);
   const patternLabel = RAINFALL_PATTERNS[result.rainfallPattern]?.label || "Custom pattern";
-  elements.rainfallSummary.textContent = result.rainfallMm + " mm · " + patternLabel + " · " + result.durationHours + " h · " + result.metrics.drainCount + " synthetic inlets" + (solverView ? " · precomputed solver" : "");
+  elements.rainfallSummary.textContent = result.rainfallMm + " mm · " + patternLabel + " · " + result.durationHours + " h · " + result.metrics.drainCount + " synthetic inlets";
 }
 
 function formatArea(areaM2) {
@@ -1130,7 +1156,7 @@ function renderConsequenceGraph(graph, activeRunId) {
       const deltaSuffix = comp
         ? ` (branch ${comp.peakDepthDeltaM >= 0 ? "+" : ""}${(comp.peakDepthDeltaM * 100).toFixed(1)} cm)`
         : "";
-      const speedSuffix = typeof evaluation.peakSpeedMps === "number" ? ` · ≤ ${evaluation.peakSpeedMps.toFixed(2)} m/s` : "";
+      const speedSuffix = typeof evaluation.peakSpeedMps === "number" ? ` · peak cell-mean ${evaluation.peakSpeedMps.toFixed(2)} m/s` : "";
       metric.textContent = `Peak ${(evaluation.peakDepthM * 100).toFixed(1)} cm · ${evaluation.maxLengthAboveDisruptionM.toFixed(1)} m >= ${(graph.thresholds.disruptionDepthM * 100).toFixed(0)} cm${speedSuffix}${deltaSuffix}`;
     }
 
@@ -1164,11 +1190,18 @@ function renderConsequenceGraph(graph, activeRunId) {
   container.append(gridEl);
 }
 
+// Non-breaking spaces keep each value on one line with its unit.
 function formatProducerMetric(value, unit) {
-  if (unit === "m") return (value * 100).toFixed(1) + " cm";
-  if (unit === "m²") return formatArea(value);
-  if (Math.abs(value) < 0.01 && value !== 0) return value.toExponential(1) + " m³";
-  return value.toLocaleString("en-IN", { maximumFractionDigits: 1 }) + " m³";
+  if (unit === "m") return (value * 100).toFixed(1) + "\u00a0cm";
+  if (unit === "m²") return formatArea(value).replace(" ", "\u00a0");
+  if (Math.abs(value) < 0.01 && value !== 0) return value.toExponential(1) + "\u00a0m³";
+  return value.toLocaleString("en-IN", { maximumFractionDigits: 1 }) + "\u00a0m³";
+}
+
+function formatRelativeDifference(relative) {
+  const rounded = Math.round(relative * 1000) / 10;
+  if (rounded === 0) return "0.0%";
+  return (rounded > 0 ? "+" : "") + rounded.toFixed(1) + "%";
 }
 
 function renderProducerComparison(label, screeningRecord, solverRecord) {
@@ -1193,7 +1226,7 @@ function renderProducerComparison(label, screeningRecord, solverRecord) {
       formatProducerMetric(row.solver, row.unit),
       row.key === "massBalanceErrorM3" || row.relativeDifference === null
         ? "—"
-        : (row.difference >= 0 ? "+" : "") + (row.relativeDifference * 100).toFixed(1) + "%",
+        : formatRelativeDifference(row.relativeDifference),
     ];
     for (const text of values) {
       const cell = document.createElement("td");
@@ -1209,6 +1242,7 @@ function renderProducerComparison(label, screeningRecord, solverRecord) {
 function renderSolverSection() {
   const container = $("#reportSolver");
   if (!container) return;
+  const toggleHadFocus = document.activeElement?.id === "reportProducerToggle";
   container.replaceChildren();
   if (!state.resultSet) return;
   const heading = document.createElement("div");
@@ -1265,6 +1299,7 @@ function renderSolverSection() {
   toggle.addEventListener("click", () => setProducer(state.producer === "solver" ? "screening" : "solver"));
   footer.append(fingerprint, toggle);
   container.append(footer);
+  if (toggleHadFocus) toggle.focus();
 }
 
 function setReport(screeningBaseline, screeningBranch) {
@@ -1734,7 +1769,7 @@ function exportSummary() {
             baseline: compareProducers(state.resultSet.baseline, state.solver.baseline),
             branch: state.solver.branch ? compareProducers(state.resultSet.branch, state.solver.branch) : null,
           },
-          refinementReport: "benchmarks/reports/anuga-pilot-refinement-2026-11-29.json",
+          refinementReport: state.solver.refinementReport,
           limitation: "Precomputed ANUGA results on synthetic inputs; capacity-sink inlets without a pipe network; not calibrated or field-validated.",
         }
       : { status: state.solver.status, message: state.solver.message },

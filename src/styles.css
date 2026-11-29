@@ -180,7 +180,10 @@ body.is-street-mode .pilot-search-wrap { opacity: 0; visibility: hidden; pointer
 .solver-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #7f8a84; font: 8px var(--mono); }
 .producer-badge { margin-left: auto; margin-right: 12px; color: #8f9992; letter-spacing: .06em; }
 .producer-badge[data-producer="solver"] { color: var(--cyan); }
-.producer-toggle[aria-pressed="true"] { border-color: var(--cyan); color: #08100f; background: var(--cyan); }
+.producer-toggle[data-producer="solver"] { border-color: var(--cyan); color: #08100f; background: var(--cyan); }
+.producer-badge, .step-readout { white-space: nowrap; }
+.solver-comparison { overflow-x: auto; }
+.solver-comparison td { white-space: nowrap; }
 .report-consequences { display: grid; gap: 9px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(226,240,225,.12); }
 .consequence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 7px; }
 .consequence-card { display: grid; gap: 6px; padding: 9px; border: 1px solid rgba(226,240,225,.12); background: rgba(7,13,12,.32); }
