@@ -240,6 +240,9 @@ test("payload shape and decoding guards reject each malformed field", async () =
   const renamedFile = await entryFor(renamed);
   await assert.rejects(() => parseVerifiedSolverPayload(renamedFile.bytes, { ...renamedFile.entry, caseId: "fixture-case" }), /catalogue case/);
   await assert.rejects(() => parseWith((p) => { delete p.solver.solverVersion; }), /solver/);
+  await assert.rejects(() => parseWith((p) => { delete p.solver.refinement; }), /solver/);
+  await assert.rejects(() => parseWith((p) => { delete p.aggregation.velocityOutputDepthThresholdM; }), /aggregation/);
+  await assert.rejects(() => parseWith((p) => { p.accounting.infiltrationClasses[0].infiltratedM3 = null; }), /finite volumes/);
 
   const decodeWith = async (mutate) => {
     const payload = await fixturePayload(record);
@@ -250,8 +253,12 @@ test("payload shape and decoding guards reject each malformed field", async () =
   await assert.rejects(() => decodeWith((p) => { p.frames[3].waterDepthM[7] = -1; }), /negative/);
   await assert.rejects(() => decodeWith((p) => { p.frames[3].waterDepthM[7] = 1.5; }), /integer-quantized/);
   await assert.rejects(() => decodeWith((p) => { p.frames[3].velocityEastMps.pop(); }), /must contain 1024/);
-  assert.throws(() => validateSolverCatalog({ format: "urban-external-solver-catalog", version: 1,
-    entries: [{ caseId: "x", solverCaseKey: "sha256:" + "a".repeat(64), sha256: "sha256:" + "b".repeat(64), file: "x.json", bytes: 5_000_000 }] }), TypeError);
+  const catalogEntry = { caseId: "x", title: "X", solverCaseKey: "sha256:" + "a".repeat(64), sha256: "sha256:" + "b".repeat(64), file: "x.json", bytes: 10 };
+  const catalogWith = (entries) => ({ format: "urban-external-solver-catalog", version: 1, entries });
+  assert.equal(validateSolverCatalog(catalogWith([catalogEntry])).entries.length, 1);
+  assert.throws(() => validateSolverCatalog(catalogWith([{ ...catalogEntry, bytes: 5_000_000 }])), TypeError);
+  assert.throws(() => validateSolverCatalog(catalogWith([{ ...catalogEntry, title: "" }])), /title/);
+  assert.throws(() => validateSolverCatalog(catalogWith([catalogEntry, { ...catalogEntry, file: "y.json" }])), /unique/);
 });
 
 test("north velocity uses its own declared scale", async () => {

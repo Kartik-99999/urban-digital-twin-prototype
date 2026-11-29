@@ -39,16 +39,24 @@ export function validateSolverCatalog(catalog) {
         || !/^[a-z0-9-]+\.json$/.test(entry.file) || !Number.isInteger(entry.bytes) || entry.bytes > MAX_RESULT_BYTES) {
       throw new TypeError("External solver catalogue entry is malformed.");
     }
+    if (typeof entry.title !== "string" || !entry.title.trim()) throw new TypeError("External solver catalogue entry needs a title.");
+  }
+  const keys = new Set(catalog.entries.map((entry) => entry.solverCaseKey));
+  const files = new Set(catalog.entries.map((entry) => entry.file));
+  if (keys.size !== catalog.entries.length || files.size !== catalog.entries.length) {
+    throw new TypeError("External solver catalogue entries must have unique case keys and files.");
   }
   return catalog;
 }
 
-// Revalidate with the server and give up on a hung request instead of waiting forever.
-async function fetchFresh(url) {
+// Revalidate with the server and abort if headers or body take longer than the limit.
+async function fetchFreshBytes(url, label) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    return await globalThis.fetch(url, { cache: "no-cache", signal: controller.signal });
+    const response = await globalThis.fetch(url, { cache: "no-cache", signal: controller.signal });
+    if (!response.ok) throw new Error(`${label} unavailable (${response.status}).`);
+    return new Uint8Array(await response.arrayBuffer());
   } catch (error) {
     if (error?.name === "AbortError") throw new Error(`Request timed out after ${FETCH_TIMEOUT_MS / 1000} s.`);
     throw error;
@@ -58,9 +66,8 @@ async function fetchFresh(url) {
 }
 
 export async function loadSolverCatalog(url = DEFAULT_SOLVER_CATALOG_URL) {
-  const response = await fetchFresh(url);
-  if (!response.ok) throw new Error(`Solver catalogue unavailable (${response.status}).`);
-  const catalog = validateSolverCatalog(await response.json());
+  const bytes = await fetchFreshBytes(url, "Solver catalogue");
+  const catalog = validateSolverCatalog(JSON.parse(new TextDecoder().decode(bytes)));
   return deepFreeze({ ...catalog, baseUrl: new URL(".", new URL(url, globalThis.location?.href || "http://localhost/")).href });
 }
 
@@ -73,9 +80,7 @@ export async function findSolverEntry(catalog, manifest) {
 
 /** Fetch a catalogued result and refuse it unless its bytes match the catalogue. */
 export async function fetchVerifiedSolverPayload(catalog, entry) {
-  const response = await fetchFresh(new URL(entry.file, catalog.baseUrl).href);
-  if (!response.ok) throw new Error(`Solver result ${entry.caseId} unavailable (${response.status}).`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await fetchFreshBytes(new URL(entry.file, catalog.baseUrl).href, `Solver result ${entry.caseId}`);
   return parseVerifiedSolverPayload(bytes, entry);
 }
 
@@ -111,8 +116,15 @@ function validatePayloadShape(payload) {
   for (const key of ["rainfallAppliedM3", "infiltrationM3", "inletCaptureM3", "boundaryNetInflowM3", "storageM3", "residualM3"]) {
     if (!Number.isFinite(ledger[ledger.length - 1][key])) throw new TypeError(`Solver ledger is missing ${key}.`);
   }
-  if (!Array.isArray(payload.accounting.inletSinks) || !Array.isArray(payload.accounting.infiltrationClasses)) {
-    throw new TypeError("Solver result must list its inlet sinks and infiltration classes.");
+  if (!Array.isArray(payload.accounting.inletSinks) || !Array.isArray(payload.accounting.infiltrationClasses)
+      || !payload.accounting.inletSinks.every((sink) => Number.isFinite(sink?.capacityM3s) && Number.isFinite(sink?.capturedM3))
+      || !payload.accounting.infiltrationClasses.every((item) => Number.isFinite(item?.rateMmHr) && Number.isFinite(item?.infiltratedM3))) {
+    throw new TypeError("Solver result must list its inlet sinks and infiltration classes with finite volumes.");
+  }
+  const aggregation = payload.aggregation;
+  if (typeof aggregation?.waterDepth !== "string" || typeof aggregation.velocity !== "string"
+      || !Number.isFinite(aggregation.velocityOutputDepthThresholdM) || aggregation.velocityOutputDepthThresholdM < 0) {
+    throw new TypeError("Solver result must describe its depth and velocity aggregation.");
   }
   if (!payload.checks || typeof payload.checks !== "object" || !Object.values(payload.checks).every((value) => value === true)) {
     throw new TypeError("Solver result checks must all be present and true.");
@@ -120,7 +132,7 @@ function validatePayloadShape(payload) {
   if (payload.lakeAtRest?.passed !== true) throw new TypeError("Solver result must record a passed lake-at-rest check.");
   const solver = payload.solver;
   if (!solver || typeof solver.solver !== "string" || typeof solver.solverVersion !== "string"
-      || typeof solver.flowAlgorithm !== "string" || !Number.isInteger(solver.triangles)) {
+      || typeof solver.flowAlgorithm !== "string" || !Number.isInteger(solver.triangles) || !Number.isInteger(solver.refinement)) {
     throw new TypeError("Solver result must identify its solver, version, algorithm and mesh.");
   }
   if (!Array.isArray(payload.frames) || payload.frames.length < 2) throw new TypeError("Solver result must contain timed frames.");

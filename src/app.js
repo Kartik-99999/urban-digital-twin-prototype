@@ -511,6 +511,7 @@ function applyProducerSelection(frameIndex = Number(elements.timeSlider.value) |
   updateScenarioPanel();
   setReport(state.resultSet.baseline, state.resultSet.branch);
   if (state.mode === "rainfall") updateMode("rainfall", { skipDialog: true });
+  if (scene.currentExcavation) runExcavationCheck();
 }
 
 function setProducer(producer) {
@@ -543,6 +544,8 @@ function invalidateSolverResults() {
   solverToken += 1;
   state.solver = { status: "checking", message: "", baseline: null, branch: null, entries: null };
   state.producer = "screening";
+  updateProducerControls();
+  renderSolverSection();
 }
 
 async function attachSolverResults() {
@@ -594,6 +597,8 @@ async function attachSolverResults() {
     }
   } catch (error) {
     next = { status: "error", message: error instanceof Error ? error.message : "Solver result could not be verified." };
+    // A redeploy can replace results under an older in-memory catalogue; fetch it afresh next time.
+    solverCatalogPromise = null;
   }
   if (token !== solverToken || state.resultSet !== set) return;
   state.solver = { baseline: null, branch: null, entries: null, ...next };
@@ -1000,7 +1005,9 @@ function renderHydrologyEvidenceGraph(graph) {
   const title = document.createElement("h3");
   title.textContent = "Evidence trace";
   const caption = document.createElement("p");
-  caption.textContent = "Model-linked inputs, water-balance terms, and sampled outputs. This trace records what the synthetic run computed; it does not infer downstream city impacts.";
+  caption.textContent = state.producer === "solver"
+    ? "Browser screening-model run for the same inputs (not the ANUGA result above): inputs, water-balance terms and sampled outputs. It does not infer downstream city impacts."
+    : "Model-linked inputs, water-balance terms, and sampled outputs. This trace records what the synthetic run computed; it does not infer downstream city impacts.";
   heading.append(title, caption);
   container.append(heading);
 
@@ -1516,7 +1523,8 @@ function renderExcavationBox(screening) {
   }
   if (screening.surfaceWaterExposure?.dewateringAdvisory) {
     const water = screening.surfaceWaterExposure;
-    parts.push(`Modeled surface ponding at footprint (up to ${(water.peakWaterDepthM * 100).toFixed(1)} cm across ${water.wetCellCount} cell(s); screening only).`);
+    const source = scene.result?.run?.producerKind === "external-solver" ? "ANUGA 2D result" : "screening model";
+    parts.push(`Modeled surface ponding at footprint (${source}: up to ${(water.peakWaterDepthM * 100).toFixed(1)} cm across ${water.wetCellCount} cell(s); screening only).`);
   }
   if (impOverlaps.length) {
     const labels = impOverlaps.slice(0, 3).map((item) => {
@@ -1756,6 +1764,7 @@ function exportSummary() {
     trialDrains: branch ? branch.metrics : null,
     evidenceGraph: state.evidenceGraph,
     consequenceGraph: state.consequenceGraph,
+    metricsProducer: "screening-model (baseline, trialDrains, calculationModel and evidenceGraph describe the browser run)",
     consequenceProducer: state.producer,
     externalSolver: solverAvailable()
       ? {
