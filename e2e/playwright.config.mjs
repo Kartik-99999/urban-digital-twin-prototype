@@ -9,7 +9,8 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4179",
     viewport: { width: 1280, height: 800 },
-    reducedMotion: "reduce",
+    // Playwright Test has no top-level reducedMotion option; it must be a context option.
+    contextOptions: { reducedMotion: "reduce" },
     screenshot: "only-on-failure",
     launchOptions: {
       args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],

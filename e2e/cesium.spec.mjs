@@ -26,6 +26,9 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
   await expect.poll(() => page.evaluate(
     () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height
   )).toBeLessThan(3);
+  // Regression: the aerial controller's 130 m collision clamp must not lift the eye after entry.
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
   const before = await cameraPosition();
   await page.keyboard.down("w");
   try { await expect.poll(cameraPosition).not.toEqual(before); }
