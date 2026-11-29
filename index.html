@@ -91,7 +91,7 @@
         <div class="bottom-left-note"><span class="note-pip"></span> <span id="modeNote">Surface view · illustrative building massing</span></div>
 
         <section class="bottom-dock" aria-label="Simulation timeline">
-          <div class="dock-heading"><div><span class="eyebrow-small">MODEL OUTPUT</span><b id="timelineTitle">Ready to simulate</b></div><div class="dock-heading-right"><span id="waterDeltaLegend" class="delta-legend" hidden>Mint −Δ · Coral +Δ</span><button type="button" id="waterFieldModeButton" class="field-mode-toggle" hidden aria-pressed="false" title="Cycle water display field: Depth, derived relative Stage, or Δ Branch minus baseline">Field: Depth</button><span class="model-clock"><i></i> <span id="clockReadout">00:00</span></span></div></div>
+          <div class="dock-heading"><div><span class="eyebrow-small">MODEL OUTPUT</span><b id="timelineTitle">Ready to simulate</b></div><div class="dock-heading-right"><span id="waterDeltaLegend" class="delta-legend" hidden>Mint −Δ · Coral +Δ</span><button type="button" id="producerButton" class="field-mode-toggle producer-toggle" hidden aria-pressed="false" title="Switch the displayed result between the browser screening model and the precomputed ANUGA 2D solver result for these exact inputs">Model: Screening</button><button type="button" id="waterFieldModeButton" class="field-mode-toggle" hidden aria-pressed="false" title="Cycle water display field: Depth, derived relative Stage, or Δ Branch minus baseline">Field: Depth</button><span class="model-clock"><i></i> <span id="clockReadout">00:00</span></span></div></div>
           <div class="timeline-wrap">
             <span class="timeline-start">T+00</span>
             <input id="timeSlider" type="range" min="0" max="36" value="36" aria-label="Simulation time" />
@@ -102,7 +102,7 @@
             <button type="button" id="playbackSpeedButton" class="timeline-speed-btn" aria-label="Playback speed 1x" title="Cycle timeline playback speed">1×</button>
             <button type="button" id="resetTimelineButton" class="timeline-reset-btn" aria-label="Reset timeline to start" title="Reset timeline to T+00 and clear probe">↺</button>
           </div>
-          <div class="dock-foot"><span id="rainfallSummary">No active simulation</span><span class="step-readout" id="stepReadout">— / —</span></div>
+          <div class="dock-foot"><span id="rainfallSummary">No active simulation</span><span id="producerBadge" class="producer-badge" hidden data-producer="screening">Screening model</span><span class="step-readout" id="stepReadout">— / —</span></div>
           <div class="field-inspect-readout" id="fieldInspectReadout" hidden aria-live="polite"></div>
         </section>
 
@@ -301,14 +301,15 @@
 
     <dialog class="modal" id="reportDialog">
       <form method="dialog" class="modal-card report-card">
-        <div class="modal-heading"><div><span class="eyebrow-small">SCREENING OUTPUT · SYNTHETIC INPUTS</span><h2>Scenario summary</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow-small" id="reportEyebrow">SCREENING OUTPUT · SYNTHETIC INPUTS</span><h2>Scenario summary</h2></div><button class="modal-close" formnovalidate aria-label="Close">×</button></div>
         <div class="report-stat-grid"><div><span>PEAK DEPTH</span><b id="reportPeak">—</b></div><div><span>PEAK AREA &gt; 5 CM</span><b id="reportArea">—</b></div><div><span>WATER RETAINED</span><b id="reportStored">—</b></div></div>
-        <div class="comparison-row" id="comparisonRow" hidden><span>TRIAL DRAINS VS BASELINE</span><b id="reportDelta">—</b></div>
+        <div class="comparison-row" id="comparisonRow" hidden><span>BRANCH VS BASELINE</span><b id="reportDelta">—</b></div>
         <div class="mass-balance"><span>VOLUME ACCOUNTING · NOT MODEL VALIDATION</span><b id="reportBalance">—</b></div>
         <div class="run-manifest"><span>RUN</span><code id="reportRunId">—</code><span>PARENT</span><code id="reportParentId">—</code></div>
+        <section class="report-solver" id="reportSolver" aria-live="polite" aria-label="External 2D solver comparison"></section>
         <section class="report-evidence" id="reportEvidence" aria-live="polite" aria-label="Evidence-linked hydrology trace"></section>
         <section class="report-consequences" id="reportConsequences" aria-live="polite" aria-label="Conditional road-corridor consequence screening"></section>
-        <p class="report-limit">This output describes the synthetic screening model only. Calculated depths and flow paths change substantially when the model time step changes, so they cannot support flood or engineering decisions. The results do not establish real flood depth, drainage performance, or safe access. Terrain, infiltration, drains and utilities are illustrative.</p>
+        <p class="report-limit" id="reportLimit">This output describes the synthetic screening model only. Calculated depths and flow paths change substantially when the model time step changes, so they cannot support flood or engineering decisions. The results do not establish real flood depth, drainage performance, or safe access. Terrain, infiltration, drains and utilities are illustrative.</p>
         <div class="modal-actions"><button type="button" class="text-button" id="reportClose">Close</button><button type="button" class="text-button" id="reportBundleExport">Export bundle</button><button type="button" class="modal-primary" id="reportExport">Export summary <span>↗</span></button></div>
         <div class="history-status" id="reportBundleStatus" aria-live="polite"></div>
       </form>

@@ -21,6 +21,34 @@ const STUDY_FRAME = createWgs84EnuFrame({
 const MAX_IMPORTED_CORRIDORS = 250;
 const MAX_CORRIDOR_VERTICES = 2000;
 
+const SYNTHETIC_PRODUCER = Object.freeze({
+  kind: "synthetic",
+  retainedLabel: "Synthetic model",
+  sinkLabel: "synthetic inlet sinks",
+  branchSinkLabel: "Branch synthetic inlet sink volume",
+  depthLabel: "synthetic cell depth",
+  depthAssumption: "Depth values come from the timestep-sensitive synthetic v0.2.0 screening model on 8 m cells, not ANUGA/SWMM.",
+  routingAssumption: "Screening output depends on synthetic routing assumptions, flat 8 m cell representation, and uncalibrated depth thresholds.",
+  limitation: "Corridor depth checks sample the coarse, timestep-sensitive v0.2.0 synthetic runoff screening grid; they do not model flow velocity, vehicle stability, road camber, culvert hydraulics, or traffic rerouting.",
+});
+
+/** Wording for the producer behind a run record; synthetic runs keep their original text. */
+export function describeConsequenceProducer(runRecord) {
+  const producer = runRecord?.manifest?.model?.producer;
+  if (!producer || producer.kind !== "external-solver") return SYNTHETIC_PRODUCER;
+  const solver = `${producer.solver} ${producer.solverVersion}`;
+  return Object.freeze({
+    kind: "external-solver",
+    retainedLabel: `${solver} surface solver`,
+    sinkLabel: "capacity-sink inlets",
+    branchSinkLabel: `Branch ${solver} capacity-sink capture`,
+    depthLabel: `${solver} cell-mean depth`,
+    depthAssumption: `Depth values are ${solver} 2D shallow-water results on synthetic terrain, aggregated to 8 m cells; inputs are synthetic and uncalibrated.`,
+    routingAssumption: `Screening output depends on synthetic terrain, roughness and infiltration inputs to ${solver}, capacity-sink inlets without a pipe network, and uncalibrated depth thresholds.`,
+    limitation: `Corridor depth checks sample ${solver} results computed on synthetic inputs and aggregated to 8 m cells; vehicle stability, road camber, culvert and pipe hydraulics, and traffic rerouting are not modeled.`,
+  });
+}
+
 function assertFinitePositive(value, label) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     throw new RangeError(`${label} must be a positive finite number.`);
@@ -191,6 +219,7 @@ function evaluateCorridorOnResult(corridor, result, thresholds) {
       maxLengthAboveCautionM: 0,
       maxLengthAboveDisruptionM: 0,
       maxDisruptedFraction: 0,
+      peakSpeedMps: null,
       screeningStatus: "outside-simulation-grid",
     });
   }
@@ -201,9 +230,17 @@ function evaluateCorridorOnResult(corridor, result, thresholds) {
   let peakCell = sampled.cells[0];
   let maxLengthAboveCautionM = 0;
   let maxLengthAboveDisruptionM = 0;
+  const hasVelocity = Boolean(result.fields.velocity?.available);
+  let peakSpeedMps = hasVelocity ? 0 : null;
 
   for (let frameIndex = 0; frameIndex < result.frames.length; frameIndex += 1) {
     const frame = result.frames[frameIndex];
+    if (hasVelocity) {
+      for (const cell of sampled.cells) {
+        const speed = Math.hypot(frame.velocityEastMps[cell.cellIndex], frame.velocityNorthMps[cell.cellIndex]);
+        if (speed > peakSpeedMps) peakSpeedMps = speed;
+      }
+    }
     let frameCautionM = 0;
     let frameDisruptionM = 0;
     for (const cell of sampled.cells) {
@@ -250,6 +287,7 @@ function evaluateCorridorOnResult(corridor, result, thresholds) {
     maxDisruptedFraction: sampled.totalLengthInGridM > 0
       ? maxLengthAboveDisruptionM / sampled.totalLengthInGridM
       : 0,
+    peakSpeedMps,
     screeningStatus,
   });
 }
@@ -262,6 +300,7 @@ function buildCorridorNodesAndEdges({
   waterBalanceNodeId,
 }) {
   const runId = runRecord.manifest.runId;
+  const producer = describeConsequenceProducer(runRecord);
   const prefix = `${runLabel}-${evaluation.corridorId}`;
   const isImported = evaluation.provenanceStatus === "unverified-user-import";
   const provenanceLabel = isImported ? "unverified user import" : "synthetic geometry";
@@ -320,6 +359,9 @@ function buildCorridorNodesAndEdges({
       path: `frames[${evaluation.peakFrameIndex}].waterDepthM`,
       sourceProvenance: evaluation.provenanceStatus,
       sourceContentSha256: evaluation.sourceContentSha256,
+      ...(evaluation.peakSpeedMps !== null && evaluation.peakSpeedMps !== undefined
+        ? { peakSolverSpeedMps: evaluation.peakSpeedMps, speedSource: "solver-emitted cell velocity" }
+        : {}),
     }),
     explanation: `Maximum cell-center water depth sampled along this ${provenanceLabel} corridor across ${evaluation.intersectedCellCount} intersected cells (t = ${Math.round(evaluation.peakTimeSeconds / 60)} min).`,
   });
@@ -366,7 +408,7 @@ function buildCorridorNodesAndEdges({
     }),
     explanation: evaluation.screeningStatus === "below-screening-threshold"
       ? `Sampled depths remained below ${thresholds.cautionDepthM.toFixed(2)} m; this does not certify passability or vehicle safety.`
-      : `Conditional screening flag triggered solely by synthetic cell depth crossing the uncalibrated ${thresholds.disruptionDepthM.toFixed(2)} m / ${thresholds.cautionDepthM.toFixed(2)} m threshold; no vehicle or traffic routing is modeled.`,
+      : `Conditional screening flag triggered solely by ${producer.depthLabel} crossing the uncalibrated ${thresholds.disruptionDepthM.toFixed(2)} m / ${thresholds.cautionDepthM.toFixed(2)} m threshold; no vehicle or traffic routing is modeled.`,
   });
 
   const assumptionNode = Object.freeze({
@@ -383,11 +425,11 @@ function buildCorridorNodesAndEdges({
         isImported
           ? "Corridor polyline comes from an unverified user import without surveyed crown elevation or lane width."
           : "Corridor centerline is synthetic prototype geometry, not a surveyed municipal road.",
-        "Depth values come from the timestep-sensitive synthetic v0.2.0 screening model on 8 m cells, not ANUGA/SWMM.",
+        producer.depthAssumption,
         "Thresholds are uncalibrated screening criteria; road camber, curb height, velocity, and traffic behavior are excluded.",
       ]),
     }),
-    explanation: "Screening output depends on synthetic routing assumptions, flat 8 m cell representation, and uncalibrated depth thresholds.",
+    explanation: producer.routingAssumption,
   });
 
   const edges = [
@@ -452,6 +494,7 @@ export function createConsequenceGraph({
   });
 
   const allCorridors = [...syntheticCorridors, ...importedCorridors];
+  const baselineProducer = describeConsequenceProducer(baseline);
   const nodes = [];
   const edges = [];
 
@@ -488,7 +531,7 @@ export function createConsequenceGraph({
         modelVersion: baseline.manifest.model.version,
         drainedVolumeM3: baseline.output.metrics.drainedVolumeM3,
       }),
-      explanation: `Synthetic model retained ${baseline.output.metrics.storedVolumeM3.toFixed(1)} m³ on the grid (${baseline.output.metrics.drainedVolumeM3.toFixed(1)} m³ removed by synthetic inlet sinks).`,
+      explanation: `${baselineProducer.retainedLabel} retained ${baseline.output.metrics.storedVolumeM3.toFixed(1)} m³ on the grid (${baseline.output.metrics.drainedVolumeM3.toFixed(1)} m³ removed by ${baselineProducer.sinkLabel}).`,
     }),
   );
   edges.push(Object.freeze({ from: baselineInputId, to: baselineStorageId, relation: "scenario-forcing" }));
@@ -563,7 +606,7 @@ export function createConsequenceGraph({
           baselineDrainedM3: baseline.output.metrics.drainedVolumeM3,
           branchDrainedM3: branch.output.metrics.drainedVolumeM3,
         }),
-        explanation: `Branch synthetic inlet sink volume changed by ${drainDelta >= 0 ? "+" : ""}${drainDelta.toFixed(1)} m³ relative to baseline.`,
+        explanation: `${describeConsequenceProducer(branch).branchSinkLabel} changed by ${drainDelta >= 0 ? "+" : ""}${drainDelta.toFixed(1)} m³ relative to baseline.`,
       }),
       Object.freeze({
         id: branchStorageId,
@@ -638,7 +681,7 @@ export function createConsequenceGraph({
     edges: Object.freeze(edges),
     limitations: Object.freeze([
       "No numerical risk score or damage cost is invented.",
-      "Corridor depth checks sample the coarse, timestep-sensitive v0.2.0 synthetic runoff screening grid; they do not model flow velocity, vehicle stability, road camber, culvert hydraulics, or traffic rerouting.",
+      baselineProducer.limitation,
       "Synthetic corridors and unverified imported road lines are labeled separately and never presented as surveyed municipal road assets.",
     ]),
   });

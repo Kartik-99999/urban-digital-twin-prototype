@@ -211,6 +211,18 @@ export function createSyntheticRenderResult(output, manifest, { cells = null } =
   return renderResult;
 }
 
+/**
+ * Validate an externally produced result once, then freeze and register it so
+ * later probes reuse the verified snapshot instead of rescanning every frame.
+ * Frame arrays must be plain arrays; they are frozen in place.
+ */
+export function freezeVerifiedSimulationResult(result) {
+  validateSimulationResult(result);
+  deepFreeze(result);
+  verifiedSnapshots.add(result);
+  return result;
+}
+
 function validateOptionalFieldDescriptors(result, expectedValues) {
   const bedDescriptor = result.fields.bedElevation;
   let bedElevationM = null;

@@ -1,0 +1,350 @@
+// Load externally computed 2D surface-solver results for exactly matching runs.
+// Results are produced outside the browser (benchmarks/anuga/pilot_surface.py),
+// fingerprinted in a catalogue, verified byte-for-byte here, and decoded into the
+// existing urban-simulation-result v2 contract. Nothing is interpolated, rescaled
+// or recomputed: unmatched runs simply have no solver result.
+import { STUDY } from "./model.js";
+import { WGS84_LOCAL_FRAME_ID, WGS84_LOCAL_FRAME_TRANSFORM } from "./geodesy.js";
+import { SIMULATION_RESULT_FORMAT, SIMULATION_RESULT_VERSION, freezeVerifiedSimulationResult } from "./simulation-result.js";
+import { computeGridFingerprint, computeSolverCaseKey } from "./solver-cases.js";
+
+export const SOLVER_CATALOG_FORMAT = "urban-external-solver-catalog";
+export const SOLVER_RESULT_FORMAT = "urban-external-solver-result";
+export const DEFAULT_SOLVER_CATALOG_URL = "./data/solver-results/anuga-pilot/catalog.json";
+export const SOLVER_MODEL_ID = "anuga-2d-shallow-water";
+const REPORTING_THRESHOLD_M = 0.05;
+const MAX_RESULT_BYTES = 4_000_000;
+
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
+}
+
+async function sha256Bytes(bytes) {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function validateSolverCatalog(catalog) {
+  if (!catalog || catalog.format !== SOLVER_CATALOG_FORMAT || catalog.version !== 1 || !Array.isArray(catalog.entries)) {
+    throw new TypeError("Unsupported external solver catalogue.");
+  }
+  for (const entry of catalog.entries) {
+    if (typeof entry.caseId !== "string" || !/^sha256:[0-9a-f]{64}$/.test(entry.solverCaseKey || "")
+        || !/^sha256:[0-9a-f]{64}$/.test(entry.sha256 || "") || typeof entry.file !== "string"
+        || !/^[a-z0-9-]+\.json$/.test(entry.file) || !Number.isInteger(entry.bytes) || entry.bytes > MAX_RESULT_BYTES) {
+      throw new TypeError("External solver catalogue entry is malformed.");
+    }
+  }
+  return catalog;
+}
+
+export async function loadSolverCatalog({ url = DEFAULT_SOLVER_CATALOG_URL, fetchImpl = globalThis.fetch } = {}) {
+  const response = await fetchImpl(url, { cache: "no-cache" });
+  if (!response.ok) throw new Error(`Solver catalogue unavailable (${response.status}).`);
+  const catalog = validateSolverCatalog(await response.json());
+  return deepFreeze({ ...catalog, baseUrl: new URL(".", new URL(url, globalThis.location?.href || "http://localhost/")).href });
+}
+
+/** Return the catalogue entry for this run's physical inputs, or null. */
+export async function findSolverEntry(catalog, manifest) {
+  if (!catalog) return null;
+  const key = await computeSolverCaseKey(manifest);
+  return catalog.entries.find((entry) => entry.solverCaseKey === key) || null;
+}
+
+/** Fetch a catalogued result and refuse it unless its bytes match the catalogue. */
+export async function fetchVerifiedSolverPayload(catalog, entry, { fetchImpl = globalThis.fetch } = {}) {
+  const response = await fetchImpl(new URL(entry.file, catalog.baseUrl).href);
+  if (!response.ok) throw new Error(`Solver result ${entry.caseId} unavailable (${response.status}).`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  return parseVerifiedSolverPayload(bytes, entry);
+}
+
+export async function parseVerifiedSolverPayload(bytes, entry) {
+  if (bytes.byteLength !== entry.bytes) throw new Error(`Solver result ${entry.caseId} has an unexpected size.`);
+  const digest = await sha256Bytes(bytes);
+  if (digest !== entry.sha256) throw new Error(`Solver result ${entry.caseId} does not match its catalogue fingerprint.`);
+  const payload = JSON.parse(new TextDecoder().decode(bytes));
+  if (payload.format !== SOLVER_RESULT_FORMAT || payload.version !== 1) throw new TypeError("Unsupported external solver result.");
+  if (payload.caseId !== entry.caseId || payload.solverCaseKey !== entry.solverCaseKey) {
+    throw new TypeError("Solver result does not describe its catalogue case.");
+  }
+  if (payload.passed !== true) throw new Error(`Solver result ${entry.caseId} did not pass its own verification checks.`);
+  return payload;
+}
+
+function decode(values, scale, expected, label) {
+  if (!Array.isArray(values) || values.length !== expected) throw new RangeError(`${label} must contain ${expected} values.`);
+  return values.map((value) => {
+    if (!Number.isInteger(value)) throw new TypeError(`${label} must contain integer-quantized values.`);
+    return value * scale;
+  });
+}
+
+/**
+ * Decode a verified payload into a frozen urban-simulation-result v2 object.
+ * The browser's own synthetic grid must match the solver input fingerprint.
+ */
+export async function createSolverRenderResult(payload, entry, { cells }) {
+  const fingerprint = await computeGridFingerprint(cells);
+  if (fingerprint !== payload.gridFingerprint) {
+    throw new Error("The current synthetic grid differs from the grid this solver result was computed on.");
+  }
+  const cellCount = STUDY.rows * STUDY.cols;
+  const depthScale = payload.encoding.waterDepthM.scale;
+  const speedScale = payload.encoding.velocityEastMps.scale;
+  let maximumWaterDepthM = 0;
+  let maximumSpeedMps = 0;
+  let minimumStageM = Infinity;
+  let maximumStageM = -Infinity;
+  const bedElevationM = cells.map((cell) => cell.elevationM);
+  const frames = payload.frames.map((frame, index) => {
+    const waterDepthM = decode(frame.waterDepthM, depthScale, cellCount, `frames[${index}].waterDepthM`);
+    const velocityEastMps = decode(frame.velocityEastMps, speedScale, cellCount, `frames[${index}].velocityEastMps`);
+    const velocityNorthMps = decode(frame.velocityNorthMps, speedScale, cellCount, `frames[${index}].velocityNorthMps`);
+    for (let cell = 0; cell < cellCount; cell += 1) {
+      if (waterDepthM[cell] < 0) throw new RangeError("Solver depths cannot be negative.");
+      maximumWaterDepthM = Math.max(maximumWaterDepthM, waterDepthM[cell]);
+      maximumSpeedMps = Math.max(maximumSpeedMps, Math.hypot(velocityEastMps[cell], velocityNorthMps[cell]));
+      const stage = bedElevationM[cell] + waterDepthM[cell];
+      if (stage < minimumStageM) minimumStageM = stage;
+      if (stage > maximumStageM) maximumStageM = stage;
+    }
+    return { index, timeSeconds: frame.timeSeconds, waterDepthM, velocityEastMps, velocityNorthMps };
+  });
+  const solver = payload.solver;
+  const result = {
+    format: SIMULATION_RESULT_FORMAT,
+    version: SIMULATION_RESULT_VERSION,
+    run: {
+      runId: "solver-" + entry.sha256.slice(7, 27),
+      scenarioId: entry.caseId,
+      scenarioName: entry.title,
+      modelId: SOLVER_MODEL_ID,
+      modelVersion: solver.solverVersion,
+      producerKind: "external-solver",
+    },
+    spatialReference: {
+      horizontal: {
+        id: WGS84_LOCAL_FRAME_ID,
+        axisOrder: ["east", "north"],
+        units: "m",
+        anchorWgs84: { longitudeDeg: STUDY.centerLon, latitudeDeg: STUDY.centerLat, ellipsoidHeightM: 0 },
+        transform: WGS84_LOCAL_FRAME_TRANSFORM,
+      },
+      vertical: {
+        datum: "unknown-relative-synthetic",
+        units: "m",
+        description: "Synthetic relative elevation shared with the browser grid; not referenced to a surveyed vertical datum.",
+      },
+    },
+    grid: {
+      kind: "regular-raster",
+      rows: STUDY.rows,
+      columns: STUDY.cols,
+      cellSizeM: STUDY.cellSizeM,
+      originEastM: -STUDY.extentM / 2,
+      originNorthM: -STUDY.extentM / 2,
+      rowOrder: "south-to-north",
+      cellValueLocation: "cell-center",
+    },
+    time: {
+      unit: "s",
+      epoch: "relative-to-simulation-start",
+      frameCount: frames.length,
+      nominalStepSeconds: frames.length > 1 ? frames[1].timeSeconds - frames[0].timeSeconds : 300,
+    },
+    fields: {
+      waterDepth: {
+        available: true,
+        units: "m",
+        location: "cell-center",
+        source: "external-solver-output",
+        aggregation: payload.aggregation.waterDepth,
+        wetDryThresholdM: payload.aggregation.velocityOutputDepthThresholdM,
+        reportingThresholdM: REPORTING_THRESHOLD_M,
+        thresholdBasis: `Velocity is reported where cell-mean depth ≥ ${payload.aggregation.velocityOutputDepthThresholdM} m; impact-area reporting uses 0.05 m; both differ from the renderer display cutoff.`,
+      },
+      bedElevation: {
+        available: true,
+        units: "m",
+        location: "cell-center",
+        source: "synthetic-grid",
+        verticalDatum: "unknown-relative-synthetic",
+      },
+      waterSurfaceStage: {
+        available: true,
+        units: "m",
+        location: "cell-center",
+        source: "derived-from-bed-plus-depth",
+        formula: "staticFields.bedElevationM + frame.waterDepthM (bed is constant within each solver input cell)",
+        verticalDatum: "unknown-relative-synthetic",
+      },
+      velocity: {
+        available: true,
+        units: "m/s",
+        location: "cell-center",
+        components: ["east", "north"],
+        source: "external-solver-output",
+        aggregation: payload.aggregation.velocity,
+      },
+    },
+    staticFields: { bedElevationM },
+    frames,
+    statistics: {
+      maximumWaterDepthM,
+      maximumSpeedMps,
+      minimumWaterSurfaceStageM: minimumStageM,
+      maximumWaterSurfaceStageM: maximumStageM,
+      source: "maximum decoded value across emitted solver frames",
+    },
+    quality: {
+      classification: "external-2d-solver-output-on-synthetic-inputs",
+      validationStatus: "solver-accounting-and-well-balancing-checked; not calibrated or field-validated",
+      uncertainty: "Numerical: see the mesh-refinement report. Physical: not quantified; all terrain, roughness, infiltration and inlet inputs are synthetic.",
+      warnings: [
+        `${solver.solver} ${solver.solverVersion} (${solver.flowAlgorithm}, ${solver.triangles.toLocaleString("en-IN")} triangles) solved the shallow-water equations on synthetic inputs outside the browser.`,
+        "Inlets are capacity sinks on 8 m cells; no pipe network, surcharge or outfall is modeled in this result.",
+        "Terrain, land cover, roughness and infiltration are synthetic; this is not a flood prediction for any real place.",
+        `Values are quantized to ${depthScale} m depth and ${speedScale} m/s velocity for transport.`,
+      ],
+    },
+    provenance: {
+      caseId: entry.caseId,
+      resultSha256: entry.sha256,
+      caseFileSha256: payload.caseFileSha256,
+      solverCaseKey: payload.solverCaseKey,
+      gridFingerprint: payload.gridFingerprint,
+      solver,
+      precomputed: true,
+    },
+  };
+  return freezeVerifiedSimulationResult(result);
+}
+
+function sumBy(items, key) {
+  return items.reduce((sum, item) => sum + item[key], 0);
+}
+
+/**
+ * Express a solver result in the run-record shape the report and consequence
+ * engine already read. Inputs are copied verbatim from the matching browser run;
+ * every output metric comes from the solver's own accounting or decoded frames.
+ */
+export function createSolverRunRecord({ payload, renderResult, browserRecord, parentRunId = null }) {
+  const ledger = payload.accounting.ledger;
+  const final = ledger[ledger.length - 1];
+  const cellAreaM2 = STUDY.cellSizeM * STUDY.cellSizeM;
+  let peakDepthM = 0;
+  let peakAffectedAreaM2 = 0;
+  const frames = renderResult.frames.map((frame) => {
+    let affected = 0;
+    for (const depth of frame.waterDepthM) {
+      if (depth > peakDepthM) peakDepthM = depth;
+      if (depth >= REPORTING_THRESHOLD_M) affected += 1;
+    }
+    peakAffectedAreaM2 = Math.max(peakAffectedAreaM2, affected * cellAreaM2);
+    return { minute: frame.timeSeconds / 60, depths: frame.waterDepthM };
+  });
+  const lastFrame = renderResult.frames[renderResult.frames.length - 1];
+  const browserOutput = browserRecord.output;
+  const solver = payload.solver;
+  const manifest = {
+    manifestVersion: browserRecord.manifest.manifestVersion,
+    scenarioId: browserRecord.manifest.scenarioId,
+    runId: renderResult.run.runId,
+    inputFingerprint: payload.solverCaseKey,
+    parentRunId,
+    scenarioName: browserRecord.manifest.scenarioName,
+    scenarioDefinition: { ...browserRecord.manifest.scenarioDefinition, parentRunId },
+    inputs: browserRecord.manifest.inputs,
+    model: {
+      id: SOLVER_MODEL_ID,
+      version: solver.solverVersion,
+      time_step_minutes: renderResult.time.nominalStepSeconds / 60,
+      flow_method: `${solver.solver} ${solver.flowAlgorithm} finite-volume shallow-water solver`,
+      infiltration_method: "constant-rate extraction per synthetic land-cover class, limited by available water",
+      boundary_condition: "reflective (closed) on all edges",
+      validation_status: renderResult.quality.validationStatus,
+      producer: {
+        kind: "external-solver",
+        solver: solver.solver,
+        solverVersion: solver.solverVersion,
+        flowAlgorithm: solver.flowAlgorithm,
+        refinement: solver.refinement,
+        triangles: solver.triangles,
+        caseId: payload.caseId,
+        resultSha256: renderResult.provenance.resultSha256,
+        matchedBrowserRunId: browserRecord.manifest.runId,
+      },
+    },
+  };
+  const metrics = {
+    peakDepthM,
+    peakAffectedAreaM2,
+    rainfallVolumeM3: final.rainfallAppliedM3,
+    infiltrationVolumeM3: final.infiltrationM3,
+    drainedVolumeM3: final.inletCaptureM3,
+    storedVolumeM3: final.storageM3,
+    massBalanceErrorM3: final.residualM3,
+    boundaryNetInflowM3: final.boundaryNetInflowM3,
+    drainCount: browserOutput.metrics.drainCount,
+    thresholdDepthM: REPORTING_THRESHOLD_M,
+    capturedBySink: payload.accounting.inletSinks,
+    infiltrationByClass: payload.accounting.infiltrationClasses,
+    infiltrationCheckM3: sumBy(payload.accounting.infiltrationClasses, "infiltratedM3"),
+  };
+  let finalAffected = 0;
+  let finalMax = 0;
+  for (const depth of lastFrame.waterDepthM) {
+    if (depth >= REPORTING_THRESHOLD_M) finalAffected += 1;
+    if (depth > finalMax) finalMax = depth;
+  }
+  const output = {
+    rainfallMm: browserOutput.rainfallMm,
+    intensityMmHr: browserOutput.intensityMmHr,
+    rainfallPattern: browserOutput.rainfallPattern,
+    hyetographWeights: browserOutput.hyetographWeights,
+    durationHours: browserOutput.durationHours,
+    timeStepMinutes: renderResult.time.nominalStepSeconds / 60,
+    steps: frames.length - 1,
+    frames,
+    final: { maxDepthM: finalMax, affectedAreaM2: finalAffected * cellAreaM2, storedVolumeM3: final.storageM3 },
+    metrics,
+    model: {
+      name: `${solver.solver} ${solver.solverVersion} 2D shallow-water surface solver (precomputed)`,
+      resolutionM: STUDY.cellSizeM,
+      boundaryCondition: "Closed (reflective) synthetic domain",
+      rainfallDistribution: "Uniform over space; same six-interval hyetograph as the browser run",
+      infiltration: "Constant synthetic per-class rate, limited by available water",
+      drainage: "Capacity sink over each inlet's 8 m cell; no network hydraulics",
+      flow: `${solver.flowAlgorithm} finite-volume shallow-water equations on ${solver.triangles} triangles`,
+    },
+  };
+  return deepFreeze({ manifest, output, renderResult, solverChecks: payload.checks, lakeAtRest: payload.lakeAtRest });
+}
+
+/** Side-by-side metrics for the same inputs; differences are reported, never reconciled. */
+export function compareProducers(screeningRecord, solverRecord) {
+  const keys = [
+    ["peakDepthM", "Peak cell depth", "m"],
+    ["peakAffectedAreaM2", "Peak area ≥ 5 cm", "m²"],
+    ["rainfallVolumeM3", "Rainfall applied", "m³"],
+    ["infiltrationVolumeM3", "Infiltration", "m³"],
+    ["drainedVolumeM3", "Inlet capture", "m³"],
+    ["storedVolumeM3", "Final surface storage", "m³"],
+    ["massBalanceErrorM3", "Volume residual", "m³"],
+  ];
+  return keys.map(([key, label, unit]) => {
+    const screening = screeningRecord.output.metrics[key];
+    const solver = solverRecord.output.metrics[key];
+    const difference = solver - screening;
+    return Object.freeze({
+      key, label, unit, screening, solver, difference,
+      relativeDifference: Math.abs(screening) > 1e-9 ? difference / Math.abs(screening) : null,
+    });
+  });
+}
