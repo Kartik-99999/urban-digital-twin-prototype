@@ -35,7 +35,16 @@ test("even a fully documented candidate stops at independent review", () => {
   // Vertical datum is never declared by the importer, so depth-dependent drainage stays blocked.
   assert.equal(assessment.status, "blocked");
   assert.ok(assessment.criteria.some((item) => item.id === "vertical-reference" && item.status === "unmet" && /depths/.test(item.remedy)));
-  const withDatum = assessLayerPromotion({ ...reviewed, metadata: { ...reviewed.metadata, verticalReferenceSystem: "EPSG:5773" } });
+  // A datum alone does not make a layer a modelling candidate: nobody declared that intent.
+  const datumOnly = assessLayerPromotion({ ...reviewed, metadata: { ...reviewed.metadata, verticalReferenceSystem: "EPSG:5773" } });
+  assert.equal(datumOnly.status, "blocked");
+  assert.ok(datumOnly.criteria.some((item) => item.id === "intended-for-modelling" && item.status === "unmet"));
+  // No criterion may claim depths were declared when only a datum was checked.
+  assert.ok(datumOnly.criteria.every((item) => !/depths declared/i.test(item.label)));
+  const withDatum = assessLayerPromotion({
+    ...reviewed,
+    metadata: { ...reviewed.metadata, verticalReferenceSystem: "EPSG:5773", intendedUse: "model-input-candidate" },
+  });
   assert.equal(withDatum.status, "ready-for-independent-review");
   assert.equal(withDatum.promoted, false);
   const outstanding = withDatum.criteria.filter((item) => item.status === "unmet").map((item) => item.id).sort();
