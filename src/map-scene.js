@@ -22,7 +22,7 @@ import {
 } from "./water-grid-renderer.js";
 import { createNeighborhoodArchitecture, createArchitecturePrimitive, paintNeighborhoodArchitecture } from "./neighborhood-architecture.js";
 import { RenderPassMetrics } from "./render-metrics.js";
-import { FlowTracers, resampleTrail } from "./flow-tracers.js";
+import { FlowTracers, resampleTrailInto } from "./flow-tracers.js";
 import {
   nearestStreetEntrance,
   computeSurfaceWetness,
@@ -244,6 +244,8 @@ export class MapScene {
     this.flowTracerFrameHandle = null;
     this.flowTracerLastTimeMs = null;
     this.flowTracerFallbackTimeMs = 0;
+    this.flowTracerFallbackCostMs = 0;
+    this.flowTracerResampleScratch = { cumulative: new Float64Array(64) };
     this.excavationClippingPolygons = null;
     this.previousClippingPolygons = null;
     this.currentExcavation = null;
@@ -1391,8 +1393,13 @@ export class MapScene {
     return this.mode === "rainfall" && Boolean(this.result) && !this.flowTracers.active && this.waterFieldMode !== "delta";
   }
 
+  fallbackTracerIntervalMs() {
+    return Math.max(40, 4 * this.flowTracerFallbackCostMs);
+  }
+
   flowTracerStatus() {
     return {
+      fallbackRedrawIntervalMs: this.fallbackVisible ? Math.round(this.fallbackTracerIntervalMs()) : null,
       velocityArrows: this.showsVelocityArrows() ? extractVelocityArrows(this.result, this.frameIndex).length : 0,
       active: this.flowTracers.active,
       animating: this.flowTracerFrameHandle !== null,
@@ -1427,6 +1434,7 @@ export class MapScene {
           material: Cesium.Material.fromType("Color", { color }),
         });
         this.flowTracerScratch.push({
+          local: new Float64Array(vertexCount * 2),
           flat: new Array(vertexCount * 3).fill(0),
           positions: Array.from({ length: vertexCount }, () => new Cesium.Cartesian3()),
         });
@@ -1437,16 +1445,16 @@ export class MapScene {
     for (let index = 0; index < this.flowTracerCollection.length; index += 1) {
       const polyline = this.flowTracerCollection.get(index);
       const particle = particles[index];
-      const points = particle?.active ? resampleTrail(particle.trail, vertexCount) : null;
-      if (!points) {
+      const scratch = this.flowTracerScratch[index];
+      // Resample into reusable buffers: this runs for every tracer on every animation frame.
+      if (!particle?.active || !resampleTrailInto(particle.trail, vertexCount, scratch.local, this.flowTracerResampleScratch)) {
         if (polyline.show) polyline.show = false;
         continue;
       }
-      const scratch = this.flowTracerScratch[index];
       for (let point = 0; point < vertexCount; point += 1) {
-        const [longitude, latitude] = localToDegrees(points[point][0], points[point][1]);
-        scratch.flat[point * 3] = longitude;
-        scratch.flat[point * 3 + 1] = latitude;
+        const geographic = STUDY_FRAME.groundToGeographic(scratch.local[point * 2], scratch.local[point * 2 + 1]);
+        scratch.flat[point * 3] = geographic.longitudeDeg;
+        scratch.flat[point * 3 + 1] = geographic.latitudeDeg;
         scratch.flat[point * 3 + 2] = 0.2;
       }
       polyline.positions = Cesium.Cartesian3.fromDegreesArrayHeights(scratch.flat, Cesium.Ellipsoid.WGS84, scratch.positions);
@@ -1468,9 +1476,12 @@ export class MapScene {
       if (document.visibilityState === "visible") {
         this.flowTracers.step(dt);
         if (this.fallbackVisible) {
-          if (timeMs - this.flowTracerFallbackTimeMs > 40) {
+          // The canvas fallback repaints the whole scene; keep that under a quarter of the frame budget.
+          if (timeMs - this.flowTracerFallbackTimeMs > this.fallbackTracerIntervalMs()) {
             this.flowTracerFallbackTimeMs = timeMs;
+            const started = performance.now();
             this.drawFallback();
+            this.flowTracerFallbackCostMs = performance.now() - started;
           }
         } else {
           this.renderFlowTracers();

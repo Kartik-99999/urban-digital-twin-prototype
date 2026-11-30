@@ -74,6 +74,8 @@ test("a blocked-inlet storm matches precomputed ANUGA results and switches every
   const tracers = await page.evaluate(() => window.__urbanTwinFlowTracers());
   expect(tracers).toMatchObject({ active: true, producerKind: "external-solver", animating: false });
   expect(tracers.visibleTrails).toBeGreaterThan(50);
+  // The canvas fallback repaints everything per tracer tick, so its interval follows the measured cost.
+  expect(tracers.fallbackRedrawIntervalMs).toBeGreaterThanOrEqual(40);
   await screenshot(page, info, "solver-canvas-flow");
 
   // Branch-minus-baseline uses the two solver results; tracers give way to the Δ field.

@@ -8,7 +8,7 @@
   "memoryGB": 16
  },
  "harness": "e2e/rendering.perf.mjs with e2e/playwright.gpu.config.mjs; headless Chromium 141, 1280 x 800, DPR 1",
- "finding": "App-driven solver-water p95 was 19.8-20.8 ms in three runs after the change versus 28.0 ms in the single run before it; effective rates (54.0-55.2 fps) are within run-to-run variation of the earlier 55.7 fps. Isolated 90-130 ms intervals occur in both tracer and tracer-free (aerial) measurements, so they are attributed to host scheduling, not established as tracer cost. One pre-change sample cannot establish significance.",
+ "finding": "App-driven solver-water p95 was 19.8-20.8 ms in three runs after the change versus 28.0 ms in the single run before it; effective rates (54.0-55.2 fps) are within run-to-run variation of the earlier 55.7 fps. Isolated 90-130 ms intervals occur in both tracer and tracer-free (aerial) measurements, so they are attributed to host scheduling, not established as tracer cost. One pre-change sample cannot establish significance. Forced solver-water p95 rose to 39.4 and 44.3 ms in two of the three runs after the change (17.8 ms in the third), against 18.0 ms before; this report did not state that originally. See rendering-apple-m4-2026-11-30-buffered-tracers.json.",
  "gpuRunsAfterChange": [
   {
    "project": "gpu-angle-metal",

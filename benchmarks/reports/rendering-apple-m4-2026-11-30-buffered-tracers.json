@@ -1,0 +1,252 @@
+{
+ "benchmark": "rendering-gpu-buffered-tracers",
+ "change": "Flow tracers resample into reusable typed arrays (resampleTrailInto) and convert straight to degrees; the canvas fallback redraw interval follows its measured cost (max 40 ms, 4x last draw).",
+ "baseline": "benchmarks/reports/rendering-apple-m4-2026-11-29-fixed-vertex.json (three GPU runs before this change)",
+ "harness": "e2e/rendering.perf.mjs with e2e/playwright.gpu.config.mjs --project gpu-angle-metal; headless Chromium 141, 1280 x 800, DPR 1",
+ "finding": "Forced solver-water p95 was 18, 17.5, 19.6 ms in three runs, against 39.4 and 44.3 ms in two of the three previous runs (17.8 ms in the third) and 18.0 ms before tracers. App-driven solver-water p95 was 57.7, 19.6, 20.4 ms: one run still shows an outlier. Earlier runs saw isolated 90-130 ms intervals with and without tracers, so host scheduling is not excluded. Three runs on one machine do not establish significance.",
+ "gpuRunsAfterChange": [
+  {
+   "project": "gpu-angle-metal",
+   "browser": "141.0.7390.37",
+   "measuredAt": "2026-11-30T05:56:42.524Z",
+   "environment": {
+    "cesium": "1.147.0",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)",
+    "viewportCssPx": [
+     1280,
+     800
+    ],
+    "devicePixelRatio": 1,
+    "drawingBufferPx": [
+     1258,
+     778
+    ],
+    "sceneTopLevelPrimitives": 2,
+    "hardwareConcurrency": 10,
+    "imagery": "transparent one-pixel test tiles; no geographical imagery"
+   },
+   "method": "Intervals between consecutive Cesium postRender events. 'forced' requests a render each animation frame; 'app-driven' counts renders the flow-tracer loop requests during 5 s. Display refresh caps intervals at roughly 16.7 ms on a 60 Hz path. No GPU timer queries are used.",
+   "aerialForced": {
+    "samples": 120,
+    "medianMs": 16.600000008940697,
+    "p95Ms": 17.5,
+    "maxMs": 22.700000002980232,
+    "effectiveFramesPerSecond": 60.38951235441602
+   },
+   "stormToSolverReadyMs": 314,
+   "flowTracers": {
+    "fallbackRedrawIntervalMs": null,
+    "velocityArrows": 0,
+    "active": true,
+    "animating": true,
+    "visibleTrails": 640,
+    "timeScale": 100,
+    "frameIndex": 36,
+    "producerKind": "external-solver"
+   },
+   "solverWaterAppDriven": {
+    "samples": 248,
+    "medianMs": 16.599999994039536,
+    "p95Ms": 57.69999998807907,
+    "maxMs": 168.20000000298023,
+    "effectiveFramesPerSecond": 49.76322337272185
+   },
+   "solverWaterForced": {
+    "samples": 120,
+    "medianMs": 16.599999994039536,
+    "p95Ms": 18,
+    "maxMs": 112.69999998807907,
+    "effectiveFramesPerSecond": 54.5752228489006
+   },
+   "streetForced": {
+    "samples": 120,
+    "medianMs": 16.700000002980232,
+    "p95Ms": 17.599999994039536,
+    "maxMs": 20.30000001192093,
+    "effectiveFramesPerSecond": 60.02400960419945
+   },
+   "renderPassMainThread": {
+    "metric": "Cesium preRender-to-postRender main-thread duration",
+    "unit": "ms",
+    "gpuTimeIncluded": false,
+    "endToEndFrameTime": false,
+    "fps": false,
+    "totalPasses": 825,
+    "retainedSamples": 180,
+    "sampleWindow": 180,
+    "minimumMs": 1.1000000089406967,
+    "medianMs": 1.5,
+    "p95Ms": 4.100000008940697,
+    "maximumMs": 11.5,
+    "meanMs": 1.8333333337472544
+   },
+   "jsHeap": {
+    "usedJSHeapMB": 98.22845458984375,
+    "totalJSHeapMB": 168.80035400390625
+   }
+  },
+  {
+   "project": "gpu-angle-metal",
+   "browser": "141.0.7390.37",
+   "measuredAt": "2026-11-30T05:57:01.473Z",
+   "environment": {
+    "cesium": "1.147.0",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)",
+    "viewportCssPx": [
+     1280,
+     800
+    ],
+    "devicePixelRatio": 1,
+    "drawingBufferPx": [
+     1258,
+     778
+    ],
+    "sceneTopLevelPrimitives": 2,
+    "hardwareConcurrency": 10,
+    "imagery": "transparent one-pixel test tiles; no geographical imagery"
+   },
+   "method": "Intervals between consecutive Cesium postRender events. 'forced' requests a render each animation frame; 'app-driven' counts renders the flow-tracer loop requests during 5 s. Display refresh caps intervals at roughly 16.7 ms on a 60 Hz path. No GPU timer queries are used.",
+   "aerialForced": {
+    "samples": 120,
+    "medianMs": 16.600000008940697,
+    "p95Ms": 17.5,
+    "maxMs": 20.100000008940697,
+    "effectiveFramesPerSecond": 60.01800540144156
+   },
+   "stormToSolverReadyMs": 257,
+   "flowTracers": {
+    "fallbackRedrawIntervalMs": null,
+    "velocityArrows": 0,
+    "active": true,
+    "animating": true,
+    "visibleTrails": 636,
+    "timeScale": 100,
+    "frameIndex": 36,
+    "producerKind": "external-solver"
+   },
+   "solverWaterAppDriven": {
+    "samples": 267,
+    "medianMs": 16.600000008940697,
+    "p95Ms": 19.600000008940697,
+    "maxMs": 220.70000000298023,
+    "effectiveFramesPerSecond": 53.57035372474891
+   },
+   "solverWaterForced": {
+    "samples": 120,
+    "medianMs": 16.69999998807907,
+    "p95Ms": 17.5,
+    "maxMs": 49.20000000298023,
+    "effectiveFramesPerSecond": 59.485450850234116
+   },
+   "streetForced": {
+    "samples": 120,
+    "medianMs": 16.600000008940697,
+    "p95Ms": 17.5,
+    "maxMs": 19.399999991059303,
+    "effectiveFramesPerSecond": 60.006000600149434
+   },
+   "renderPassMainThread": {
+    "metric": "Cesium preRender-to-postRender main-thread duration",
+    "unit": "ms",
+    "gpuTimeIncluded": false,
+    "endToEndFrameTime": false,
+    "fps": false,
+    "totalPasses": 852,
+    "retainedSamples": 180,
+    "sampleWindow": 180,
+    "minimumMs": 1,
+    "medianMs": 1.2999999970197678,
+    "p95Ms": 3.7000000029802322,
+    "maximumMs": 9.399999991059303,
+    "meanMs": 1.5999999999172159
+   },
+   "jsHeap": {
+    "usedJSHeapMB": 68.85528564453125,
+    "totalJSHeapMB": 132.56072998046875
+   }
+  },
+  {
+   "project": "gpu-angle-metal",
+   "browser": "141.0.7390.37",
+   "measuredAt": "2026-11-30T05:57:20.486Z",
+   "environment": {
+    "cesium": "1.147.0",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)",
+    "viewportCssPx": [
+     1280,
+     800
+    ],
+    "devicePixelRatio": 1,
+    "drawingBufferPx": [
+     1258,
+     778
+    ],
+    "sceneTopLevelPrimitives": 2,
+    "hardwareConcurrency": 10,
+    "imagery": "transparent one-pixel test tiles; no geographical imagery"
+   },
+   "method": "Intervals between consecutive Cesium postRender events. 'forced' requests a render each animation frame; 'app-driven' counts renders the flow-tracer loop requests during 5 s. Display refresh caps intervals at roughly 16.7 ms on a 60 Hz path. No GPU timer queries are used.",
+   "aerialForced": {
+    "samples": 120,
+    "medianMs": 16.69999998807907,
+    "p95Ms": 17.400000005960464,
+    "maxMs": 20.900000005960464,
+    "effectiveFramesPerSecond": 60.01800540144156
+   },
+   "stormToSolverReadyMs": 253,
+   "flowTracers": {
+    "fallbackRedrawIntervalMs": null,
+    "velocityArrows": 0,
+    "active": true,
+    "animating": true,
+    "visibleTrails": 633,
+    "timeScale": 100,
+    "frameIndex": 36,
+    "producerKind": "external-solver"
+   },
+   "solverWaterAppDriven": {
+    "samples": 273,
+    "medianMs": 16.600000008940697,
+    "p95Ms": 20.399999991059303,
+    "maxMs": 209.40000000596046,
+    "effectiveFramesPerSecond": 54.60218408739604
+   },
+   "solverWaterForced": {
+    "samples": 120,
+    "medianMs": 16.600000008940697,
+    "p95Ms": 19.599999994039536,
+    "maxMs": 64.09999999403954,
+    "effectiveFramesPerSecond": 56.673278549004536
+   },
+   "streetForced": {
+    "samples": 120,
+    "medianMs": 16.600000008940697,
+    "p95Ms": 17.799999997019768,
+    "maxMs": 19.299999997019768,
+    "effectiveFramesPerSecond": 60.003000150275746
+   },
+   "renderPassMainThread": {
+    "metric": "Cesium preRender-to-postRender main-thread duration",
+    "unit": "ms",
+    "gpuTimeIncluded": false,
+    "endToEndFrameTime": false,
+    "fps": false,
+    "totalPasses": 859,
+    "retainedSamples": 180,
+    "sampleWindow": 180,
+    "minimumMs": 0.8999999910593033,
+    "medianMs": 1.2999999970197678,
+    "p95Ms": 3.5,
+    "maximumMs": 12.099999994039536,
+    "meanMs": 1.595000000877513
+   },
+   "jsHeap": {
+    "usedJSHeapMB": 92.88787841796875,
+    "totalJSHeapMB": 168.80035400390625
+   }
+  }
+ ]
+}

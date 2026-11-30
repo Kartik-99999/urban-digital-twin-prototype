@@ -192,23 +192,36 @@ export class FlowTracers {
  * update vertex positions without reallocating its buffers.
  */
 export function resampleTrail(trail, count) {
-  if (!Array.isArray(trail) || trail.length < 2 || count < 2) return null;
-  const cumulative = [0];
+  const out = new Float64Array(count * 2);
+  if (!resampleTrailInto(trail, count, out)) return null;
+  return Array.from({ length: count }, (_, index) => [out[index * 2], out[index * 2 + 1]]);
+}
+
+/**
+ * Allocation-free form of resampleTrail for per-frame rendering: writes `count`
+ * east/north pairs into `out` (length ≥ 2·count) and returns false for a trail too
+ * short to draw. `scratch` holds cumulative distances and grows only when needed.
+ */
+export function resampleTrailInto(trail, count, out, scratch = { cumulative: new Float64Array(16) }) {
+  if (!Array.isArray(trail) || trail.length < 2 || count < 2) return false;
+  if (scratch.cumulative.length < trail.length) scratch.cumulative = new Float64Array(trail.length * 2);
+  const cumulative = scratch.cumulative;
+  cumulative[0] = 0;
   for (let index = 1; index < trail.length; index += 1) {
-    cumulative.push(cumulative[index - 1] + Math.hypot(trail[index][0] - trail[index - 1][0], trail[index][1] - trail[index - 1][1]));
+    cumulative[index] = cumulative[index - 1] + Math.hypot(trail[index][0] - trail[index - 1][0], trail[index][1] - trail[index - 1][1]);
   }
-  const total = cumulative[cumulative.length - 1];
-  if (!(total > 1e-6)) return null;
-  const points = [];
+  const total = cumulative[trail.length - 1];
+  if (!(total > 1e-6)) return false;
   let segment = 1;
   for (let index = 0; index < count; index += 1) {
     const distance = total * index / (count - 1);
     while (segment < trail.length - 1 && cumulative[segment] < distance) segment += 1;
     const span = cumulative[segment] - cumulative[segment - 1];
     const t = span > 0 ? (distance - cumulative[segment - 1]) / span : 0;
-    const [e0, n0] = trail[segment - 1];
-    const [e1, n1] = trail[segment];
-    points.push([e0 + (e1 - e0) * t, n0 + (n1 - n0) * t]);
+    const start = trail[segment - 1];
+    const end = trail[segment];
+    out[index * 2] = start[0] + (end[0] - start[0]) * t;
+    out[index * 2 + 1] = start[1] + (end[1] - start[1]) * t;
   }
-  return points;
+  return true;
 }
