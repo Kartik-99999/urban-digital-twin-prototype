@@ -59,7 +59,7 @@ A static, build-free browser application (vanilla ES modules, no bundler) plus o
 
 ```sh
 python3 -m http.server 4173                        # run the app at http://127.0.0.1:4173
-npm test                                            # all node:test suites (199 tests)
+npm test                                            # all node:test suites (201 tests)
 python3 -m unittest discover -s tests -p 'test_*.py'
 npm run benchmark                                   # analytical benchmark suites
 node scripts/export-pilot-solver-cases.mjs --check  # committed ANUGA cases match the browser model
