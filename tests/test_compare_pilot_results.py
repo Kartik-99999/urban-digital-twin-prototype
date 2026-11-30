@@ -49,5 +49,28 @@ class ComparePilotResultsTest(unittest.TestCase):
         self.assertFalse(report["checks"]["sameFramesAndCells"])
 
 
+    def assert_gate_fails(self, mutate, gate, also=()):
+        code, report = self.run_with(mutate)
+        self.assertEqual(code, 1, gate)
+        self.assertFalse(report["checks"][gate], gate)
+        self.assertEqual(sorted(name for name, ok in report["checks"].items() if not ok), sorted([gate, *also]))
+
+    def test_storage_drift_fails(self):
+        self.assert_gate_fails(lambda f: f["accounting"]["ledger"][-1].__setitem__("storageM3", f["accounting"]["ledger"][-1]["storageM3"] + 2), "storageWithinTolerance")
+
+    def test_capture_drift_fails(self):
+        self.assert_gate_fails(lambda f: f["accounting"]["ledger"][-1].__setitem__("inletCaptureM3", f["accounting"]["ledger"][-1]["inletCaptureM3"] + 2), "captureWithinTolerance")
+
+    def test_failed_fresh_run_fails(self):
+        self.assert_gate_fails(lambda f: f.__setitem__("passed", False), "freshRunPassed")
+
+    def test_different_case_fails(self):
+        self.assert_gate_fails(lambda f: f.__setitem__("caseId", "another-case"), "sameCaseAndRefinement")
+
+    def test_different_encoding_fails(self):
+        # Values in a different encoding cannot be compared, so the field gates fail with it.
+        self.assert_gate_fails(lambda f: f["encoding"]["waterDepthM"].__setitem__("scale", 1e-4), "sameEncoding",
+                               also=("depthsWithinTolerance", "velocitiesWithinTolerance"))
+
 if __name__ == "__main__":
     unittest.main()
