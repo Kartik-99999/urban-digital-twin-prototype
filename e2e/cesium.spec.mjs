@@ -94,6 +94,30 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
   expect(errors).toEqual([]);
 });
 
+test("resetting from street mode never renders the street-level eye with collision restored", async ({ page }) => {
+  // With motion enabled the reset flies to the overview; Cesium's collision clamp would
+  // jerk any frame rendered at street height once collision detection is back on.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const errors = await openScene(page, "cesium");
+  await page.locator("#streetMode").click();
+  await expect.poll(() => page.evaluate(
+    () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
+  await page.evaluate(() => {
+    const scene = window.__urbanTwinRenderMetrics.scene;
+    window.__resetFrames = [];
+    scene.postRender.addEventListener(() => window.__resetFrames.push({
+      heightM: scene.camera.positionCartographic.height,
+      collision: scene.screenSpaceCameraController.enableCollisionDetection,
+    }));
+  });
+  await page.evaluate(() => document.querySelector("#resetView").click());
+  await page.waitForTimeout(1500);
+  const frames = await page.evaluate(() => window.__resetFrames);
+  expect(frames.length).toBeGreaterThan(0);
+  expect(frames.filter((frame) => frame.collision && frame.heightM < 100)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("display the reviewed Chennai road extract and render a calculated water frame", async ({ page }, info) => {
   const errors = await openScene(page, "cesium");
   await expect(page.locator("#compareButton")).toBeHidden();

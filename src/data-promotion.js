@@ -13,6 +13,7 @@ export const PROMOTION_ASSESSMENT_VERSION = 1;
 
 // Categories whose use in a calculation would need vertical position, not just a 2D footprint.
 const DEPTH_DEPENDENT_CATEGORIES = new Set(["drainage", "sewer", "water-supply", "electricity", "telecommunications", "terrain"]);
+export const MODEL_INPUT_CANDIDATE = "model-input-candidate";
 const UNRESOLVED_LICENSES = /^(unspecified|unknown|review required|license review required)$/i;
 
 function criterion(id, label, met, evidence, remedy) {
@@ -55,16 +56,20 @@ export function assessLayerPromotion(importRecord) {
       Boolean(metadata.sourceDate),
       metadata.sourceDate || "unknown",
       "Record when the source was surveyed or published."),
-    criterion("vertical-reference", depthDependent ? "Vertical datum and depths declared" : "Vertical datum declared (needed for elevation use)",
+    // Only the datum is checked here; surveyed depths belong to the independent check.
+    criterion("vertical-reference", depthDependent ? "Vertical datum declared (depths still need survey)" : "Vertical datum declared (needed for elevation use)",
       metadata.verticalReferenceSystem && metadata.verticalReferenceSystem !== "unknown",
       metadata.verticalReferenceSystem || "unknown",
       depthDependent
         ? "Depth-dependent assets need surveyed depths against a declared vertical datum."
         : "Declare a vertical datum before using heights or elevations."),
+    // A file format (unclassified-import, openstreetmap-vector …) is not a declaration of intended use.
     criterion("intended-for-modelling", "Declared as a candidate model input",
-      metadata.contentClass !== GEOGRAPHIC_REFERENCE_ONLY,
-      metadata.contentClass,
-      "This layer is declared geographic reference only; a modelling candidate needs its own reviewed source."),
+      metadata.contentClass !== GEOGRAPHIC_REFERENCE_ONLY && metadata.intendedUse === MODEL_INPUT_CANDIDATE,
+      metadata.contentClass === GEOGRAPHIC_REFERENCE_ONLY ? metadata.contentClass : (metadata.intendedUse || "no modelling-use declaration recorded"),
+      metadata.contentClass === GEOGRAPHIC_REFERENCE_ONLY
+        ? "This layer is declared geographic reference only; a modelling candidate needs its own reviewed source."
+        : "Record that the data custodian supplied this layer as a candidate model input."),
     criterion("independent-check", "Independent geometry check against control points",
       false,
       "Not performable in the browser; requires surveyed check points and a named reviewer.",

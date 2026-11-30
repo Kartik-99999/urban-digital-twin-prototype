@@ -93,3 +93,17 @@ test("trail resampling returns a fixed count of distinct, evenly spaced points",
   assert.equal(resampleTrail([[1, 1]], 8), null);
   assert.equal(resampleTrail([[1, 1], [1, 1]], 8), null);
 });
+
+test("allocation-free resampling matches resampleTrail and reuses its buffers", async () => {
+  const { resampleTrail, resampleTrailInto } = await import("../src/flow-tracers.js");
+  const trail = [[0, 0], [2, 1], [2, 5], [7, 5], [7.5, 9]];
+  const out = new Float64Array(16);
+  const scratch = { cumulative: new Float64Array(2) };
+  assert.equal(resampleTrailInto(trail, 8, out, scratch), true);
+  assert.deepEqual(Array.from({ length: 8 }, (_, i) => [out[2 * i], out[2 * i + 1]]), resampleTrail(trail, 8));
+  const grown = scratch.cumulative;
+  assert.ok(grown.length >= trail.length, "scratch grows to the trail length");
+  assert.equal(resampleTrailInto(trail.slice(0, 3), 8, out, scratch), true);
+  assert.equal(scratch.cumulative, grown, "a shorter trail reuses the same buffer");
+  assert.equal(resampleTrailInto([[1, 1], [1, 1]], 8, out, scratch), false);
+});

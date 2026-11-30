@@ -41,22 +41,24 @@ On-demand solving; pilot-scale surface–network coupling; real terrain/DEM; hei
 
 ## 3. Known bugs and open review findings
 
-A final review (7 specialists, Red Team, Claude adversarial) covered `ec2215f..25eedef`. Commit `2277ea5` fixed the defects listed in its message. These were verified and left **open**:
+A final review (7 specialists, Red Team, Claude adversarial) covered `ec2215f..25eedef`. Commit `2277ea5` fixed its defects, and `20be8e3` fixed four of six items from a second adversarial pass. **OPEN-1 to OPEN-10 were then closed**, each with a test shown failing first or a measurement:
+
+| ID | Closed by | What changed |
+|---|---|---|
+| OPEN-1, OPEN-2 | `fa0e22e` | `parse_xml` refuses a DOCTYPE at the expat level, whatever the encoding. Numeric OSM tags are ASCII-only. Both builders run under `python -I`. Replays stay byte-identical. |
+| OPEN-3, OPEN-4, OPEN-5 | `fbf2c66` | Readiness needs an explicit `intendedUse` and no longer claims depths. The refinement order uses the actual ratio (the committed study is unchanged). `scientific.yml` triggers on every case-key file. |
+| OPEN-6 | `4c82502` | Case freshness tolerates last-bit engine differences (relative 1e-9). |
+| OPEN-8, OPEN-9 | `fd923ca` | WebGL1 fallback in the GPU harness (path not exercised). Disabled and active button states. One-line dock header at 390 px. Pilot button spacing. |
+| OPEN-10 | `e445650` | The reset-path camera test fails without the aerial lift. All five reproduction gates are tested. |
+| OPEN-7 | `6c0bcae` | Allocation-free tracer resampling; cost-paced canvas fallback. Three GPU runs put forced solver-water p95 at 18.0 / 17.5 / 19.6 ms. App-driven p95 kept one 57.7 ms outlier (open, likely host scheduling). |
+
+Still open:
 
 | ID | Where | Defect |
 |---|---|---|
-| OPEN-1 | `scripts/osm_pilot.py:23` `parse_xml` | DOCTYPE/ENTITY guard is a raw-byte search; a UTF-16 document with an internal entity passes and the entity expands (reproduced). Local expat 2.2.8 predates entity-amplification limits. Maintainer-run script, HTTPS source: low exposure. |
-| OPEN-2 | `scripts/build-pilot-buildings.py:48` | `"²".isdigit()` is true and `int("²")` raises. Both OSM scripts fail under `python -I` (no script dir on `sys.path`). |
-| OPEN-3 | `src/data-promotion.js:58,64` | "Declared as a candidate model input" is met for the default `unclassified-import`; the depth-dependent label claims depths are declared but only the datum is checked. |
-| OPEN-4 | `.github/workflows/scientific.yml:11-22` | The PR `paths` filter omits `src/scenario.js`, `src/solver-cases.js`, `src/drainage-plan.js`, `src/solver-results.js` and the two catalogue/export scripts. The `npm test` freshness checks cover this today. |
-| OPEN-5 | `benchmarks/anuga/compare_refinements.py:32` | Convergence order assumes refinement ratio 2. |
-| OPEN-6 | `scripts/export-pilot-solver-cases.mjs --check` | Exact text compare of unrounded elevations; a Node whose V8 matches Chrome 158's last-bit results would fail CI and force an ANUGA recompute. |
-| OPEN-7 | `src/map-scene.js` `startFlowTracerLoop`, `renderFlowTracers`; `src/flow-tracers.js` `resampleTrail` | Canvas fallback repaints the whole scene at about 25 Hz while tracers run. About 9–11k short-lived arrays per frame. In `benchmarks/reports/rendering-apple-m4-2026-11-29-fixed-vertex.json`, forced-render p95 rose from 18 ms to 39.4 and 44.3 ms in 2 of 3 post-change runs, and the report's `finding` text omits that. |
-| OPEN-8 | `e2e/rendering.perf.mjs:66` | `getContext("webgl2")` is null on WebGL1, so the opt-in harness throws. |
-| OPEN-9 | `index.html:95,124,255`, `src/styles.css:183,389` | Disabled "Save as alternative" looks enabled; dock header wraps at 390 px; ANUGA-active producer button has no hover/focus-visible; pilot buttons misalign when wrapped. |
-| OPEN-10 | `e2e/cesium.spec.mjs` reset path; `tests/test_compare_pilot_results.py` | Reset-path camera regression not proven red; storage/capture/fresh-run/same-case/encoding gates untested. |
-| OPEN-11 | `src/app.js` `matchSolverResults` | A "no-match" never refreshes the cached catalogue, so a redeploy that adds a case stays unmatched until reload (second-round review, needs a design decision). |
-| OPEN-12 | `src/solver-results.js` `createSolverRunRecord` | A frame-coverage mismatch is reported as an integrity error, not as no-match. It is only reachable with an inconsistent catalogue. The re-screen guard added in `showRunInScene` has no test for its failure path. |
+| OPEN-7b | `e2e/rendering.perf.mjs` | App-driven p95 outliers (57.7 ms in one of three runs). Not yet attributed. Add per-tick JS timing to the harness. |
+| OPEN-11 | `src/app.js` `matchSolverResults` | A "no-match" never refreshes the cached catalogue, so a redeploy that adds a case stays unmatched until reload (needs a design decision). |
+| OPEN-12 | `src/solver-results.js` `createSolverRunRecord` | A frame-coverage mismatch is reported as an integrity error, not as no-match. It is only reachable with an inconsistent catalogue. The re-screen guard in `showRunInScene` has no test for its failure path. |
 
 Reviewed and **not changed**, with evidence:
 - Catalogue pinning: a host that can rewrite `catalog.json` can rewrite the JS holding a pin.
@@ -186,11 +188,11 @@ CI: `ci.yml` runs on every push and PR. `scientific.yml` runs on PRs that touch 
 
 | Command | Result |
 |---|---|
-| `npm test` | 199/199 pass |
-| `python3 -m unittest discover -s tests -p 'test_*.py'` | 8/8 pass |
+| `npm test` | 201/201 pass (after the P0 fixes) |
+| `python3 -m unittest discover -s tests -p 'test_*.py'` | 22/22 pass (after the P0 fixes) |
 | `node scripts/export-pilot-solver-cases.mjs --check` | "3 committed solver cases match the browser model." |
 | `node scripts/build-solver-catalog.mjs --check` | "3 catalogued solver results are consistent with their committed cases." |
-| `cd e2e && npx playwright test` | 14/14 pass (Chromium 141 headless, SwiftShader), rerun after the second-round fixes |
+| `cd e2e && npx playwright test` | 15/15 pass (Chromium 141 headless, SwiftShader), after the P0 fixes |
 | `npm run benchmark` | pass (top-level `"passed": true`) |
 | GPU rendering measurement (`-c playwright.gpu.config.mjs rendering.perf.mjs --project gpu-angle-metal`) | one run on the final head, Apple M4 ANGLE/Metal: forced p95 aerial 17.4 ms, solver water 19.3 ms, street 17.5 ms; app-driven solver water 17.7 ms; main-thread render pass p95 3.6 ms (`benchmarks/reports/rendering-apple-m4-2026-11-30-final-head.json`). One run does not settle the earlier 39–44 ms outliers (OPEN-7). |
 | ANUGA / SWMM / coupling runs | not rerun locally; covered by `scientific.yml` on the merged PRs |

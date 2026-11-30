@@ -98,3 +98,17 @@ test("committed solver case files are current with the browser model", async () 
   const committed = JSON.parse(await readFile(new URL("../benchmarks/anuga/pilot-cases/baseline-150mm-3h-uniform.json", import.meta.url), "utf8"));
   assert.equal(committed.grid.gridFingerprint, await computeGridFingerprint(createSyntheticGrid()));
 });
+
+test("case freshness tolerates last-bit engine differences but not real changes", async () => {
+  const { jsonEqualWithin } = await import("../src/solver-cases.js");
+  const committed = { caseId: "c", grid: { elevationM: [10.25, 3.1, -0.5] }, keys: ["a", "b"] };
+  const oneUlp = structuredClone(committed);
+  oneUlp.grid.elevationM[1] = 3.1 + 8.9e-16;
+  assert.ok(jsonEqualWithin(committed, oneUlp));
+  const moved = structuredClone(committed);
+  moved.grid.elevationM[1] = 3.1 + 1e-6;
+  assert.equal(jsonEqualWithin(committed, moved), false);
+  assert.equal(jsonEqualWithin(committed, { ...committed, caseId: "d" }), false);
+  assert.equal(jsonEqualWithin(committed, { ...committed, extra: 1 }), false);
+  assert.equal(jsonEqualWithin(committed, { ...committed, keys: ["a"] }), false);
+});

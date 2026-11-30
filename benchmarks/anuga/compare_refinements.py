@@ -29,10 +29,27 @@ def diff(a, b):
     return l1, max(abs(x - y) for x, y in zip(a, b))
 
 
-def order(e_coarse, e_fine, ratio=2.0):
+def order(e_coarse, e_fine, ratio):
     if e_coarse <= 0 or e_fine <= 0:
         return None
     return math.log(e_coarse / e_fine) / math.log(ratio)
+
+
+def observed_order(successive):
+    """Observed order from the last three meshes, using their actual refinement ratio.
+
+    Mesh spacing scales as 1/refinement. The two-difference estimate needs one constant
+    ratio, so unequal ratios (for example 1, 2, 3) report no order instead of a wrong one.
+    """
+    previous, last = successive[-2], successive[-1]
+    ratio = previous["to"] / previous["from"]
+    if abs(last["to"] / last["from"] - ratio) > 1e-9:
+        return {"finalDepthL1": None, "inletCapture": None, "basis": "refinement ratios differ; order not computed"}
+    return {
+        "finalDepthL1": order(previous["finalDepthL1VolumeM3"], last["finalDepthL1VolumeM3"], ratio),
+        "inletCapture": order(abs(previous["inletCaptureChangeM3"]), abs(last["inletCaptureChangeM3"]), ratio),
+        "basis": f"log ratio of successive differences over log refinement ratio {ratio:g} across the last three meshes; indicative only",
+    }
 
 
 def main():
@@ -79,11 +96,7 @@ def main():
     l1 = [item["finalDepthL1VolumeM3"] for item in successive]
     observed = None
     if len(successive) >= 2:
-        observed = {
-            "finalDepthL1": order(successive[-2]["finalDepthL1VolumeM3"], successive[-1]["finalDepthL1VolumeM3"]),
-            "inletCapture": order(abs(successive[-2]["inletCaptureChangeM3"]), abs(successive[-1]["inletCaptureChangeM3"])),
-            "basis": "log2 ratio of successive differences across the last three meshes; indicative only",
-        }
+        observed = observed_order(successive)
     checks = {
         "allRunsPassed": all(m["passed"] and m["lakeAtRestPassed"] for m in metrics),
         # Three meshes are the minimum for a trend; fewer cannot pass.

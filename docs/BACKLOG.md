@@ -2,7 +2,9 @@
 
 Priority: P0 now, P1 next, P2 after. "Blocker" items need an owner decision or data access first. Every task follows `AGENTS.md`: regression test red then green, `npm test`, the relevant Playwright journey, and the `--check` scripts when solver inputs change.
 
-## P0 — close the open review findings (about half a day)
+## P0 — close the open review findings: DONE (30 Nov 2026)
+
+All ten were closed on `engineering/review-fixes-and-handover`; see `docs/HANDOVER.md` §3 for commits. Follow-ups: OPEN-7b, OPEN-11 and OPEN-12.
 
 | ID | Files | Requirement | Acceptance and tests |
 |---|---|---|---|

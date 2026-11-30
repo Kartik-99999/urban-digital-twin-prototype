@@ -1160,3 +1160,19 @@ A full review of `ec2215f..25eedef` ran 7 specialists (testing, maintainability,
 - **Still open:** OPEN-1 to OPEN-10 in `docs/HANDOVER.md` (also P0 FIX-1 to FIX-10 in `docs/BACKLOG.md`).
 - **Verification:** `npm test` 199/199; Python 8/8; both solver `--check` scripts pass; Playwright 14/14.
 - **Handover docs:** `AGENTS.md`, `docs/HANDOVER.md`, `docs/BACKLOG.md`, `docs/CODEX_START.md`.
+
+### P0 review findings closed (same day)
+OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-handover`. Each has a test shown failing first, or a measurement.
+
+| Fix | Commit |
+|---|---|
+| Parser-level DOCTYPE refusal and ASCII-only OSM tags | `fa0e22e` |
+| Honest readiness criteria, actual refinement ratio, complete CI triggers | `fbf2c66` |
+| Tolerant case freshness | `4c82502` |
+| Control states and 390 px dock | `fd923ca` |
+| Reset-path camera test and reproduction-gate tests | `e445650` |
+| Allocation-free tracers and cost-paced fallback | `6c0bcae` |
+
+- Three M4 GPU runs put forced solver-water p95 at 18.0 / 17.5 / 19.6 ms. Two of three previous runs had shown 39.4 and 44.3 ms.
+- Results: `npm test` 201/201, Python 22/22, Playwright 15/15.
+- Still open: OPEN-7b, OPEN-11 and OPEN-12.

@@ -63,7 +63,7 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
 
   const environment = await page.evaluate(() => {
     const scene = window.__urbanTwinRenderMetrics.scene;
-    const gl = scene.canvas.getContext("webgl2");
+    const gl = scene.canvas.getContext("webgl2") || scene.canvas.getContext("webgl");
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     return {
       cesium: window.Cesium.VERSION,

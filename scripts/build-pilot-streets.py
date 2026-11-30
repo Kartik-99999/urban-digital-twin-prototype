@@ -3,6 +3,10 @@ import argparse
 import json
 from pathlib import Path
 
+import sys
+
+# Isolated mode (python -I) leaves the script directory off sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from osm_pilot import BBOX, MAP_URL, digest, parse_xml, read_map_capture, serialize, versioned_objects
 
 ROOT = Path(__file__).resolve().parents[1]

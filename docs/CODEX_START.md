@@ -2,9 +2,9 @@
 
 Do not re-audit the repository and do not write another roadmap. `AGENTS.md` has the rules, `docs/HANDOVER.md` the verified state, and `docs/BACKLOG.md` the queue. Start implementing.
 
-## Step 0 (about half a day): close P0 findings FIX-1 to FIX-10
+## Step 0: already done
 
-They are small, verified and listed with files and acceptance criteria in `docs/BACKLOG.md`. Do them as separate commits on one branch, each with its regression test shown red first.
+P0 findings FIX-1 to FIX-10 were closed before the handover (`docs/HANDOVER.md` §3). Start directly with Milestone 1. Pick up OPEN-7b, OPEN-11 and OPEN-12 only when you touch that code.
 
 ## Milestone 1: on-demand ANUGA for any scenario the user edits
 

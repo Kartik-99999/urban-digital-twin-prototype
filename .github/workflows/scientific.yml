@@ -20,6 +20,13 @@ on:
       - 'data/solver-results/**'
       - 'src/model.js'
       - 'src/pilot-solver-cases.js'
+      # Everything that determines a solver case key, grid fingerprint or result verification.
+      - 'src/scenario.js'
+      - 'src/solver-cases.js'
+      - 'src/drainage-plan.js'
+      - 'src/solver-results.js'
+      - 'scripts/build-solver-catalog.mjs'
+      - 'scripts/export-pilot-solver-cases.mjs'
 
 permissions:
   contents: read
