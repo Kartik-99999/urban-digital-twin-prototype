@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPilotSolverCases } from "../src/pilot-solver-cases.js";
+import { jsonEqualWithin } from "../src/solver-cases.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outputDir = join(root, "benchmarks", "anuga", "pilot-cases");
@@ -20,7 +21,9 @@ for (const solverCase of cases) {
   if (check) {
     let existing = null;
     try { existing = await readFile(path, "utf8"); } catch { existing = null; }
-    if (existing !== text) {
+    // The committed bytes stay authoritative (results pin their SHA-256); a last-bit engine
+    // difference in the synthetic grid is not a stale case.
+    if (existing !== text && !(existing !== null && jsonEqualWithin(JSON.parse(existing), JSON.parse(text)))) {
       stale += 1;
       console.error(`stale or missing: ${path}`);
     }

@@ -74,3 +74,24 @@ export async function computeGridFingerprint(cells) {
     ...rounded,
   }));
 }
+
+/**
+ * Structural JSON equality with a relative tolerance for numbers. Case files store the
+ * synthetic grid at full precision, and engines can differ in the last bit of
+ * Math.exp/sin/cos, so a freshness check must not demand bit-identical floats.
+ */
+export function jsonEqualWithin(a, b, tolerance = 1e-9) {
+  if (typeof a === "number" && typeof b === "number") {
+    return a === b || Math.abs(a - b) <= tolerance * Math.max(1, Math.abs(a), Math.abs(b));
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((item, index) => jsonEqualWithin(item, b[index], tolerance));
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length
+      && keys.every((key) => Object.hasOwn(b, key) && jsonEqualWithin(a[key], b[key], tolerance));
+  }
+  return a === b;
+}
