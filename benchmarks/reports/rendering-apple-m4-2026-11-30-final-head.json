@@ -1,0 +1,80 @@
+{
+  "project": "gpu-angle-metal",
+  "browser": "141.0.7390.37",
+  "measuredAt": "2026-11-30T05:44:00.041Z",
+  "environment": {
+    "cesium": "1.147.0",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)",
+    "viewportCssPx": [
+      1280,
+      800
+    ],
+    "devicePixelRatio": 1,
+    "drawingBufferPx": [
+      1258,
+      778
+    ],
+    "sceneTopLevelPrimitives": 2,
+    "hardwareConcurrency": 10,
+    "imagery": "transparent one-pixel test tiles; no geographical imagery"
+  },
+  "method": "Intervals between consecutive Cesium postRender events. 'forced' requests a render each animation frame; 'app-driven' counts renders the flow-tracer loop requests during 5 s. Display refresh caps intervals at roughly 16.7 ms on a 60 Hz path. No GPU timer queries are used.",
+  "aerialForced": {
+    "samples": 120,
+    "medianMs": 16.69999998807907,
+    "p95Ms": 17.400000005960464,
+    "maxMs": 20.599999994039536,
+    "effectiveFramesPerSecond": 60.01200240065898
+  },
+  "stormToSolverReadyMs": 269,
+  "flowTracers": {
+    "velocityArrows": 0,
+    "active": true,
+    "animating": true,
+    "visibleTrails": 636,
+    "timeScale": 100,
+    "frameIndex": 36,
+    "producerKind": "external-solver"
+  },
+  "solverWaterAppDriven": {
+    "samples": 295,
+    "medianMs": 16.69999998807907,
+    "p95Ms": 17.69999998807907,
+    "maxMs": 54.599999994039536,
+    "effectiveFramesPerSecond": 59.600775820340075
+  },
+  "solverWaterForced": {
+    "samples": 120,
+    "medianMs": 16.600000008940697,
+    "p95Ms": 19.299999997019768,
+    "maxMs": 152.40000000596046,
+    "effectiveFramesPerSecond": 54.384772263766145
+  },
+  "streetForced": {
+    "samples": 120,
+    "medianMs": 16.69999998807907,
+    "p95Ms": 17.5,
+    "maxMs": 19.799999997019768,
+    "effectiveFramesPerSecond": 60.0270121552015
+  },
+  "renderPassMainThread": {
+    "metric": "Cesium preRender-to-postRender main-thread duration",
+    "unit": "ms",
+    "gpuTimeIncluded": false,
+    "endToEndFrameTime": false,
+    "fps": false,
+    "totalPasses": 865,
+    "retainedSamples": 180,
+    "sampleWindow": 180,
+    "minimumMs": 1,
+    "medianMs": 1.4000000059604645,
+    "p95Ms": 3.6000000089406967,
+    "maximumMs": 10.5,
+    "meanMs": 1.6722222223877907
+  },
+  "jsHeap": {
+    "usedJSHeapMB": 132.56072998046875,
+    "totalJSHeapMB": 202.178955078125
+  }
+}

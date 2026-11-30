@@ -191,8 +191,8 @@ CI: `ci.yml` runs on every push and PR. `scientific.yml` runs on PRs that touch 
 | `node scripts/export-pilot-solver-cases.mjs --check` | "3 committed solver cases match the browser model." |
 | `node scripts/build-solver-catalog.mjs --check` | "3 catalogued solver results are consistent with their committed cases." |
 | `cd e2e && npx playwright test` | 14/14 pass (Chromium 141 headless, SwiftShader), rerun after the second-round fixes |
-| `npm run benchmark` | not run in this session |
-| GPU rendering measurement | not rerun; last results in `benchmarks/reports/` (29 Nov) |
+| `npm run benchmark` | pass (top-level `"passed": true`) |
+| GPU rendering measurement (`-c playwright.gpu.config.mjs rendering.perf.mjs --project gpu-angle-metal`) | one run on the final head, Apple M4 ANGLE/Metal: forced p95 aerial 17.4 ms, solver water 19.3 ms, street 17.5 ms; app-driven solver water 17.7 ms; main-thread render pass p95 3.6 ms (`benchmarks/reports/rendering-apple-m4-2026-11-30-final-head.json`). One run does not settle the earlier 39–44 ms outliers (OPEN-7). |
 | ANUGA / SWMM / coupling runs | not rerun locally; covered by `scientific.yml` on the merged PRs |
 | HawkScan | not run: no `HAWK_API_KEY` |
 | Codex outside review | not run: Codex CLI logged out |
