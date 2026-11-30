@@ -403,10 +403,6 @@ function locateLocalGridCell(grid, eastM, northM) {
   };
 }
 
-/**
- * Sample exact source-frame field quantities at one local ENU location.
- * Never extrapolates outside the grid and never fabricates missing fields.
- */
 function formatMillimetres(depthM) {
   return `${Number((depthM * 1000).toFixed(2))} mm`;
 }
@@ -430,6 +426,10 @@ export function describeSampleVelocity(sample) {
   return sample.flowAzimuthDeg === null || sample.flowAzimuthDeg === undefined ? speed : `${speed} @ ${Math.round(sample.flowAzimuthDeg)}°`;
 }
 
+/**
+ * Sample exact source-frame field quantities at one local ENU location.
+ * Never extrapolates outside the grid and never fabricates missing fields.
+ */
 export function sampleSimulationFieldAtLocal(
   result,
   frameIndex,

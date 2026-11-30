@@ -85,9 +85,9 @@ export async function fetchVerifiedSolverPayload(catalog, entry) {
 }
 
 export async function parseVerifiedSolverPayload(bytes, entry) {
-  if (bytes.byteLength !== entry.bytes) throw new Error(`Solver result ${entry.caseId} has an unexpected size.`);
+  if (bytes.byteLength !== entry.bytes) throw new SolverIntegrityError(`Solver result ${entry.caseId} has an unexpected size.`);
   const digest = await sha256Bytes(bytes);
-  if (digest !== entry.sha256) throw new Error(`Solver result ${entry.caseId} does not match its catalogue fingerprint.`);
+  if (digest !== entry.sha256) throw new SolverIntegrityError(`Solver result ${entry.caseId} does not match its catalogue fingerprint.`);
   const payload = JSON.parse(new TextDecoder().decode(bytes));
   if (payload.format !== SOLVER_RESULT_FORMAT || payload.version !== 1) throw new TypeError("Unsupported external solver result.");
   if (payload.caseId !== entry.caseId || payload.solverCaseKey !== entry.solverCaseKey) {
@@ -105,6 +105,9 @@ function positiveScale(encoding, key) {
   }
   return scale;
 }
+
+/** Bytes that differ from their catalogue entry: the signature of a redeploy under a stale catalogue. */
+export class SolverIntegrityError extends Error {}
 
 // The named checks benchmarks/anuga/pilot_surface.py emits; each must be present and true.
 export const REQUIRED_SOLVER_CHECKS = Object.freeze([

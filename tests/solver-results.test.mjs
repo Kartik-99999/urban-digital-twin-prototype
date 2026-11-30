@@ -13,7 +13,7 @@ import {
   parseVerifiedSolverPayload,
   validateSolverCatalog,
 } from "../src/solver-results.js";
-import { REQUIRED_SOLVER_CHECKS } from "../src/solver-results.js";
+import { REQUIRED_SOLVER_CHECKS, SolverIntegrityError } from "../src/solver-results.js";
 import { createConsequenceGraph, describeConsequenceProducer } from "../src/consequence-engine.js";
 import { createSyntheticRenderResult, sampleSimulationFieldAtLocal } from "../src/simulation-result.js";
 import { extractVelocityArrows } from "../src/water-grid-renderer.js";
@@ -114,6 +114,10 @@ test("payload verification rejects altered bytes, wrong size, mismatched case an
   await assert.rejects(() => parseVerifiedSolverPayload(wrongKey.bytes, { ...wrongKey.entry, solverCaseKey: payload.solverCaseKey }), /catalogue case/);
   const failed = await entryFor(await fixturePayload(record, { passed: false }));
   await assert.rejects(() => parseVerifiedSolverPayload(failed.bytes, failed.entry), /did not pass/);
+  // Only byte/size mismatches mark a possible redeploy; the app refetches the catalogue for those alone.
+  await assert.rejects(() => parseVerifiedSolverPayload(tampered, entry), SolverIntegrityError);
+  await assert.rejects(() => parseVerifiedSolverPayload(bytes.slice(1), entry), SolverIntegrityError);
+  await assert.rejects(() => parseVerifiedSolverPayload(failed.bytes, failed.entry), (error) => !(error instanceof SolverIntegrityError));
 });
 
 test("decoded solver result is a validated v2 render result with solver velocity", async () => {

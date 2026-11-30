@@ -22,11 +22,12 @@ import {
   createSolverRunRecord,
   fetchVerifiedSolverPayload,
   findSolverEntry,
+  SolverIntegrityError,
   loadSolverCatalog,
 } from "./solver-results.js";
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { createConsequenceGraph, describeConsequenceProducer } from "./consequence-engine.js";
-import { buildExcavationProfileDiagramData, screenExcavationWithContext } from "./excavation-screening.js";
+import { DEWATERING_ADVISORY_DEPTH_M, buildExcavationProfileDiagramData, screenExcavationWithContext } from "./excavation-screening.js";
 import { MAX_EXCAVATION_ALTERNATIVES, addExcavationAlternative, alternativeLabel, formatModelTime, summarizeExcavationAlternative } from "./excavation-alternatives.js";
 import { buildPilotLocationIndex, searchPilotLocations } from "./spatial-search.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
@@ -506,7 +507,15 @@ function showRunInScene(runRecord, frameIndex = runRecord.output.steps) {
   scene.setFrame(frameIndex);
   updateFieldModeButton(renderResult);
   // A shown cut is re-screened against the new result, so nothing saved later mixes runs.
-  if (scene.currentExcavation) runExcavationCheck();
+  // A screening failure must not abort the caller (saving a run, loading history).
+  if (scene.currentExcavation) {
+    try {
+      runExcavationCheck();
+    } catch (error) {
+      forgetExcavationCheck();
+      elements.excavationResult.textContent = `This cut could not be re-screened against the new result: ${error instanceof Error ? error.message : "screening failed"}`;
+    }
+  }
 }
 
 /** Point the scene, timeline and report at the selected producer's records. */
@@ -613,8 +622,11 @@ async function attachSolverResults() {
       break;
     } catch (error) {
       next = { status: "error", message: error instanceof Error ? error.message : "Solver result could not be verified." };
+      // A newer call owns the catalogue cache now; leave it alone.
+      if (token !== solverToken) return;
       solverCatalogPromise = null;
-      if (!usedCachedCatalog) break;
+      // Only a byte/size mismatch suggests a redeploy; other failures would fail again.
+      if (!usedCachedCatalog || !(error instanceof SolverIntegrityError)) break;
     }
   }
   if (token !== solverToken || state.resultSet !== set) return;
@@ -2203,7 +2215,7 @@ function renderExcavationAlternatives() {
     ["Imported overlaps · depth unknown", (a) => String(a.importedOverlapsDepthUnknown)],
     ["Modeled ponding at cut", (a) => (a.pondingState === "advisory"
       ? `${(a.modeledPondingM * 100).toFixed(1)}\u00a0cm`
-      : (a.pondingState === "no-run" ? "no run" : "below 4 mm advisory"))],
+      : (a.pondingState === "no-run" ? "no run" : `below ${DEWATERING_ADVISORY_DEPTH_M * 1000} mm advisory`))],
     ["Water result screened", (a) => (a.waterSource
       ? `${a.waterSource.producerLabel} · run ${a.waterSource.runLabel} · ${a.waterSource.timeLabel}`
       : "—")],

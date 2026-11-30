@@ -55,6 +55,8 @@ A final review (7 specialists, Red Team, Claude adversarial) covered `ec2215f..2
 | OPEN-8 | `e2e/rendering.perf.mjs:66` | `getContext("webgl2")` is null on WebGL1, so the opt-in harness throws. |
 | OPEN-9 | `index.html:95,124,255`, `src/styles.css:183,389` | Disabled "Save as alternative" looks enabled; dock header wraps at 390 px; ANUGA-active producer button has no hover/focus-visible; pilot buttons misalign when wrapped. |
 | OPEN-10 | `e2e/cesium.spec.mjs` reset path; `tests/test_compare_pilot_results.py` | Reset-path camera regression not proven red; storage/capture/fresh-run/same-case/encoding gates untested. |
+| OPEN-11 | `src/app.js` `matchSolverResults` | A "no-match" never refreshes the cached catalogue, so a redeploy that adds a case stays unmatched until reload (second-round review, needs a design decision). |
+| OPEN-12 | `src/solver-results.js` `createSolverRunRecord` | A frame-coverage mismatch is reported as an integrity error, not as no-match. It is only reachable with an inconsistent catalogue. The re-screen guard added in `showRunInScene` has no test for its failure path. |
 
 Reviewed and **not changed**, with evidence:
 - Catalogue pinning: a host that can rewrite `catalog.json` can rewrite the JS holding a pin.
@@ -67,6 +69,23 @@ Advisory refactors not applied: `AbortSignal.timeout` in `fetchFreshBytes`; deri
 Coverage gaps in that review:
 - The Codex outside review was unavailable: the CLI is logged out (HTTP 401; `codex login` needed).
 - HawkScan never ran: no `HAWK_API_KEY`.
+
+### Second review round (fix commit `2277ea5`)
+An adversarial pass over the fix commit found six low-severity items. Four were fixed in the follow-up commit:
+- The re-screen inside `showRunInScene` is now guarded, so a screening error cannot abort saving a run or loading history.
+- The catalogue retry stops when superseded and only refetches after a byte or size mismatch (`SolverIntegrityError`).
+- A misplaced JSDoc block was moved back.
+- The 4 mm advisory threshold is now one shared constant (`DEWATERING_ADVISORY_DEPTH_M`).
+
+The other two are OPEN-11 and OPEN-12.
+
+### Exploratory QA on the final head (HeadlessChrome 158, gstack browse)
+- A matched 150 mm storm shows ANUGA, with capture "+38.0% · not mesh-converged" and the refinement note.
+- An unmatched 120 mm storm falls back to the screening model with the derived hint.
+- 638 tracers animate with 0 velocity arrows.
+- A cut saved after switching runs without re-checking shows 2.4 cm "ANUGA 2D · run C8C9681B · T+03:00", equal to a fresh check. The earlier screening cut keeps 9.9 cm with its own run ID.
+- Labels continue D to G after seven saves.
+- An invalid width disables saving.
 
 ## 4. Technical debt
 - `src/app.js` (about 2,500 lines) and `src/map-scene.js` (about 2,200 lines) mix state, DOM and rendering. Extract per-feature controllers with tests before adding features.
@@ -171,7 +190,7 @@ CI: `ci.yml` runs on every push and PR. `scientific.yml` runs on PRs that touch 
 | `python3 -m unittest discover -s tests -p 'test_*.py'` | 8/8 pass |
 | `node scripts/export-pilot-solver-cases.mjs --check` | "3 committed solver cases match the browser model." |
 | `node scripts/build-solver-catalog.mjs --check` | "3 catalogued solver results are consistent with their committed cases." |
-| `cd e2e && npx playwright test` | 14/14 pass (Chromium 141 headless, SwiftShader) |
+| `cd e2e && npx playwright test` | 14/14 pass (Chromium 141 headless, SwiftShader), rerun after the second-round fixes |
 | `npm run benchmark` | not run in this session |
 | GPU rendering measurement | not rerun; last results in `benchmarks/reports/` (29 Nov) |
 | ANUGA / SWMM / coupling runs | not rerun locally; covered by `scientific.yml` on the merged PRs |
