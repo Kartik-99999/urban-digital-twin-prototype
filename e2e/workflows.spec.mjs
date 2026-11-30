@@ -49,6 +49,8 @@ test("draw, rotate and screen a two-metre trench on the local canvas", async ({ 
   // An invalid edit leaves nothing valid to save.
   await page.locator("[name=width]").fill("0");
   await expect(page.locator("#saveExcavationAlternative")).toBeDisabled();
+  // A disabled action must look disabled, not like Cancel.
+  await expect(page.locator("#saveExcavationAlternative")).toHaveCSS("cursor", "not-allowed");
   expect(errors).toEqual([]);
 });
 
