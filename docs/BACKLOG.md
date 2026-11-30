@@ -1,0 +1,44 @@
+# Development backlog
+
+Priority: P0 now, P1 next, P2 after. "Blocker" items need an owner decision or data access first. Every task follows `AGENTS.md`: regression test red then green, `npm test`, the relevant Playwright journey, and the `--check` scripts when solver inputs change.
+
+## P0 — close the open review findings (about half a day)
+
+| ID | Files | Requirement | Acceptance and tests |
+|---|---|---|---|
+| FIX-1 | `scripts/osm_pilot.py` `parse_xml` | Reject DOCTYPE/entity declarations at the parser level: an expat `StartDoctypeDeclHandler` and `EntityDeclHandler` that raise. No new dependency. | New `tests/test_osm_pilot.py`: a UTF-16 document with an internal entity is rejected (red on current code); valid OSM XML still parses. |
+| FIX-2 | `scripts/build-pilot-buildings.py:48`, both builders' imports | ASCII-digit check (`re.fullmatch(r"[0-9]+", value)`); `sys.path.insert(0, str(Path(__file__).resolve().parent))` so `python -I` works. | Replay still byte-identical (`--input-map` path); unit test for `"²"`. |
+| FIX-3 | `src/data-promotion.js` | `intended-for-modelling` met only by an explicit modelling declaration (`metadata.intendedUse === "model-input-candidate"`); label `vertical-reference` honestly ("Vertical datum declared"); depth checks belong to the independent check. | `tests/data-promotion.test.mjs`: default import → criterion unmet (red first); declared import with datum → `ready-for-independent-review`. |
+| FIX-4 | `.github/workflows/scientific.yml` | Add `src/scenario.js`, `src/solver-cases.js`, `src/drainage-plan.js`, `src/solver-results.js`, `scripts/build-solver-catalog.mjs`, `scripts/export-pilot-solver-cases.mjs` to `paths`. | A PR touching one of them triggers `pilot-surface`. |
+| FIX-5 | `benchmarks/anuga/compare_refinements.py` `order` | Use the actual refinement ratio of each pair. | Python test with refinements 1, 2, 3. |
+| FIX-6 | `scripts/export-pilot-solver-cases.mjs` | `--check` compares numbers within 1e-9 (the case bytes stay as committed). | Unit test of the comparison helper; a 1-ULP change passes; a 1e-6 change fails. |
+| FIX-7 | `src/map-scene.js` `startFlowTracerLoop`/`renderFlowTracers`, `src/flow-tracers.js` `resampleTrail` | Resample into preallocated typed arrays. Adaptive fallback interval `max(40 ms, 4 × last drawFallback ms)`. Correct the `finding` text in `benchmarks/reports/rendering-apple-m4-2026-11-29-fixed-vertex.json` to include the forced p95 rise. | Re-run `rendering.perf.mjs` on a GPU three times; forced p95 is reported, and either back to about 18 ms or explained. |
+| FIX-8 | `e2e/rendering.perf.mjs:66` | Fall back to `webgl` when `webgl2` is null. | Harness runs under a WebGL1 context. |
+| FIX-9 | `src/styles.css`, `index.html` | `.text-button:disabled` (opacity .4, not-allowed); hover/focus-visible for the ANUGA-active producer button; `white-space: nowrap` on `.field-mode-toggle` with wrapping dock heading under 480 px; flex wrapper with gap for the pilot buttons. | Screenshots at 1280 and 390 px; Playwright asserts the disabled styling. |
+| FIX-10 | `e2e/cesium.spec.mjs`, `tests/test_compare_pilot_results.py` | Reset-path test with `reducedMotion: "no-preference"` asserting no rendered frame has collision on below 100 m (prove red by reverting `fa689d6`'s lift). Tests for the storage, capture, fresh-run, same-case and encoding gates. | Each new test is shown failing against a broken input. |
+
+## P1 — on-demand simulation and real geography
+
+| ID | Priority | Depends | Files | Requirement | Acceptance | Blocker |
+|---|---|---|---|---|---|---|
+| SIM-1 | P1 (first milestone) | — | new `services/solver/`, `src/solver-results.js`, `src/app.js` | Local on-demand ANUGA service; see `docs/CODEX_START.md`. | Any rainfall/drainage edit can be solved; result verified and cached by case key; labelled "computed now" vs "precomputed". | Where it runs (local vs server) is an owner decision; local first. |
+| SIM-2 | P1 | SIM-1 | `benchmarks/anuga/pilot_surface.py`, `src/inlet-exchange.js` | Mesh-independent inlet law instead of region capacity sinks. | Refinement study 1/2/4: capture changes shrink (order > 0). | — |
+| GEO-1 | P1 | — | `scripts/`, `data/`, `src/pilot-geography.js` | Building heights from Overture (or OSM `height`/`building:levels`) with provenance per building; never estimated silently. | Each height carries a source and licence; buildings without one stay flat footprints and are labelled. | Overture licence check per theme. |
+| GEO-2 | P1 | — | `src/map-scene.js`, `index.html` | Google Photorealistic 3D Tiles as a view-only context layer, toggleable, attributed, separated from editable geometry. | Layer off by default without a key; on with a key; never sampled for obstacles or simulation. | Owner's API key and billing approval. |
+| GEO-3 | P1 | — | new terrain pipeline | Real DEM (Survey of India / CartoDEM for context; LiDAR for street scale) with a declared vertical datum. | Terrain switchable; solver cases can reference a DEM fingerprint. | Data access and licence. |
+| REN-1 | P1 | FIX-7 | `src/map-scene.js`, new `src/materials/` | PBR façade/road/roof material library (CC0 textures recorded in `DATA_REGISTER.md`), shadows and ambient occlusion tuned for street scale. | GPU p95 ≤ 20 ms at 1280 × 800 on M-series; screenshots before and after. | — |
+| REN-2 | P1 | REN-1 | `src/water-grid-renderer.js` | Reflective water material driven by solver depth and velocity; wet-asphalt uniforms from the same frame. | Water visuals change only with model output; contract tests unchanged. | — |
+
+## P2 — coupling, editing, cascades
+
+| ID | Depends | Requirement | Acceptance | Blocker |
+|---|---|---|---|---|
+| CPL-1 | SIM-1, SIM-2 | Synthetic SWMM network for the pilot inlets (junctions, conduits, outfall); whole-second ANUGA↔SWMM exchange; both ledgers; surcharge and overflow surfaced in the UI. | Ledgers close; refinement and stride studies recorded; `scientific.yml` job. | — |
+| CPL-2 | CPL-1 | Real drain network and inlets. | Same gates on real geometry; data register entry. | Written municipal authorization. |
+| EDIT-1 | — | Undo/redo over scenario edits (command log in `src/scenario.js`). | Every edit reversible; replay bundles unchanged. | — |
+| EDIT-2 | GEO-1 | Construct/demolish buildings and edit heights as scenario branches; obstacles and solver bed follow. | Branch manifests record edits; solver case key changes accordingly. | — |
+| EDIT-3 | GEO-3 | Road, land-use, permeability, vegetation and terrain edits feeding the solver inputs. | Each edit changes the case key; ANUGA re-solves on demand. | — |
+| CAS-1 | CPL-1 | Extend the consequence graph to transport (SUMO), water supply (EPANET) and power, with evidence links. | No risk scores; each link cites a model output. | — |
+| DOC-1 | — | Tables, legends and symbol extraction from authorized drawings; CAD/GeoTIFF import. | Human review gate; nothing enters calculations unreviewed. | Authorized documents. |
+| UX-1 | — | Scenario camera bookmarks. | Saved in bundles; Playwright journey. | — |
+| OPS-1 | — | Public static demo hosting. | Verified URL; no sensitive content. | Owner approval. |
