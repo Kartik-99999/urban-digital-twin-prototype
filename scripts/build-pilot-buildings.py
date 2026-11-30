@@ -9,13 +9,18 @@ import json
 from pathlib import Path
 import re
 
+import sys
+
+# Isolated mode (python -I) leaves the script directory off sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from osm_pilot import BBOX, MAP_URL, digest, parse_xml, read_map_capture, serialize, versioned_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data/chennai-buildings"
 LAYER_FILE = "pantheon-buildings.geojson"
 LOCK_FILE = "osm-versions.json"
-METRES = re.compile(r"^\d+(\.\d+)?$")
+METRES = re.compile(r"^[0-9]+(\.[0-9]+)?$")
+LEVELS = re.compile(r"^[0-9]+$")
 
 
 def selected(tags):
@@ -45,7 +50,7 @@ def build(ways, nodes):
             properties["name"] = tags["name"]
         if METRES.match(tags.get("height", "")):
             properties["height"] = tags["height"]
-        if tags.get("building:levels", "").isdigit():
+        if LEVELS.match(tags.get("building:levels", "")):
             properties["building_levels_tag"] = int(tags["building:levels"])
         features.append({"type": "Feature", "id": f"way/{way_id}", "properties": properties,
                          "geometry": {"type": "Polygon", "coordinates": [ring]}})

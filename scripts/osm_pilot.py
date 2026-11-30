@@ -3,6 +3,7 @@ import hashlib
 import json
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
+from xml.parsers import expat
 
 BBOX = (80.2638, 13.0738, 80.2662, 13.0762)  # west, south, east, north
 API = "https://api.openstreetmap.org/api/0.6/"
@@ -20,10 +21,20 @@ def fetch(url):
     return data
 
 
+def _refuse_declaration(*_):
+    raise ValueError("OSM responses must not declare a DOCTYPE or entities")
+
+
 def parse_xml(data):
-    """Parse an OSM API response. OSM never sends a DOCTYPE, so refuse any entity declarations outright."""
-    if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
-        raise ValueError("OSM responses must not declare a DOCTYPE or entities")
+    """Parse an OSM API response. OSM never sends a DOCTYPE, so refuse one as the parser sees it.
+
+    A byte search misses declarations in UTF-16 or UTF-32 documents, so a first expat pass
+    stops at the DOCTYPE itself, before any entity can be declared or expanded.
+    """
+    probe = expat.ParserCreate()
+    probe.StartDoctypeDeclHandler = _refuse_declaration
+    probe.EntityDeclHandler = _refuse_declaration
+    probe.Parse(data, True)
     return ET.fromstring(data)
 
 
