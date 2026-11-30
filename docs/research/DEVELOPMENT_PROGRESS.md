@@ -1141,3 +1141,22 @@ A check of the directive's section 24 list against this branch found three deliv
 ### Cross-browser defect found by exploratory QA
 
 Exploratory probes in a newer browser (headless Chrome 158) found that a matching storm was refused with "the current synthetic grid differs from the grid this solver result was computed on". Chrome 158 computes one of the 1,024 synthetic elevations (cell 335) one unit in the last place lower than Node 24 and the pinned Playwright Chromium 141 (7.906704154946289 against 7.90670415494629 m), and the grid fingerprint hashed exact values. The fingerprint (`urban-grid-fingerprint-2`) now hashes values rounded to 1 µm; case files, results and the catalogue were regenerated and are numerically identical. Revalidated in Chrome 158 on a cold-cache origin: the solver result loads (`ready`, peak 131 cm) and the unmatched rerun stays on the screening model. A unit test pins the exact 1-ULP pair. The scenario-bundle replay, which compares outputs exactly, produced byte-identical screening frames in both engines for the default storm, so no defect is claimed there.
+
+## 30 November 2026 — final milestone review and handover
+
+A full review of `ec2215f..25eedef` ran 7 specialists (testing, maintainability, security, performance, design, simplification, state machines), a Red Team pass and a Claude adversarial pass. The Codex outside review was unavailable because the Codex CLI was logged out (HTTP 401). HawkScan did not run because no `HAWK_API_KEY` is set.
+
+- **Fixed (commit `2277ea5`, each with a test shown failing first):**
+  - A cut saved after a storm change showed the previous ANUGA depth (2.3 cm) labelled "screening model", where a fresh check gave 9.9 cm.
+  - Alternative labels repeated "Option E" from the fifth save.
+  - Δ mode drew 253 absolute velocity arrows over the branch-minus-baseline field.
+  - The field probe named the screening cutoff under ANUGA.
+  - A redeploy reported a false integrity failure.
+  - The payload validator accepted empty check sets and irregular frame times.
+  - Non-converged ANUGA capture was shown as a plain percentage.
+- **Refuted with evidence:**
+  - Animated street exit: smooth at 60 fps on an M4, largest step 12.2 m against 11.5 m with collision held off.
+  - Locale-dependent inlet order: identical for every catalogued ID.
+- **Still open:** OPEN-1 to OPEN-10 in `docs/HANDOVER.md` (also P0 FIX-1 to FIX-10 in `docs/BACKLOG.md`).
+- **Verification:** `npm test` 199/199; Python 8/8; both solver `--check` scripts pass; Playwright 14/14.
+- **Handover docs:** `AGENTS.md`, `docs/HANDOVER.md`, `docs/BACKLOG.md`, `docs/CODEX_START.md`.

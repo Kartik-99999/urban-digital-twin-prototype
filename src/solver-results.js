@@ -85,9 +85,9 @@ export async function fetchVerifiedSolverPayload(catalog, entry) {
 }
 
 export async function parseVerifiedSolverPayload(bytes, entry) {
-  if (bytes.byteLength !== entry.bytes) throw new Error(`Solver result ${entry.caseId} has an unexpected size.`);
+  if (bytes.byteLength !== entry.bytes) throw new SolverIntegrityError(`Solver result ${entry.caseId} has an unexpected size.`);
   const digest = await sha256Bytes(bytes);
-  if (digest !== entry.sha256) throw new Error(`Solver result ${entry.caseId} does not match its catalogue fingerprint.`);
+  if (digest !== entry.sha256) throw new SolverIntegrityError(`Solver result ${entry.caseId} does not match its catalogue fingerprint.`);
   const payload = JSON.parse(new TextDecoder().decode(bytes));
   if (payload.format !== SOLVER_RESULT_FORMAT || payload.version !== 1) throw new TypeError("Unsupported external solver result.");
   if (payload.caseId !== entry.caseId || payload.solverCaseKey !== entry.solverCaseKey) {
@@ -105,6 +105,21 @@ function positiveScale(encoding, key) {
   }
   return scale;
 }
+
+/** Bytes that differ from their catalogue entry: the signature of a redeploy under a stale catalogue. */
+export class SolverIntegrityError extends Error {}
+
+// The named checks benchmarks/anuga/pilot_surface.py emits; each must be present and true.
+export const REQUIRED_SOLVER_CHECKS = Object.freeze([
+  "sampledEveryOutputTime",
+  "appliedRainMatchesForcing",
+  "closedBoundary",
+  "volumeLedgerCloses",
+  "operatorsMatchSolverIntegral",
+  "inletsWithinCapacity",
+  "infiltrationWithinCapacity",
+  "nonNegativeSolverDepths",
+]);
 
 // Every field the interface reads is checked here, before any view switches.
 function validatePayloadShape(payload) {
@@ -126,7 +141,9 @@ function validatePayloadShape(payload) {
       || !Number.isFinite(aggregation.velocityOutputDepthThresholdM) || aggregation.velocityOutputDepthThresholdM < 0) {
     throw new TypeError("Solver result must describe its depth and velocity aggregation.");
   }
-  if (!payload.checks || typeof payload.checks !== "object" || !Object.values(payload.checks).every((value) => value === true)) {
+  if (!payload.checks || typeof payload.checks !== "object"
+      || !REQUIRED_SOLVER_CHECKS.every((name) => payload.checks[name] === true)
+      || !Object.values(payload.checks).every((value) => value === true)) {
     throw new TypeError("Solver result checks must all be present and true.");
   }
   if (payload.lakeAtRest?.passed !== true) throw new TypeError("Solver result must record a passed lake-at-rest check.");
@@ -136,6 +153,12 @@ function validatePayloadShape(payload) {
     throw new TypeError("Solver result must identify its solver, version, algorithm and mesh.");
   }
   if (!Array.isArray(payload.frames) || payload.frames.length < 2) throw new TypeError("Solver result must contain timed frames.");
+  const times = payload.frames.map((frame) => frame?.timeSeconds);
+  const step = times[1] - times[0];
+  if (times[0] !== 0 || !(step > 0)
+      || times.some((time, index) => !Number.isFinite(time) || (index > 0 && Math.abs(time - times[index - 1] - step) > 1e-6))) {
+    throw new TypeError("Solver frame times must start at 0 s and advance by one fixed output interval.");
+  }
 }
 
 function decode(values, scale, expected, label) {
@@ -302,6 +325,10 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
   const frames = renderResult.frames.map((frame) => ({ minute: frame.timeSeconds / 60, depths: frame.waterDepthM }));
   const lastFrame = renderResult.frames[renderResult.frames.length - 1];
   const browserOutput = browserRecord.output;
+  const intervalSeconds = browserRecord.manifest.model.time_step_minutes * 60;
+  if (Math.abs(renderResult.time.nominalStepSeconds - intervalSeconds) > 1e-6 || renderResult.frames.length !== browserOutput.frames.length) {
+    throw new RangeError("Solver frames do not cover the matched run's output interval and duration.");
+  }
   const solver = payload.solver;
   const manifest = {
     // Not an urban-run-manifest: its run ID and lineage point at the solver result.

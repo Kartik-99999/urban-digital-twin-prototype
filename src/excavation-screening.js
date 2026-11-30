@@ -151,6 +151,9 @@ function corridorRibbonPolygon(start, end, widthM) {
   ];
 }
 
+/** Modeled ponding at or above this depth raises the dewatering advisory. */
+export const DEWATERING_ADVISORY_DEPTH_M = 0.004;
+
 function sampleSurfaceWaterExposure(cutFootprint, simulationRenderResult, frameIndex) {
   if (!simulationRenderResult?.grid || !simulationRenderResult?.frames?.[frameIndex]) {
     return Object.freeze({
@@ -202,7 +205,7 @@ function sampleSurfaceWaterExposure(cutFootprint, simulationRenderResult, frameI
     frameIndex,
     wetCellCount,
     peakWaterDepthM,
-    dewateringAdvisory: peakWaterDepthM >= 0.004,
+    dewateringAdvisory: peakWaterDepthM >= DEWATERING_ADVISORY_DEPTH_M,
   });
 }
 

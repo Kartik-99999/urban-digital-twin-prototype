@@ -1386,8 +1386,14 @@ export class MapScene {
     else this.stopFlowTracerLoop();
   }
 
+  /** Velocity arrows stand in for tracers on a velocity-bearing result; never over the Δ field. */
+  showsVelocityArrows() {
+    return this.mode === "rainfall" && Boolean(this.result) && !this.flowTracers.active && this.waterFieldMode !== "delta";
+  }
+
   flowTracerStatus() {
     return {
+      velocityArrows: this.showsVelocityArrows() ? extractVelocityArrows(this.result, this.frameIndex).length : 0,
       active: this.flowTracers.active,
       animating: this.flowTracerFrameHandle !== null,
       visibleTrails: this.flowTracers.trails().length,
@@ -1534,7 +1540,7 @@ export class MapScene {
     if (!this.viewer || this.fallbackVisible) return;
     for (const entity of this.velocityEntities) this.viewer.entities.remove(entity);
     this.velocityEntities = [];
-    if (this.mode !== "rainfall" || !this.result || this.flowTracers.active) return;
+    if (!this.showsVelocityArrows()) return;
     const arrows = extractVelocityArrows(this.result, this.frameIndex);
     if (!arrows.length) return;
     const Cesium = window.Cesium;
@@ -1915,7 +1921,7 @@ export class MapScene {
       context.restore();
       context.strokeStyle = "rgba(232, 255, 251, 0.85)";
       context.lineWidth = 1.4;
-      for (const arrow of this.flowTracers.active ? [] : extractVelocityArrows(this.result, this.frameIndex)) {
+      for (const arrow of this.showsVelocityArrows() ? extractVelocityArrows(this.result, this.frameIndex) : []) {
         const start = project(arrow.startEastM, arrow.startNorthM, 0.14);
         const end = project(arrow.endEastM, arrow.endNorthM, 0.14);
         context.beginPath();

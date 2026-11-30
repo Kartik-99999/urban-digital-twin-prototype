@@ -127,7 +127,7 @@ export class FlowTracers {
   }
 
   spawn(randomAge = false) {
-    if (!this.spawnCells.length) return { active: false, trail: [], age: 0, speedMps: 0 };
+    if (!this.spawnCells.length) return { active: false, trail: [], age: 0 };
     const cell = this.spawnCells[Math.floor(this.random() * this.spawnCells.length)];
     const { grid } = this.result;
     const eastM = grid.originEastM + (cell.column + this.random()) * grid.cellSizeM;
@@ -137,7 +137,6 @@ export class FlowTracers {
       trail: [[eastM, northM]],
       age: randomAge ? this.random() * this.settings.maxAgeSeconds : 0,
       sinceSampleSeconds: 0,
-      speedMps: 0,
     };
   }
 
@@ -171,7 +170,6 @@ export class FlowTracers {
         particle.trail[particle.trail.length - 1] = next;
       }
       particle.age += dtSeconds;
-      particle.speedMps = Math.hypot(mid.eastMps, mid.northMps);
     }
   }
 
