@@ -14,7 +14,8 @@ import { MapScene } from "./map-scene.js";
 import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
-import { createSyntheticRenderResult } from "./simulation-result.js";
+import { FLOW_TRACER_SETTINGS } from "./flow-tracers.js";
+import { createSyntheticRenderResult, describeSampleVelocity, describeSampleWetness } from "./simulation-result.js";
 import {
   compareProducers,
   createSolverRenderResult,
@@ -26,7 +27,7 @@ import {
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { createConsequenceGraph, describeConsequenceProducer } from "./consequence-engine.js";
 import { buildExcavationProfileDiagramData, screenExcavationWithContext } from "./excavation-screening.js";
-import { MAX_EXCAVATION_ALTERNATIVES, addExcavationAlternative, summarizeExcavationAlternative } from "./excavation-alternatives.js";
+import { MAX_EXCAVATION_ALTERNATIVES, addExcavationAlternative, alternativeLabel, formatModelTime, summarizeExcavationAlternative } from "./excavation-alternatives.js";
 import { buildPilotLocationIndex, searchPilotLocations } from "./spatial-search.js";
 import { attestGeoJsonImportForSession, GEOJSON_IMPORT_LIMITS, parseGeoJsonImport } from "./geospatial-import.js";
 import { OSM_IMPORT_LIMITS, parseOsmXmlImport } from "./osm-import.js";
@@ -64,6 +65,7 @@ const state = {
   consequenceGraph: null,
   producer: "screening",
   excavationAlternatives: Object.freeze([]),
+  excavationAlternativeCount: 0,
   lastExcavation: null,
   producerPreference: new URLSearchParams(location.search).get("producer") === "solver" ? "solver" : "screening",
   solver: { status: "idle", message: "", baseline: null, branch: null, entries: null },
@@ -469,6 +471,10 @@ function producerRecords() {
   return { kind: "screening", baseline: state.resultSet.baseline, branch: state.resultSet.branch };
 }
 
+function waterProducerLabel(result) {
+  return result?.run?.producerKind === "external-solver" ? "ANUGA 2D" : "screening model";
+}
+
 function renderResultFor(runRecord) {
   return runRecord.renderResult || createSyntheticRenderResult(runRecord.output, runRecord.manifest, { cells: grid });
 }
@@ -499,6 +505,8 @@ function showRunInScene(runRecord, frameIndex = runRecord.output.steps) {
   scene.setSimulationResult(renderResult);
   scene.setFrame(frameIndex);
   updateFieldModeButton(renderResult);
+  // A shown cut is re-screened against the new result, so nothing saved later mixes runs.
+  if (scene.currentExcavation) runExcavationCheck();
 }
 
 /** Point the scene, timeline and report at the selected producer's records. */
@@ -515,7 +523,6 @@ function applyProducerSelection(frameIndex = Number(elements.timeSlider.value) |
   updateScenarioPanel();
   setReport(state.resultSet.baseline, state.resultSet.branch);
   if (state.mode === "rainfall") updateMode("rainfall", { skipDialog: true });
-  if (scene.currentExcavation) runExcavationCheck();
 }
 
 function setProducer(producer) {
@@ -552,6 +559,44 @@ function invalidateSolverResults() {
   renderSolverSection();
 }
 
+/** Match one result set against the catalogue and verify any matched solver results. */
+async function matchSolverResults(set) {
+  const catalog = await solverCatalog();
+  if (!catalog) return { status: "unavailable", message: solverCatalogError || "Solver catalogue unavailable." };
+  const [baselineEntry, branchEntry] = await Promise.all([
+    findSolverEntry(catalog, set.baseline.manifest),
+    set.branch ? findSolverEntry(catalog, set.branch.manifest) : null,
+  ]);
+  if (!baselineEntry || (set.branch && !branchEntry)) {
+    const unmatched = !baselineEntry ? "baseline" : "branch";
+    return {
+      status: "no-match",
+      message: `No precomputed solver case matches the ${unmatched} inputs. Catalogued cases: ${catalog.entries.map((entry) => entry.title).join("; ")}.`,
+    };
+  }
+  const [base, branchResult] = await Promise.all([
+    loadVerifiedSolverResult(catalog, baselineEntry),
+    branchEntry ? loadVerifiedSolverResult(catalog, branchEntry) : null,
+  ]);
+  const baseline = createSolverRunRecord({ payload: base.payload, renderResult: base.renderResult, browserRecord: set.baseline });
+  const branch = branchResult
+    ? createSolverRunRecord({
+      payload: branchResult.payload,
+      renderResult: branchResult.renderResult,
+      browserRecord: set.branch,
+      parentRunId: baseline.manifest.runId,
+    })
+    : null;
+  return {
+    status: "ready",
+    message: "Precomputed ANUGA results match every run in this scenario set.",
+    baseline,
+    branch,
+    entries: { baseline: baselineEntry, branch: branchEntry },
+    refinementReport: catalog.refinementReport,
+  };
+}
+
 async function attachSolverResults() {
   const token = ++solverToken;
   const set = state.resultSet;
@@ -559,50 +604,18 @@ async function attachSolverResults() {
   state.producer = "screening";
   updateProducerControls();
   let next;
-  try {
-    const catalog = await solverCatalog();
-    if (!catalog) {
-      next = { status: "unavailable", message: solverCatalogError || "Solver catalogue unavailable." };
-    } else {
-      const [baselineEntry, branchEntry] = await Promise.all([
-        findSolverEntry(catalog, set.baseline.manifest),
-        set.branch ? findSolverEntry(catalog, set.branch.manifest) : null,
-      ]);
-      if (!baselineEntry || (set.branch && !branchEntry)) {
-        const unmatched = !baselineEntry ? "baseline" : "branch";
-        next = {
-          status: "no-match",
-          message: `No precomputed solver case matches the ${unmatched} inputs. Catalogued cases: ${catalog.entries.map((entry) => entry.title).join("; ")}.`,
-          catalogEntries: catalog.entries,
-        };
-      } else {
-        const [base, branchResult] = await Promise.all([
-          loadVerifiedSolverResult(catalog, baselineEntry),
-          branchEntry ? loadVerifiedSolverResult(catalog, branchEntry) : null,
-        ]);
-        const baseline = createSolverRunRecord({ payload: base.payload, renderResult: base.renderResult, browserRecord: set.baseline });
-        const branch = branchResult
-          ? createSolverRunRecord({
-            payload: branchResult.payload,
-            renderResult: branchResult.renderResult,
-            browserRecord: set.branch,
-            parentRunId: baseline.manifest.runId,
-          })
-          : null;
-        next = {
-          status: "ready",
-          message: "Precomputed ANUGA results match every run in this scenario set.",
-          baseline,
-          branch,
-          entries: { baseline: baselineEntry, branch: branchEntry },
-          refinementReport: catalog.refinementReport,
-        };
-      }
+  // A redeploy can replace result files under an older in-memory catalogue. When a
+  // cached catalogue fails verification, fetch it afresh and try once more before reporting.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const usedCachedCatalog = solverCatalogPromise !== null;
+    try {
+      next = await matchSolverResults(set);
+      break;
+    } catch (error) {
+      next = { status: "error", message: error instanceof Error ? error.message : "Solver result could not be verified." };
+      solverCatalogPromise = null;
+      if (!usedCachedCatalog) break;
     }
-  } catch (error) {
-    next = { status: "error", message: error instanceof Error ? error.message : "Solver result could not be verified." };
-    // A redeploy can replace results under an older in-memory catalogue; fetch it afresh next time.
-    solverCatalogPromise = null;
   }
   if (token !== solverToken || state.resultSet !== set) return;
   state.solver = { baseline: null, branch: null, entries: null, ...next };
@@ -655,13 +668,7 @@ function renderFieldInspection(sample) {
         : "branch − baseline"
     })`
     : "";
-  const wetText = sample.wetBySolverThreshold
-    ? (sample.visibleInRenderer ? "wet (above 4 mm display)" : "wet (below 4 mm display)")
-    : "dry (< 0.1 mm routing cutoff)";
-  const velocityText = sample.speedMps !== null
-    ? ` · speed ${sample.speedMps.toFixed(2)} m/s @ ${Math.round(sample.flowAzimuthDeg ?? 0)}°`
-    : " · velocity not emitted";
-  readout.textContent = `Cell [${sample.column},${sample.row}] · depth ${depthText}${bedText}${stageText}${deltaText} · ${wetText}${velocityText} · ${sample.classification}`;
+  readout.textContent = `Cell [${sample.column},${sample.row}] · depth ${depthText}${bedText}${stageText}${deltaText} · ${describeSampleWetness(sample)} · ${describeSampleVelocity(sample)} · ${sample.classification}`;
 }
 
 function updateScenarioPanel() {
@@ -897,7 +904,7 @@ function updateMode(mode, options = {}) {
     underground: "X-ray · diagram lines float above ground; depth is not to scale",
     terrain: "Elevation · synthetic 8 m grid; no surveyed DEM",
     rainfall: state.currentRunRecord?.renderResult
-      ? "Water · ANUGA 2D, synthetic inputs · streaks: 100× time-lapse · rain decorative"
+      ? `Water · ANUGA 2D, synthetic inputs · streaks: ${FLOW_TRACER_SETTINGS.timeScale}× time-lapse · rain decorative`
       : "Water · synthetic depths are time-step sensitive; rain is decorative",
   };
   elements.modeNote.textContent = notes[mode];
@@ -1253,7 +1260,7 @@ function renderProducerComparison(label, screeningRecord, solverRecord) {
       formatProducerMetric(row.solver, row.unit),
       row.key === "massBalanceErrorM3" || row.relativeDifference === null
         ? "—"
-        : formatRelativeDifference(row.relativeDifference),
+        : formatRelativeDifference(row.relativeDifference) + (row.key === "drainedVolumeM3" ? " · not mesh-converged" : ""),
     ];
     for (const text of values) {
       const cell = document.createElement("td");
@@ -1290,7 +1297,7 @@ function renderSolverSection() {
     if (status === "no-match") {
       const hint = document.createElement("p");
       hint.className = "solver-hint";
-      hint.textContent = "ANUGA results are precomputed for 150 mm over 3 h with the uniform pattern: the baseline alone, the two-virtual-drain preset, or 100% blockage of the central-crossing inlets. Other inputs use the screening model only.";
+      hint.textContent = "ANUGA results are precomputed only for the catalogued cases listed above; any other rainfall, pattern or drainage input uses the screening model only.";
       container.append(hint);
     }
     return;
@@ -1313,6 +1320,10 @@ function renderSolverSection() {
   if (state.resultSet.branch && state.solver.branch) {
     container.append(renderProducerComparison("Branch · same inputs, two producers", state.resultSet.branch, state.solver.branch));
   }
+  const captureNote = document.createElement("p");
+  captureNote.className = "solver-hint";
+  captureNote.textContent = `Inlet capture is not mesh-converged: in the refinement study (${state.solver.refinementReport || "refinement report"}) ANUGA's capacity-sink capture kept changing as the mesh was refined, so its difference from the screening model is indicative only.`;
+  container.append(captureNote);
   const footer = document.createElement("div");
   footer.className = "solver-footer";
   const fingerprint = document.createElement("code");
@@ -1442,13 +1453,9 @@ async function runRainfallScenario() {
     state.currentRunRecord = branch || baseline;
     state.currentResult = state.currentRunRecord.output;
     syncComparisonInScene();
-    scene.setDrains(drainsFromRunRecord(state.currentRunRecord));
-    const renderResult = createSyntheticRenderResult(state.currentResult, state.currentRunRecord.manifest, { cells: grid });
-    scene.setSimulationResult(renderResult);
-    scene.setFrame(state.currentResult.steps);
+    showRunInScene(state.currentRunRecord);
     scene.setMode("rainfall");
     updateMode("rainfall", { skipDialog: true });
-    updateFieldModeButton(renderResult);
     updateScenarioPanel();
     updateTimeline(state.currentResult.steps);
     setReport(baseline, branch);
@@ -1543,7 +1550,7 @@ function renderExcavationBox(screening) {
   }
   if (screening.surfaceWaterExposure?.dewateringAdvisory) {
     const water = screening.surfaceWaterExposure;
-    const source = scene.result?.run?.producerKind === "external-solver" ? "ANUGA 2D result" : "screening model";
+    const source = waterProducerLabel(scene.result) + " at " + formatModelTime(scene.result?.frames?.[water.frameIndex]?.timeSeconds);
     parts.push(`Modeled surface ponding at footprint (${source}: up to ${(water.peakWaterDepthM * 100).toFixed(1)} cm across ${water.wetCellCount} cell(s); screening only).`);
   }
   if (impOverlaps.length) {
@@ -1698,11 +1705,17 @@ function updateExcavationVolume(dimensions) {
     : "—";
 }
 
+function forgetExcavationCheck() {
+  state.lastExcavation = null;
+  $("#saveExcavationAlternative").disabled = true;
+}
+
 function runExcavationCheck() {
   const dimensions = readExcavationFormDimensions();
   updateExcavationVolume(dimensions);
   if (!dimensions) {
     elements.excavationResult.textContent = "Enter valid positive excavation dimensions.";
+    forgetExcavationCheck();
     return;
   }
   const screening = screenExcavationWithContext(dimensions, {
@@ -1713,7 +1726,13 @@ function runExcavationCheck() {
   });
   renderExcavationBox(screening);
   drawExcavationProfile(dimensions, screening);
-  state.lastExcavation = { dimensions, screening };
+  // Record the result this cut was screened against now, not when it is saved.
+  state.lastExcavation = {
+    dimensions,
+    screening,
+    producerLabel: waterProducerLabel(scene.result),
+    timeSeconds: scene.result?.frames?.[screening.surfaceWaterExposure?.frameIndex]?.timeSeconds ?? null,
+  };
   $("#saveExcavationAlternative").disabled = false;
   scene.showExcavation({
     ...dimensions,
@@ -2154,10 +2173,13 @@ $("#runRain").addEventListener("click", runRainfallScenario);
 $("#runExcavation").addEventListener("click", runExcavationCheck);
 $("#saveExcavationAlternative").addEventListener("click", () => {
   if (!state.lastExcavation) return;
-  const { dimensions, screening } = state.lastExcavation;
-  const producerLabel = scene.result?.run?.producerKind === "external-solver" ? "ANUGA 2D" : "screening model";
-  const count = state.excavationAlternatives.length + 1;
-  const alternative = summarizeExcavationAlternative(dimensions, screening, { label: "Option " + String.fromCharCode(64 + Math.min(count, 26)), producerLabel });
+  const { dimensions, screening, producerLabel, timeSeconds } = state.lastExcavation;
+  state.excavationAlternativeCount += 1;
+  const alternative = summarizeExcavationAlternative(dimensions, screening, {
+    label: alternativeLabel(state.excavationAlternativeCount),
+    producerLabel,
+    timeSeconds,
+  });
   state.excavationAlternatives = addExcavationAlternative(state.excavationAlternatives, alternative);
   renderExcavationAlternatives();
 });
@@ -2179,7 +2201,12 @@ function renderExcavationAlternatives() {
     ["Synthetic buildings within setback", (a) => String(a.syntheticBuildingsWithinSetback)],
     ["Synthetic road corridors cut", (a) => String(a.roadCorridorsCut)],
     ["Imported overlaps · depth unknown", (a) => String(a.importedOverlapsDepthUnknown)],
-    ["Modeled ponding at cut", (a) => a.modeledPondingPeakM === null ? "—" : `${(a.modeledPondingPeakM * 100).toFixed(1)}\u00a0cm (${a.pondingProducer})`],
+    ["Modeled ponding at cut", (a) => (a.pondingState === "advisory"
+      ? `${(a.modeledPondingM * 100).toFixed(1)}\u00a0cm`
+      : (a.pondingState === "no-run" ? "no run" : "below 4 mm advisory"))],
+    ["Water result screened", (a) => (a.waterSource
+      ? `${a.waterSource.producerLabel} · run ${a.waterSource.runLabel} · ${a.waterSource.timeLabel}`
+      : "—")],
     ["Unmapped infrastructure", (a) => a.unmappedInfrastructure],
   ];
   const head = document.createElement("tr");
@@ -2210,7 +2237,7 @@ function renderExcavationAlternatives() {
     table.append(tr);
   }
   const note = document.createElement("caption");
-  note.textContent = `Up to ${MAX_EXCAVATION_ALTERNATIVES} cuts. Counts come from the same synthetic and reviewed-import screening; none of them establishes that a cut is safe.`;
+  note.textContent = `Up to ${MAX_EXCAVATION_ALTERNATIVES} cuts. Counts come from the same synthetic and reviewed-import screening; none of them establishes that a cut is safe. Ponding is the depth at the named run's screened frame, so cuts screened against different runs or times are not directly comparable.`;
   table.prepend(note);
 }
 
@@ -2228,7 +2255,11 @@ function restoreExcavationAlternative(index) {
 }
 $("#excavationForm").addEventListener("input", () => {
   if (scene.currentExcavation) runExcavationCheck();
-  else updateExcavationVolume(readExcavationFormDimensions());
+  else {
+    // The form no longer describes the last checked cut.
+    forgetExcavationCheck();
+    updateExcavationVolume(readExcavationFormDimensions());
+  }
 });
 function refreshPilotSearchResults() {
   const input = $("#pilotSearchInput");

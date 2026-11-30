@@ -29,6 +29,8 @@ const SYNTHETIC_PRODUCER = Object.freeze({
   depthLabel: "synthetic cell depth",
   depthAssumption: "Depth values come from the timestep-sensitive synthetic v0.2.0 screening model on 8 m cells, not ANUGA/SWMM.",
   routingAssumption: "Screening output depends on synthetic routing assumptions, flat 8 m cell representation, and uncalibrated depth thresholds.",
+  thresholdAssumption: "Thresholds are uncalibrated screening criteria; road camber, curb height, velocity, and traffic behavior are excluded.",
+  sinkCaveat: "",
   limitation: "Corridor depth checks sample the coarse, timestep-sensitive v0.2.0 synthetic runoff screening grid; they do not model flow velocity, vehicle stability, road camber, culvert hydraulics, or traffic rerouting.",
 });
 
@@ -45,6 +47,9 @@ export function describeConsequenceProducer(runRecord) {
     depthLabel: `${solver} cell-mean depth`,
     depthAssumption: `Depth values are ${solver} 2D shallow-water results on synthetic terrain, aggregated to 8 m cells; inputs are synthetic and uncalibrated.`,
     routingAssumption: `Screening output depends on synthetic terrain, roughness and infiltration inputs to ${solver}, capacity-sink inlets without a pipe network, and uncalibrated depth thresholds.`,
+    thresholdAssumption: "Thresholds are uncalibrated depth-only screening criteria; the solver's cell-mean speed is shown but not used in them, and road camber, curb height and traffic behavior are excluded.",
+    // benchmarks/reports/anuga-pilot-refinement-2026-11-29.json: capture keeps changing as the mesh is refined.
+    sinkCaveat: " Capacity-sink capture is not mesh-converged in the refinement study, so this change is indicative only.",
     limitation: `Corridor depth checks sample ${solver} results computed on synthetic inputs and aggregated to 8 m cells; vehicle stability, road camber, culvert and pipe hydraulics, and traffic rerouting are not modeled.`,
   });
 }
@@ -426,7 +431,7 @@ function buildCorridorNodesAndEdges({
           ? "Corridor polyline comes from an unverified user import without surveyed crown elevation or lane width."
           : "Corridor centerline is synthetic prototype geometry, not a surveyed municipal road.",
         producer.depthAssumption,
-        "Thresholds are uncalibrated screening criteria; road camber, curb height, velocity, and traffic behavior are excluded.",
+        producer.thresholdAssumption,
       ]),
     }),
     explanation: producer.routingAssumption,
@@ -606,7 +611,7 @@ export function createConsequenceGraph({
           baselineDrainedM3: baseline.output.metrics.drainedVolumeM3,
           branchDrainedM3: branch.output.metrics.drainedVolumeM3,
         }),
-        explanation: `${describeConsequenceProducer(branch).branchSinkLabel} changed by ${drainDelta >= 0 ? "+" : ""}${drainDelta.toFixed(1)} m³ relative to baseline.`,
+        explanation: `${describeConsequenceProducer(branch).branchSinkLabel} changed by ${drainDelta >= 0 ? "+" : ""}${drainDelta.toFixed(1)} m³ relative to baseline.${describeConsequenceProducer(branch).sinkCaveat}`,
       }),
       Object.freeze({
         id: branchStorageId,

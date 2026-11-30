@@ -5,6 +5,8 @@ import { runRainfallScenario } from "../src/scenario.js";
 import {
   createComparisonRenderDelta,
   createSyntheticRenderResult,
+  describeSampleVelocity,
+  describeSampleWetness,
   sampleComparisonDeltaAtLocal,
   sampleSimulationFieldAtLocal,
   validateSimulationResult,
@@ -225,4 +227,17 @@ test("a shallow-frozen external payload is revalidated after a nested frame chan
   validateSimulationResult(external);
   external.frames[0].waterDepthM[0] = -1;
   assert.throws(() => sampleSimulationFieldAtLocal(external, 0, 0, 0), /cannot be negative/);
+});
+
+test("probe wording names the threshold its own producer applies", () => {
+  const base = { displayThresholdM: 0.004, visibleInRenderer: false, speedMps: null, flowAzimuthDeg: null };
+  const solverShallow = { ...base, producerKind: "external-solver", solverWetThresholdM: 0.001, wetBySolverThreshold: false, speedMps: 0, flowAzimuthDeg: null };
+  assert.equal(describeSampleWetness(solverShallow), "below 1 mm solver velocity-output depth");
+  assert.equal(describeSampleVelocity(solverShallow), "speed 0.00 m/s");
+  const screeningDry = { ...base, producerKind: "synthetic", solverWetThresholdM: 0.0001, wetBySolverThreshold: false };
+  assert.equal(describeSampleWetness(screeningDry), "dry (< 0.1 mm routing cutoff)");
+  assert.equal(describeSampleVelocity(screeningDry), "velocity not emitted");
+  assert.equal(describeSampleWetness({ ...screeningDry, wetBySolverThreshold: true, visibleInRenderer: true }), "wet (above 4 mm display)");
+  assert.equal(describeSampleWetness({ ...base, solverWetThresholdM: null, wetBySolverThreshold: null }), "wet/dry threshold not reported");
+  assert.equal(describeSampleVelocity({ ...base, speedMps: 0.256, flowAzimuthDeg: 91.6 }), "speed 0.26 m/s @ 92°");
 });

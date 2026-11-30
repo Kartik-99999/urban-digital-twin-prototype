@@ -407,6 +407,29 @@ function locateLocalGridCell(grid, eastM, northM) {
  * Sample exact source-frame field quantities at one local ENU location.
  * Never extrapolates outside the grid and never fabricates missing fields.
  */
+function formatMillimetres(depthM) {
+  return `${Number((depthM * 1000).toFixed(2))} mm`;
+}
+
+/** Wet/dry wording for a field sample, naming the threshold its own producer applies. */
+export function describeSampleWetness(sample) {
+  if (sample.wetBySolverThreshold === null || sample.wetBySolverThreshold === undefined) return "wet/dry threshold not reported";
+  if (sample.wetBySolverThreshold) {
+    return `wet (${sample.visibleInRenderer ? "above" : "below"} ${formatMillimetres(sample.displayThresholdM)} display)`;
+  }
+  // ANUGA reports depth below this threshold but does not output a velocity there; the screening model treats it as dry.
+  return sample.producerKind === "external-solver"
+    ? `below ${formatMillimetres(sample.solverWetThresholdM)} solver velocity-output depth`
+    : `dry (< ${formatMillimetres(sample.solverWetThresholdM)} routing cutoff)`;
+}
+
+/** Speed and direction wording; a zero velocity has no direction. */
+export function describeSampleVelocity(sample) {
+  if (sample.speedMps === null || sample.speedMps === undefined) return "velocity not emitted";
+  const speed = `speed ${sample.speedMps.toFixed(2)} m/s`;
+  return sample.flowAzimuthDeg === null || sample.flowAzimuthDeg === undefined ? speed : `${speed} @ ${Math.round(sample.flowAzimuthDeg)}°`;
+}
+
 export function sampleSimulationFieldAtLocal(
   result,
   frameIndex,

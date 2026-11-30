@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { createSyntheticDrains, createSyntheticGrid, RAINFALL_PATTERNS } from "../src/model.js";
 import { runRainfallScenario } from "../src/scenario.js";
 import { computeGridFingerprint, computeSolverCaseKey } from "../src/solver-cases.js";
@@ -12,6 +13,7 @@ import {
   parseVerifiedSolverPayload,
   validateSolverCatalog,
 } from "../src/solver-results.js";
+import { REQUIRED_SOLVER_CHECKS } from "../src/solver-results.js";
 import { createConsequenceGraph, describeConsequenceProducer } from "../src/consequence-engine.js";
 import { createSyntheticRenderResult, sampleSimulationFieldAtLocal } from "../src/simulation-result.js";
 import { extractVelocityArrows } from "../src/water-grid-renderer.js";
@@ -61,7 +63,7 @@ async function fixturePayload(record, { passed = true } = {}) {
       inletSinks: [],
       infiltrationClasses: [{ rateMmHr: 1.8, areaM2: 1, infiltratedM3: 1081.7 }],
     },
-    checks: { volumeLedgerCloses: true },
+    checks: Object.fromEntries(REQUIRED_SOLVER_CHECKS.map((name) => [name, true])),
     lakeAtRest: { passed: true },
     passed,
     frames,
@@ -139,6 +141,8 @@ test("solver run record carries solver accounting into the consequence graph wit
   const { entry } = await entryFor(payload);
   const renderResult = await createSolverRenderResult(payload, entry, { cells });
   const solverRecord = createSolverRunRecord({ payload, renderResult, browserRecord: record });
+  const coarse = { ...renderResult, frames: renderResult.frames.filter((_, index) => index % 2 === 0), time: { ...renderResult.time, nominalStepSeconds: 600 } };
+  assert.throws(() => createSolverRunRecord({ payload, renderResult: coarse, browserRecord: record }), /output interval and duration/);
   assert.equal(solverRecord.manifest.runId, renderResult.run.runId);
   assert.equal(solverRecord.manifest.inputs, record.manifest.inputs);
   assert.equal(solverRecord.output.metrics.drainedVolumeM3, 1010.7);
@@ -213,12 +217,19 @@ test("committed ANUGA catalogue verifies, decodes and matches runs built through
   });
   assert.equal(graph.branchRunId, branchRecord.manifest.runId);
   assert.ok(graph.branchComparisons.length >= 3);
+  // ANUGA capacity-sink capture does not converge under mesh refinement; the chain must say so.
+  const sinkChange = graph.nodes.find((node) => node.title === "Modeled inlet sink change");
+  assert.match(sinkChange.explanation, /not mesh-converged/);
+  // Solver views print a speed, so the threshold caveat must not claim velocity is excluded from view.
+  const corridorAssumptions = graph.nodes.flatMap((node) => node.supportingData?.assumptions || []);
+  assert.ok(corridorAssumptions.some((line) => /speed is shown but not used/.test(line)));
+  assert.ok(!corridorAssumptions.some((line) => /velocity, and traffic behavior are excluded/.test(line)));
 });
 
 test("solver catalogue is current with the committed result and case files", async () => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
-  const { stdout } = await promisify(execFile)(process.execPath, [new URL("../scripts/build-solver-catalog.mjs", import.meta.url).pathname, "--check"]);
+  const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("../scripts/build-solver-catalog.mjs", import.meta.url)), "--check"]);
   assert.match(stdout, /3 catalogued solver results are consistent/);
 });
 
@@ -234,6 +245,12 @@ test("payload shape and decoding guards reject each malformed field", async () =
   await assert.rejects(() => parseWith((p) => { p.accounting.ledger = []; }), /volume ledger/);
   await assert.rejects(() => parseWith((p) => { delete p.accounting.ledger[0].storageM3; }), /storageM3/);
   await assert.rejects(() => parseWith((p) => { p.checks.volumeLedgerCloses = false; }), /checks/);
+  await assert.rejects(() => parseWith((p) => { p.checks = {}; }), /checks/);
+  await assert.rejects(() => parseWith((p) => { delete p.checks.nonNegativeSolverDepths; }), /checks/);
+  await assert.rejects(() => parseWith((p) => { p.frames[0].timeSeconds = 60; }), /frame times/);
+  await assert.rejects(() => parseWith((p) => { p.frames[5].timeSeconds = p.frames[4].timeSeconds; }), /frame times/);
+  await assert.rejects(() => parseWith((p) => { p.frames[5].timeSeconds += 10; }), /frame times/);
+  await assert.rejects(() => parseWith((p) => { p.frames[2].timeSeconds = null; }), /frame times/);
   await assert.rejects(() => parseWith((p) => { p.encoding.velocityNorthMps.scale = 0; }), /velocityNorthMps/);
   const renamed = await fixturePayload(record);
   renamed.caseId = "other-case";

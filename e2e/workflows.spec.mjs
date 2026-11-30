@@ -42,6 +42,13 @@ test("draw, rotate and screen a two-metre trench on the local canvas", async ({ 
   await screenshot(page, info, "excavation-alternatives");
   await table.locator(".excavation-alt-focus", { hasText: "Option A" }).click();
   await expect(page.locator("[name=depth]")).toHaveValue("2");
+
+  // The table keeps four cuts; labels keep counting instead of repeating.
+  for (let save = 0; save < 4; save += 1) await page.locator("#saveExcavationAlternative").click();
+  await expect(table.locator(".excavation-alt-focus")).toHaveText(["Option C", "Option D", "Option E", "Option F"]);
+  // An invalid edit leaves nothing valid to save.
+  await page.locator("[name=width]").fill("0");
+  await expect(page.locator("#saveExcavationAlternative")).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
