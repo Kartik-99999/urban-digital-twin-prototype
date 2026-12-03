@@ -54,7 +54,8 @@ jobs:
       - name: Check JavaScript, Python and shell files
         run: bash ci/check-syntax.sh
       - name: Install geographic reconciliation dependencies
-        run: python3 -m pip install --only-binary=:all: -r scripts/requirements-geography.txt
+        run: |
+          python3 -m pip install --only-binary=:all: -r scripts/requirements-geography.txt
       - name: Test Python report processing and geographic reconciliation
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Compile schemas and validate exported instances
