@@ -31,3 +31,9 @@ Chromium 141 with Cesium 1.147.0 rendered the revised overview and street entry 
 ## Mapped footprints and the massing toggle
 
 Reviewing **Chennai pilot buildings** adds 51 whole OSM footprints (ODbL, reference only) with explicit outlines. The **▦** scene control hides the synthetic massing: the generated buildings disappear from Cesium and the canvas fallback, and first-person navigation collides with the mapped footprints instead. Excavation setbacks, water and every calculation keep using the synthetic grid, which the interface continues to label. OSM records no heights for these footprints, so they are drawn flat rather than extruded to an estimate.
+
+## Building provenance and extrusion
+
+After reviewing **Chennai pilot buildings**, use **Inspect mapped buildings** or select a visible footprint from Surface view. The inspector lists the OSM way version, footprint snapshot, coordinate reference system, rights, and individual height evidence. The inspector's footprint selector also works in the canvas fallback. Turn off synthetic massing to see the mapped context without overlapping illustrative buildings.
+
+The exact pilot has no accepted source-backed heights. The factual layer displays flat footprints and preserves the two reported floor counts. The renderer supports source-driven base and top dimensions and a simplified roof cap. Its extrusions are verified with explicitly synthetic test geometry. The mapped reference, original synthetic street collision proxies, and scientific geometry keep their established roles. More detailed facades, actual roof form and streaming or level-of-detail work await building dimensions and expanded coverage.

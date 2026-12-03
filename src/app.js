@@ -7,6 +7,7 @@ import {
   createSyntheticGrid,
   formatDepth,
 } from "./model.js";
+import { initializeBuildingInspector } from "./building-inspector.js";
 import { buildDrainagePlan } from "./drainage-plan.js";
 import { assessLayerPromotion } from "./data-promotion.js";
 import { excavationCenterline } from "./excavation-geometry.js";
@@ -139,6 +140,10 @@ const dialogs = {
 let scene;
 const rainOverlay = new RainOverlay($("#weatherCanvas"));
 let pendingGeoJsonImport = null;
+const buildingRecordsByLayer = new Map();
+const buildingInspectorDialog = $("#buildingInspector");
+const buildingInspector = initializeBuildingInspector(buildingInspectorDialog, $("#inspectPilotBuildings"));
+buildingInspectorDialog.addEventListener("close", () => scene.setBuildingInspection(null));
 let geoReviewEpoch = 0;
 let documentReviewSession = null;
 let documentReviewLoadEpoch = 0;
@@ -211,6 +216,10 @@ function renderGeoJsonReview(parsed) {
     ...(metadata.coordinateTransformation === "identity" ? [] : [["Coordinate operation", metadata.coordinateTransformation]]),
     ["Vertical reference", metadata.verticalReferenceSystem],
     ["Source file SHA-256", metadata.sourceContentSha256],
+    ...(parsed.buildingProvenanceById ? [
+      ["Height coverage", `${parsed.heightCount} source-backed · ${parsed.featureCount - parsed.heightCount} unknown (flat footprints)`],
+      ["Height evidence SHA-256", parsed.evidenceSha256],
+    ] : []),
   ];
   for (const [label, value] of rows) {
     const item = document.createElement("div");
@@ -810,6 +819,14 @@ function renderImportedGeoJsonLayers() {
   const list = $("#geoJsonLayerList");
   list.replaceChildren();
   const layers = scene.getImportedLayers();
+  const visibleBuildingRecords = new Map();
+  for (const layer of layers) {
+    if (!layer.show) continue;
+    for (const [featureId, provenance] of buildingRecordsByLayer.get(layer.id) ?? []) {
+      visibleBuildingRecords.set(featureId, provenance);
+    }
+  }
+  buildingInspector.setRecords(visibleBuildingRecords);
   const activeCredits = layers.filter((layer) => layer.show).map((layer) => (
     `${layer.metadata.layerName}: ${layer.metadata.attribution} (${layer.metadata.license})`
   ));
@@ -879,6 +896,7 @@ function renderImportedGeoJsonLayers() {
     remove.setAttribute("aria-label", `Remove ${layer.metadata.layerName}`);
     remove.addEventListener("click", () => {
       scene.removeImportedLayer(layer.id);
+      buildingRecordsByLayer.delete(layer.id);
       renderImportedGeoJsonLayers();
       if (state.resultSet) setReport(state.resultSet.baseline, state.resultSet.branch);
     });
@@ -1935,6 +1953,9 @@ scene = new MapScene({
   grid,
   onPick: handleMapPick,
   onFieldInspect: renderFieldInspection,
+  onBuildingInspect: (record) => {
+    if (record) buildingInspector.show(record.featureId);
+  },
   onStreetModeChange: (active, details = {}) => {
     const button = $("#streetMode");
     button.setAttribute("aria-pressed", String(active));
@@ -2071,9 +2092,9 @@ $("#reviewPilotStreets").addEventListener("click", () => reviewPinnedPilotLayer(
   "Review the source and extent before adding these public streets as visual context.",
 ));
 $("#reviewPilotBuildings").addEventListener("click", () => reviewPinnedPilotLayer(
-  "loadPilotBuildingLayer",
-  "Checking the bundled Chennai building footprints…",
-  "Review the source and extent before adding these mapped footprints as visual context. Heights are not in the source and are not estimated.",
+  "loadPilotBuildingReconstruction",
+  "Checking the bundled Chennai footprints and height evidence…",
+  "Review the source, height coverage and extent before adding the building layer.",
 ));
 $("#reviewGeoJsonButton").addEventListener("click", async () => {
   const file = $("#geoJsonFile").files?.[0];
@@ -2148,9 +2169,13 @@ $("#addGeoJsonLayer").addEventListener("click", async () => {
       authorized: true,
       reviewedAt: new Date().toISOString(),
     });
-    const layer = await scene.addGeoJsonLayer(reviewed);
+    const provenance = reviewed.buildingProvenanceById;
+    const layer = await scene.addGeoJsonLayer(reviewed, { buildingProvenanceById: provenance });
+    if (provenance) buildingRecordsByLayer.set(layer.id, provenance);
     const conversionWarnings = reviewed.conversionSummary?.warnings || [];
-    const heightSummary = reviewed.metadata.dataFormat === "OpenStreetMap XML 0.6"
+    const heightSummary = provenance
+      ? ` ${reviewed.heightCount} source-backed heights · ${reviewed.featureCount - reviewed.heightCount} flat footprints with unknown heights.`
+      : reviewed.metadata.dataFormat === "OpenStreetMap XML 0.6"
       ? ` ${reviewed.conversionSummary.heightTaggedBuildings} OSM building footprints use explicit height tags; ${reviewed.conversionSummary.buildingFootprintsWithoutHeight} have no supported height. Reconstructed ${reviewed.conversionSummary.multipolygonRelationsRendered} multipolygon area relation(s); skipped ${reviewed.conversionSummary.multipolygonRelationsSkipped} eligible relation(s). Other relation types or unsupported area tags are not imported; no heights are inferred.`
       : reviewed.metadata.dataFormat === "KML 2.2"
         ? ` Parsed ${reviewed.conversionSummary.placemarks} Placemarks as ${reviewed.conversionSummary.renderedFeatures} vector features; KML styles and vertical interpretation are not applied.`

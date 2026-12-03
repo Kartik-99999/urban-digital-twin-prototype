@@ -404,3 +404,12 @@ body.is-map-picking :is(.scenario-panel,.location-lockup,.mode-rail,.bottom-dock
 .promotion-readiness ul { margin: 4px 0 0; padding-left: 12px; }
 .promotion-readiness li[data-status="met"] { color: #b9d8b0; }
 @media (max-width: 480px) { .dock-heading { flex-wrap: wrap; row-gap: 6px; } }
+
+
+.building-inspector-select { display: grid; gap: 6px; color: var(--ink); font-size: .875rem; }
+.building-inspector-select select { width: 100%; min-height: 38px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); background: #17211e; font: inherit; }
+.building-inspector-details { display: grid; grid-template-columns: minmax(90px, 0.65fr) minmax(0, 1.35fr); gap: 10px 14px; margin: 18px 0 0; font-size: .875rem; line-height: 1.4; }
+.building-inspector-details dt { color: #b8c7bb; }
+.building-inspector-details dd { margin: 0; overflow-wrap: anywhere; }
+.building-inspector-details a { color: var(--cyan); }
+.building-inspector-select select:focus-visible, #inspectPilotBuildings:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }

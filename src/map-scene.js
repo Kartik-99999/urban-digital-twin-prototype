@@ -32,6 +32,12 @@ import {
 } from "./pilot-streetscape.js";
 
 const STREET_CAMERA_HEIGHT_M = 2.5;
+const RECONSTRUCTED_BUILDING_STYLE = Object.freeze({
+  key: "source-backed building",
+  color: "#a2c5b6",
+  fillAlpha: 1,
+  strokeWidth: 1,
+});
 const STUDY_FRAME = createWgs84EnuFrame({
   longitudeDeg: STUDY.centerLon,
   latitudeDeg: STUDY.centerLat,
@@ -77,6 +83,29 @@ function importedPaths(geometry) {
 
 function colorWithAlpha(color, alpha) {
   return `${color}${Math.round(Math.max(0, Math.min(1, alpha)) * 255).toString(16).padStart(2, "0")}`;
+}
+
+function importedFeatureAppearance(layer, feature, { showReconstruction = true } = {}) {
+  const isOsm = layer.metadata.dataFormat === "OpenStreetMap XML 0.6";
+  const properties = feature.properties;
+  const provenance = layer.buildingProvenanceById?.get(feature.id);
+  const reportedBaseHeightM = provenance?.baseHeightM ?? 0;
+  const hasReportedHeight = showReconstruction && Number.isFinite(provenance?.heightM)
+    && Number.isFinite(reportedBaseHeightM) && reportedBaseHeightM >= 0 && provenance.heightM > reportedBaseHeightM
+    && (feature.geometry.type === "Polygon" || feature.geometry.type === "MultiPolygon");
+  const hasOsmHeight = isOsm && properties?.feature_class === "building-footprint"
+    && Number.isFinite(properties.visual_base_height_m)
+    && Number.isFinite(properties.visual_top_height_m)
+    && properties.visual_top_height_m > properties.visual_base_height_m;
+  const style = hasReportedHeight ? RECONSTRUCTED_BUILDING_STYLE
+    : isOsm ? osmVisualStyle(feature)
+      : layer.metadata.assetCategory === "buildings" ? BUILDING_FOOTPRINT_STYLE : DEFAULT_IMPORTED_STYLE;
+  return {
+    provenance,
+    style,
+    baseHeightM: hasReportedHeight ? reportedBaseHeightM : hasOsmHeight ? properties.visual_base_height_m : null,
+    topHeightM: hasReportedHeight ? provenance.heightM : hasOsmHeight ? properties.visual_top_height_m : null,
+  };
 }
 
 function paintImportedGeometry(context, geometry, project, style, baseHeightM = null, topHeightM = null) {
@@ -193,6 +222,7 @@ export class MapScene {
     grid,
     onPick,
     onFieldInspect = () => {},
+    onBuildingInspect = () => {},
     onStreetModeChange = () => {},
     onEnvironmentChange = () => {},
   }) {
@@ -202,6 +232,9 @@ export class MapScene {
     this.grid = grid;
     this.onPick = onPick;
     this.onFieldInspect = onFieldInspect;
+    this.onBuildingInspect = onBuildingInspect;
+    this.buildingInspectionByEntity = new WeakMap();
+    this.buildingInspection = null;
     this.onStreetModeChange = onStreetModeChange;
     this.onEnvironmentChange = onEnvironmentChange;
     this.environmentMode = "day";
@@ -455,6 +488,7 @@ export class MapScene {
       pitchRad: -0.08,
     };
     this.streetKeys.clear();
+    this.setBuildingInspection(null);
     this.streetMode = true;
     const controller = this.viewer.scene.screenSpaceCameraController;
     this.previousCameraInputState = controller.enableInputs;
@@ -881,6 +915,12 @@ export class MapScene {
     const handler = new Cesium.ScreenSpaceEventHandler(this.viewer.canvas);
     handler.setInputAction((movement) => {
       if (this.streetMode) return;
+      if (!this.pickArmed && this.mode === "surface") {
+        if (!this.importedLayers.some((layer) => layer.show && layer.buildingProvenanceById?.size)) return;
+        const entity = this.viewer.scene.pick(movement.position)?.id;
+        this.setBuildingInspection(this.buildingInspectionByEntity.get(entity) ?? null);
+        return;
+      }
       const point = this.viewer.camera.pickEllipsoid(movement.position, this.viewer.scene.globe.ellipsoid);
       if (!point) return;
       const cartographic = Cesium.Cartographic.fromCartesian(point);
@@ -896,6 +936,12 @@ export class MapScene {
       }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
     this.pickHandler = handler;
+  }
+
+  setBuildingInspection(inspection) {
+    if (!inspection && !this.buildingInspection) return;
+    this.buildingInspection = inspection;
+    this.onBuildingInspect(inspection?.provenance ?? null);
   }
 
   renderTerrainLayer() {
@@ -938,7 +984,7 @@ export class MapScene {
     }).catch(() => null);
   }
 
-  async addGeoJsonLayer(importRecord) {
+  async addGeoJsonLayer(importRecord, { buildingProvenanceById = null } = {}) {
     assertReviewedGeoJsonImport(importRecord);
     const obstacleExtraction = extractReviewedBuildingObstacles(importRecord);
     const corridorExtraction = extractReviewedRoadCorridors(importRecord);
@@ -951,31 +997,43 @@ export class MapScene {
       obstacles: obstacleExtraction.obstacles,
       obstacleSummary: obstacleExtraction.summary,
       roadCorridors: corridorExtraction.corridors,
+      buildingProvenanceById,
       dataSources: [],
+      surfaceModeVisibility: new Map(),
       show: true,
     };
     if (this.viewer && !this.fallbackVisible) {
       const Cesium = window.Cesium;
-      const isOsm = layer.metadata.dataFormat === "OpenStreetMap XML 0.6";
       const features = layer.geojson.features;
       const groupsByKey = new Map();
-      for (const feature of features) {
-        const style = isOsm ? osmVisualStyle(feature)
-          : (layer.metadata.assetCategory === "buildings" ? BUILDING_FOOTPRINT_STYLE : DEFAULT_IMPORTED_STYLE);
-        const extruded = isOsm && feature.properties?.feature_class === "building-footprint"
-          && Number.isFinite(feature.properties.visual_base_height_m)
-          && Number.isFinite(feature.properties.visual_top_height_m)
-          && feature.properties.visual_top_height_m > feature.properties.visual_base_height_m;
-        const key = `${style.key}:${extruded ? "extruded" : "ground"}`;
+      const addToGroup = (feature, style, extruded, surfaceOnly) => {
+        const key = `${style.key}:${extruded ? "extruded" : "ground"}:${surfaceOnly}`;
         if (!groupsByKey.has(key)) {
           groupsByKey.set(key, {
-            label: `${style.key}${extruded ? " · height-tagged" : ""}`,
+            label: `${style.key}${extruded && surfaceOnly === undefined ? " · height-tagged" : ""}`,
             style,
             extruded,
+            surfaceOnly,
             features: [],
           });
         }
         groupsByKey.get(key).features.push(feature);
+      };
+      for (const feature of features) {
+        const { style, provenance, topHeightM } = importedFeatureAppearance(layer, feature);
+        // The per-entity marker survives Cesium splitting a MultiPolygon into
+        // several entities. The original reviewed import stays unmodified.
+        const renderFeature = provenance ? {
+          ...feature,
+          properties: { ...feature.properties, urban_pilot_feature_id: feature.id },
+        } : feature;
+        if (style === RECONSTRUCTED_BUILDING_STYLE) {
+          // Keep the footprint legible over analytical terrain, water and cutaways.
+          addToGroup(renderFeature, style, true, true);
+          addToGroup(renderFeature, BUILDING_FOOTPRINT_STYLE, false, false);
+        } else {
+          addToGroup(renderFeature, style, topHeightM !== null);
+        }
       }
       const groups = [...groupsByKey.values()];
       const dataSources = [];
@@ -990,17 +1048,24 @@ export class MapScene {
           describe: () => "Imported visual context. User-attested for this browser session; source, license, accuracy, and asset claims remain unverified. Not used by simulation.",
         });
         dataSource.name = `${layer.metadata.layerName} · ${group.label}`;
+        if (group.surfaceOnly !== undefined) layer.surfaceModeVisibility.set(dataSource, group.surfaceOnly);
+        const time = Cesium.JulianDate.now();
+        if (buildingProvenanceById) {
+          for (const entity of dataSource.entities.values) {
+            const id = entity.properties?.urban_pilot_feature_id?.getValue(time);
+            const provenance = buildingProvenanceById.get(id);
+            if (entity.polygon && provenance) this.buildingInspectionByEntity.set(entity, { layerId: layer.id, provenance });
+          }
+        }
         if (group.extruded) {
-          const featureById = new Map(group.features.map((feature) => [String(feature.properties.osm_id), feature.properties]));
-          const time = Cesium.JulianDate.now();
           for (const entity of dataSource.entities.values) {
             if (!entity.polygon || !entity.properties) continue;
-            const properties = entity.properties.getValue(time);
-            const source = featureById.get(String(properties.osm_id));
-            if (!source || source.feature_class !== "building-footprint") continue;
-            entity.polygon.height = source.visual_base_height_m;
-            entity.polygon.extrudedHeight = source.visual_top_height_m;
-            entity.polygon.heightReference = source.visual_base_height_m === 0
+            const reported = this.buildingInspectionByEntity.get(entity)?.provenance;
+            const baseHeightM = reported ? (reported.baseHeightM ?? 0) : entity.properties.visual_base_height_m?.getValue(time);
+            const topHeightM = reported ? reported.heightM : entity.properties.visual_top_height_m?.getValue(time);
+            entity.polygon.height = baseHeightM;
+            entity.polygon.extrudedHeight = topHeightM;
+            entity.polygon.heightReference = baseHeightM === 0
               ? Cesium.HeightReference.CLAMP_TO_GROUND
               : Cesium.HeightReference.RELATIVE_TO_GROUND;
             entity.polygon.extrudedHeightReference = Cesium.HeightReference.RELATIVE_TO_GROUND;
@@ -1012,7 +1077,6 @@ export class MapScene {
         }
         if (!group.extruded && group.style === BUILDING_FOOTPRINT_STYLE) {
           // Ground-clamped polygons cannot draw outlines; trace each mapped footprint explicitly.
-          const time = Cesium.JulianDate.now();
           for (const entity of dataSource.entities.values) {
             const hierarchy = entity.polygon?.hierarchy?.getValue(time);
             if (!hierarchy?.positions?.length) continue;
@@ -1026,15 +1090,17 @@ export class MapScene {
         }
         dataSources.push(dataSource);
       }
+      layer.dataSources = dataSources;
+      this.syncImportedLayerVisibility(layer);
       try {
         for (const dataSource of dataSources) await this.viewer.dataSources.add(dataSource);
       } catch (error) {
         for (const dataSource of dataSources) this.viewer.dataSources.remove(dataSource, true);
         throw error;
       }
-      layer.dataSources = dataSources;
     }
     this.importedLayers.push(layer);
+    if (layer.dataSources.length) this.viewer.scene.requestRender();
     this.drawFallback();
     if (this.streetMode) {
       this.onStreetModeChange(true, {
@@ -1054,7 +1120,9 @@ export class MapScene {
     const layer = this.importedLayers.find((entry) => entry.id === id);
     if (!layer) return false;
     layer.show = Boolean(visible);
-    for (const dataSource of layer.dataSources) dataSource.show = layer.show;
+    if (!layer.show && this.buildingInspection?.layerId === id) this.setBuildingInspection(null);
+    this.syncImportedLayerVisibility(layer);
+    if (layer.dataSources.length) this.viewer.scene.requestRender();
     this.drawFallback();
     if (this.streetMode) {
       this.onStreetModeChange(true, {
@@ -1066,12 +1134,21 @@ export class MapScene {
     return true;
   }
 
+  syncImportedLayerVisibility(layer) {
+    for (const dataSource of layer.dataSources) {
+      const surfaceOnly = layer.surfaceModeVisibility.get(dataSource);
+      dataSource.show = layer.show && (surfaceOnly === undefined || surfaceOnly === (this.mode === "surface"));
+    }
+  }
+
   removeImportedLayer(id) {
     const index = this.importedLayers.findIndex((entry) => entry.id === id);
     if (index < 0) return false;
     const [layer] = this.importedLayers.splice(index, 1);
+    if (this.buildingInspection?.layerId === id) this.setBuildingInspection(null);
     if (this.viewer) {
       for (const dataSource of layer.dataSources) this.viewer.dataSources.remove(dataSource, true);
+      if (layer.dataSources.length) this.viewer.scene.requestRender();
     }
     this.drawFallback();
     if (this.streetMode) {
@@ -1144,6 +1221,8 @@ export class MapScene {
 
   setMode(mode) {
     this.mode = mode;
+    if (mode !== "surface") this.setBuildingInspection(null);
+    for (const layer of this.importedLayers) this.syncImportedLayerVisibility(layer);
     if (this.fallbackVisible) {
       this.syncFlowTracers();
       this.drawFallback();
@@ -1759,6 +1838,7 @@ export class MapScene {
   }
 
   armPick() {
+    this.setBuildingInspection(null);
     this.pickArmed = true;
   }
 
@@ -1767,6 +1847,7 @@ export class MapScene {
   }
 
   showFallback() {
+    this.setBuildingInspection(null);
     if (this.decorativeTrafficTimer) {
       clearInterval(this.decorativeTrafficTimer);
       this.decorativeTrafficTimer = null;
@@ -2052,18 +2133,10 @@ export class MapScene {
     for (const layer of this.importedLayers) {
       if (!layer.show) continue;
       for (const feature of layer.geojson.features) {
-        const isOsm = layer.metadata.dataFormat === "OpenStreetMap XML 0.6";
-        const style = isOsm ? osmVisualStyle(feature)
-          : (layer.metadata.assetCategory === "buildings" ? BUILDING_FOOTPRINT_STYLE : DEFAULT_IMPORTED_STYLE);
-        const osmHeight = isOsm && feature.properties?.feature_class === "building-footprint";
-        paintImportedGeometry(
-          context,
-          feature.geometry,
-          project,
-          style,
-          osmHeight ? feature.properties.visual_base_height_m : null,
-          osmHeight ? feature.properties.visual_top_height_m : null,
-        );
+        const { style, baseHeightM, topHeightM } = importedFeatureAppearance(layer, feature, {
+          showReconstruction: this.mode === "surface",
+        });
+        paintImportedGeometry(context, feature.geometry, project, style, baseHeightM, topHeightM);
       }
     }
 
