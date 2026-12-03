@@ -1,6 +1,21 @@
 import { test, expect } from "@playwright/test";
 import { openScene, saveJson, screenshot } from "./runtime.mjs";
 
+function pilotSurfaceState(page) {
+  return page.evaluate(() => {
+    const { primitives } = window.__urbanTwinRenderMetrics.scene;
+    const surfaces = [];
+    for (let index = 0; index < primitives.length; index++) {
+      const primitive = primitives.get(index);
+      const material = primitive.appearance?.material;
+      if (material?.type === "PilotUrbanSurface") {
+        surfaces.push({ ready: primitive.ready, show: primitive.show, wetness: material.uniforms.wetness });
+      }
+    }
+    return surfaces;
+  });
+}
+
 test("Cesium loads the neighborhood and supports street navigation and lighting", async ({ page, browser }, info) => {
   const errors = await openScene(page, "cesium");
   await expect.poll(() => page.evaluate(() => {
@@ -11,11 +26,18 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
     return hit ? C.Cartesian3.distance(hit, target) : Infinity;
   })).toBeLessThan(50);
   await page.waitForFunction(() => window.__urbanTwinRenderMetrics.scene.globe.tilesLoaded);
+  const dry = { ready: true, show: true, wetness: 0 };
+  await expect.poll(() => pilotSurfaceState(page)).toEqual([dry, dry]);
   await screenshot(page, info, "aerial");
   for (const mode of ["underground", "terrain", "surface"]) {
     const button = page.locator(`[data-mode="${mode}"]`);
     await button.click();
     await expect(button).toHaveClass(/is-active/);
+    const visible = mode === "surface";
+    await expect.poll(() => pilotSurfaceState(page)).toEqual([
+      { ...dry, show: visible }, { ...dry, show: visible },
+    ]);
+    if (mode === "underground") await screenshot(page, info, "underground");
   }
   await page.locator("#streetMode").click();
   await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "true");
@@ -36,7 +58,11 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
   await page.keyboard.down("w");
   try { await expect.poll(cameraPosition).not.toEqual(before); }
   finally { await page.keyboard.up("w"); }
-  await screenshot(page, info, "street");
+  await screenshot(page, info, "street-day");
+  await page.locator("#lightingToggle").click();
+  await expect(page.locator("#lightingToggle")).toHaveAttribute("aria-pressed", "true");
+  await screenshot(page, info, "street-night");
+  await page.locator("#lightingToggle").click();
   const measurements = await page.evaluate(async () => {
     const metrics = window.__urbanTwinRenderMetrics;
     const scene = metrics.scene;
@@ -168,6 +194,10 @@ test("display the reviewed Chennai road extract and render a calculated water fr
     }
     return false;
   }), { timeout: 45_000 }).toBe(true);
+  const [street, buildings] = await pilotSurfaceState(page);
+  expect(street).toMatchObject({ ready: true, show: true });
+  expect(street.wetness).toBeGreaterThan(0);
+  expect(buildings).toEqual({ ready: true, show: true, wetness: 0 });
   await screenshot(page, info, "water-depth");
   await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
   expect(errors).toEqual([]);

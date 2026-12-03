@@ -49,3 +49,7 @@ The editable road extract is licensed under ODbL 1.0 and attributed to © OpenSt
 ## Derived solver results
 
 `data/solver-results/anuga-pilot/` contains ANUGA 4.2.0 outputs computed from the prototype's own synthetic grid, land cover and inlets (exported to `benchmarks/anuga/pilot-cases/`). No external geographic, municipal or meteorological data enters them, so they carry no third-party data rights. ANUGA is Apache-2.0 software; its outputs here are project-generated. They remain synthetic, uncalibrated and unsuitable for decisions about any real location. See the [notice](../data/solver-results/NOTICE.md).
+
+## Procedural pilot finishes
+
+**PILOT-SURFACES** (3 December 2026) contains original shaders, colour values and finish parameters authored in this repository. The generator in `src/materials/pilot-surfaces.js` creates plaster and concrete variation, window highlights, asphalt aggregate and pavement joints from the existing synthetic geometry's local metre coordinates. It uses no third-party texture, image, 3D asset or external request. There is no additional attribution requirement. The repository has no declared redistribution license. These finishes have no geographic accuracy or scientific use.
