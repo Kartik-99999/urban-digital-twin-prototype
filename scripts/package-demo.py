@@ -13,7 +13,7 @@ def build(output):
     paths = [
         ROOT / "index.html",
         ROOT / "src/styles.css",
-        *sorted((ROOT / "src").glob("*.js")),
+        *sorted((ROOT / "src").rglob("*.js")),
         ROOT / "data/chennai-streets/pantheon-roads.geojson",
         ROOT / "data/chennai-streets/osm-versions.json",
         ROOT / "data/chennai-streets/NOTICE.md",

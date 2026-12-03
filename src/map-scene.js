@@ -20,7 +20,8 @@ import {
   waterCellLocalBounds,
   waterResultCellColorBytes,
 } from "./water-grid-renderer.js";
-import { createNeighborhoodArchitecture, createArchitecturePrimitive, paintNeighborhoodArchitecture } from "./neighborhood-architecture.js";
+import { createNeighborhoodArchitecture, paintNeighborhoodArchitecture } from "./neighborhood-architecture.js";
+import { createPilotSurfacePrimitive, createStreetscapeSurfaces } from "./materials/pilot-surfaces.js";
 import { RenderPassMetrics } from "./render-metrics.js";
 import { FlowTracers, resampleTrailInto } from "./flow-tracers.js";
 import {
@@ -379,8 +380,10 @@ export class MapScene {
       }
     });
 
-    this.addSyntheticRoads();
-    this.addSyntheticBuildings();
+    const anchor = Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat);
+    const pilotModelMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(anchor);
+    this.addSyntheticRoads(pilotModelMatrix);
+    this.addSyntheticBuildings(pilotModelMatrix);
     this.addSyntheticUtilities();
     this.addSyntheticDrains(this.drains);
     this.addStudyExtent();
@@ -623,8 +626,12 @@ export class MapScene {
     this.streetFrameHandle = requestAnimationFrame(tick);
   }
 
-  addSyntheticRoads() {
+  addSyntheticRoads(modelMatrix) {
     const Cesium = window.Cesium;
+    this.streetSurfacePrimitive = this.viewer.scene.primitives.add(createPilotSurfacePrimitive(
+      Cesium, createStreetscapeSurfaces(this.streetscape), modelMatrix, "pilot-street-surfaces",
+    ));
+    // Analytical terrain keeps its existing translucent ribbons.
     const { sidewalkHex, roadAsphaltHex } = this.surfaceWetness;
     for (const walk of this.streetscape.sidewalks) {
       const hierarchy = walk.polygon.map(([e, n]) => {
@@ -633,10 +640,11 @@ export class MapScene {
       });
       this.sidewalkEntities.push(this.viewer.entities.add({
         id: walk.id,
+        show: false,
         polygon: {
           hierarchy: new Cesium.PolygonHierarchy(hierarchy),
           height: 0.015,
-          material: Cesium.Color.fromCssColorString(sidewalkHex).withAlpha(0.88),
+          material: Cesium.Color.fromCssColorString(sidewalkHex).withAlpha(0.22),
         },
       }));
     }
@@ -647,10 +655,11 @@ export class MapScene {
       });
       this.roadSurfaceEntities.push(this.viewer.entities.add({
         id: road.id,
+        show: false,
         polygon: {
           hierarchy: new Cesium.PolygonHierarchy(hierarchy),
           height: 0.03,
-          material: Cesium.Color.fromCssColorString(roadAsphaltHex).withAlpha(0.94),
+          material: Cesium.Color.fromCssColorString(roadAsphaltHex).withAlpha(0.25),
         },
       }));
     }
@@ -784,30 +793,17 @@ export class MapScene {
       mode: this.mode,
     });
     if (this.viewer && !this.fallbackVisible && window.Cesium) {
-      const Cesium = window.Cesium;
-      const roadColor = Cesium.Color.fromCssColorString(this.surfaceWetness.roadAsphaltHex).withAlpha(
-        this.mode === "terrain" ? 0.25 : 0.94,
-      );
-      const walkColor = Cesium.Color.fromCssColorString(this.surfaceWetness.sidewalkHex).withAlpha(
-        this.mode === "terrain" ? 0.22 : 0.88,
-      );
-      for (const entity of this.roadSurfaceEntities) {
-        entity.polygon.material = roadColor;
-      }
-      for (const entity of this.sidewalkEntities) {
-        entity.polygon.material = walkColor;
-      }
+      this.streetSurfacePrimitive.appearance.material.uniforms.wetness = this.surfaceWetness.wetness;
       this.viewer.scene.requestRender();
     }
     if (this.fallbackVisible) this.drawFallback();
     return this.surfaceWetness;
   }
 
-  addSyntheticBuildings() {
+  addSyntheticBuildings(modelMatrix) {
     const Cesium = window.Cesium;
-    const anchor = Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat);
-    this.architecturePrimitive = this.viewer.scene.primitives.add(createArchitecturePrimitive(
-      Cesium, this.architecture, Cesium.Transforms.eastNorthUpToFixedFrame(anchor),
+    this.architecturePrimitive = this.viewer.scene.primitives.add(createPilotSurfacePrimitive(
+      Cesium, this.architecture.flatMap(({ faces }) => faces), modelMatrix, "pilot-building-surfaces",
     ));
     for (let index = 0; index < this.buildings.length; index += 1) {
       const building = this.buildings[index];
@@ -1157,19 +1153,12 @@ export class MapScene {
     this.baseImageryLayer.alpha = underground ? 0.32 : 0.78;
     for (const entity of this.utilityEntities) entity.show = underground;
     for (const entity of this.drainEntities) entity.show = underground;
-    for (const entity of this.sidewalkEntities) {
-      entity.show = !underground;
-      entity.polygon.material = window.Cesium.Color.fromCssColorString(this.surfaceWetness.sidewalkHex)
-        .withAlpha(mode === "terrain" ? 0.22 : 0.88);
-    }
-    for (const entity of this.roadSurfaceEntities) {
-      entity.show = !underground;
-      entity.polygon.material = window.Cesium.Color.fromCssColorString(this.surfaceWetness.roadAsphaltHex)
-        .withAlpha(mode === "terrain" ? 0.25 : 0.94);
-    }
-    for (const entity of this.streetscapeEntities) entity.show = mode === "surface" || mode === "rainfall";
-    for (const entity of this.vehicleEntities) entity.show = mode === "surface" || mode === "rainfall";
     const architectureMode = mode === "surface" || mode === "rainfall";
+    this.streetSurfacePrimitive.show = architectureMode;
+    for (const entity of this.sidewalkEntities) entity.show = mode === "terrain";
+    for (const entity of this.roadSurfaceEntities) entity.show = mode === "terrain";
+    for (const entity of this.streetscapeEntities) entity.show = architectureMode;
+    for (const entity of this.vehicleEntities) entity.show = architectureMode;
     this.architecturePrimitive.show = this.syntheticMassingVisible && architectureMode;
     for (let index = 0; index < this.buildingEntities.length; index += 1) {
       const building = this.buildings[index];

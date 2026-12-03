@@ -1176,3 +1176,11 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
 - Three M4 GPU runs put forced solver-water p95 at 18.0 / 17.5 / 19.6 ms. Two of three previous runs had shown 39.4 and 44.3 ms.
 - Results: `npm test` 201/201, Python 22/22, Playwright 15/15.
 - Still open: OPEN-7b, OPEN-11 and OPEN-12.
+
+## 3 December 2026 — REN-1 synthetic street materials
+
+- Added metre-scaled plaster, concrete, glazing, asphalt and pavement finishes to the existing Cesium pilot. Static geometry shares one material across two opaque batches. Wetness changes a uniform on the street batch, and the original analytical terrain ribbons remain available.
+- Day and night use Cesium's sun direction with analytic sky fill and local wall-base shading. Dynamic shadow casting, screen-space ambient occlusion and photographic reconstruction are still open.
+- Unit tests exercise finish assignment, preserved shell dimensions, ribbon elevations and UV packing. The Chromium journeys check batch visibility, wetness and day/night rendering and capture the pilot.
+- The local sandbox rejected the loopback bind and WebGL initialization. Reproduce hardware measurements from the parent and milestone checkouts with `cd e2e && npm ci && npx playwright test -c playwright.gpu.config.mjs rendering.perf.mjs --project gpu-angle-metal`. The historical final-head M4 report provides a baseline. The milestone's 20 ms p95 target is pending a comparable GPU run.
+- The two render batches consume the existing synthetic geometry and presentation wetness. Astra needs no change to the simulation contract. GEO-1 remains the next geography task, beginning with source-backed heights and provenance for each eligible footprint.
