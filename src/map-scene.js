@@ -238,6 +238,7 @@ export class MapScene {
     this.onStreetModeChange = onStreetModeChange;
     this.onEnvironmentChange = onEnvironmentChange;
     this.environmentMode = "day";
+    this.streetShadowsEnabled = false;
     this.environmentTimeMs = createPilotSolarTargetDate(new Date(), "day").getTime();
     this.fallbackNightFactor = 0;
     this.environmentFrameHandle = null;
@@ -417,6 +418,14 @@ export class MapScene {
     const pilotModelMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(anchor);
     this.addSyntheticRoads(pilotModelMatrix);
     this.addSyntheticBuildings(pilotModelMatrix);
+    this.architecturePrimitive.shadows = Cesium.ShadowMode.CAST_ONLY;
+    this.streetSurfacePrimitive.shadows = Cesium.ShadowMode.RECEIVE_ONLY;
+    this.viewer.terrainShadows = Cesium.ShadowMode.RECEIVE_ONLY;
+    const shadowMap = this.viewer.shadowMap;
+    shadowMap.size = 1024;
+    shadowMap.maximumDistance = 200;
+    shadowMap.darkness = 0.58;
+    shadowMap.softShadows = true;
     this.addSyntheticUtilities();
     this.addSyntheticDrains(this.drains);
     this.addStudyExtent();
@@ -1239,6 +1248,7 @@ export class MapScene {
     for (const entity of this.streetscapeEntities) entity.show = architectureMode;
     for (const entity of this.vehicleEntities) entity.show = architectureMode;
     this.architecturePrimitive.show = this.syntheticMassingVisible && architectureMode;
+    this.syncStreetShadows();
     for (let index = 0; index < this.buildingEntities.length; index += 1) {
       const building = this.buildings[index];
       this.buildingEntities[index].show = this.syntheticMassingVisible && !architectureMode;
@@ -1339,6 +1349,18 @@ export class MapScene {
   clearFieldInspection() {
     this.inspectedLocalPoint = null;
     this.onFieldInspect(null);
+  }
+
+  syncStreetShadows() {
+    this.viewer.shadows = this.streetShadowsEnabled && this.mode === "surface" && this.syntheticMassingVisible;
+  }
+
+  toggleStreetShadows() {
+    if (!this.streetNavigationAvailable) return false;
+    this.streetShadowsEnabled = !this.streetShadowsEnabled;
+    this.syncStreetShadows();
+    this.viewer.scene.requestRender();
+    return this.streetShadowsEnabled;
   }
 
   toggleSolarLighting() {

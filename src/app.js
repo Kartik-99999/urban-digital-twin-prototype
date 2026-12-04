@@ -939,6 +939,7 @@ function updateMode(mode, options = {}) {
   };
   elements.modeNote.textContent = notes[mode];
   scene.setMode(mode);
+  $("#streetShadows").disabled = mode !== "surface" || !scene.syntheticMassingVisible;
   updateFieldModeButton();
   if (mode !== "rainfall" && mode !== "terrain") renderFieldInspection(null);
   updateRainOverlay(Number(elements.timeSlider.value) || 0);
@@ -1963,6 +1964,7 @@ scene = new MapScene({
     button.setAttribute("aria-label", active ? "Exit street-level exploration" : "Enter street-level exploration");
     button.title = active ? "Exit street-level exploration · Escape" : "Street-level exploration · W A S D · click map for mouse look";
     button.disabled = !details.available;
+    $("#streetShadows").hidden = !details.available;
     document.body.classList.toggle("is-street-mode", active);
     if (active) {
       if (state.isPicking) finishMapPick();
@@ -1993,6 +1995,7 @@ if (new URLSearchParams(location.search).get("renderMetrics") === "1") {
   window.__urbanTwinStreetObstacles = () => Object.freeze(scene.getStreetObstacleSummary());
 }
 $("#streetMode").disabled = !scene.streetNavigationAvailable;
+$("#streetShadows").hidden = !scene.streetNavigationAvailable;
 $("#streetMode").title = scene.streetNavigationAvailable
   ? "Street-level exploration · W A S D · click map for mouse look"
   : "Street-level exploration requires the Cesium renderer";
@@ -2513,6 +2516,9 @@ $("#zoomIn").addEventListener("click", () => scene.zoom(1));
 $("#zoomOut").addEventListener("click", () => scene.zoom(-1));
 $("#resetView").addEventListener("click", () => scene.resetView());
 $("#lightingToggle").addEventListener("click", () => scene.toggleSolarLighting());
+$("#streetShadows").addEventListener("click", (event) => {
+  event.currentTarget.setAttribute("aria-pressed", String(scene.toggleStreetShadows()));
+});
 $("#massingToggle").addEventListener("click", (event) => {
   const visible = scene.setSyntheticMassingVisible(!scene.syntheticMassingVisible);
   event.currentTarget.setAttribute("aria-pressed", String(!visible));

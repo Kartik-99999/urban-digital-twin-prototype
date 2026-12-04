@@ -83,6 +83,10 @@ body.is-street-mode .pilot-search-wrap { opacity: 0; visibility: hidden; pointer
 .scene-controls button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; color: #d5ddd6; background: transparent; cursor: pointer; font: 18px var(--sans); }.scene-controls button:hover { color: var(--acid); }
 .scene-controls span { height: 1px; margin: 2px 4px; background: var(--line); }.scene-controls svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .scene-controls .lighting-toggle { color: #ffd38a; font-size: 20px; line-height: 1; }.scene-controls .lighting-toggle[aria-pressed="true"] { color: #a9c7ef; }.scene-controls .lighting-toggle:focus-visible { outline: 1px solid var(--acid); outline-offset: 1px; }
+.scene-controls #streetShadows { font: 9px var(--mono); letter-spacing: .04em; }
+.scene-controls #streetShadows[aria-pressed="true"]:not(:disabled) { color: var(--acid); }
+.scene-controls #streetShadows:focus-visible { outline: 1px solid var(--acid); outline-offset: 1px; }
+.scene-controls #streetShadows:disabled { opacity: .4; cursor: not-allowed; }
 
 .simulation-badge { position: absolute; z-index: 4; top: 84px; right: 25px; display: flex; align-items: center; gap: 10px; padding: 8px 11px; border: 1px solid rgba(255,188,115,.38); border-radius: 4px; background: rgba(20,17,13,.64); backdrop-filter: blur(8px); }
 .simulation-badge b, .simulation-badge small { display: block; font-family: var(--mono); letter-spacing: .1em; }.simulation-badge b { color: #ffd1a0; font-size: 8px; }.simulation-badge small { margin-top: 3px; color: #beaa96; font-size: 7px; }

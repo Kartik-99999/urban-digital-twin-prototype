@@ -111,9 +111,15 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
   await screenshot(page, info, "solver-water-" + info.project.name);
 
   await page.locator("[data-mode='surface']").click();
+  const shadowsRequested = process.env.URBAN_BENCH_SHADOWS === "1";
+  if (shadowsRequested) {
+    await page.getByRole("button", { name: "Street shadows" }).click();
+  }
   await page.locator("#streetMode").click();
   await expect.poll(() => page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
   await page.waitForTimeout(1500);
+  const streetShadows = await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.shadowMap.enabled);
+  expect(streetShadows).toBe(shadowsRequested);
   const street = await forcedFrames(page, 120);
   await screenshot(page, info, "street-" + info.project.name);
 
@@ -133,6 +139,7 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
     solverWaterAppDriven: solverWaterAnimated,
     solverWaterForced,
     streetForced: street,
+    streetShadows,
     renderPassMainThread: await page.evaluate(() => window.__urbanTwinRenderMetrics.snapshot()),
     jsHeap: memory,
   });
