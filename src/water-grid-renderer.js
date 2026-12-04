@@ -1,8 +1,22 @@
-export const WATER_DEPTH_VISIBILITY_THRESHOLD_M = 0.004;
+import { createCinematicWaterAppearance, writeCinematicWaterCell } from "./materials/cinematic-water.js";
+import { DEFAULT_RENDERER_VISIBILITY_THRESHOLD_M } from "./simulation-result.js";
+
+export const WATER_DEPTH_VISIBILITY_THRESHOLD_M = DEFAULT_RENDERER_VISIBILITY_THRESHOLD_M;
 export const WATER_DELTA_VISIBILITY_THRESHOLD_M = 0.002;
 export const WATER_LAYER_OPACITY = 0.72;
 export const MAX_PRIMITIVE_WATER_CELLS = 4096;
-export const WATER_FIELD_MODES = Object.freeze(["depth", "stage", "delta"]);
+export const WATER_FIELD_MODES = Object.freeze(["depth", "stage", "delta", "extent", "flow", "cinematic"]);
+
+export function availableWaterFieldModes(result, { comparison = false, cinematic = false } = {}) {
+  const modes = ["depth"];
+  if (!result) return modes;
+  if (result.fields?.waterSurfaceStage?.available) modes.push("stage");
+  if (comparison) modes.push("delta");
+  if (result.fields?.waterDepth?.reportingThresholdM > 0) modes.push("extent");
+  if (result.fields?.velocity?.available) modes.push("flow");
+  if (cinematic) modes.push("cinematic");
+  return modes;
+}
 
 function assertFiniteNonNegative(value, label) {
   if (!Number.isFinite(value) || value < 0) throw new RangeError(`${label} must be finite and non-negative.`);
@@ -97,6 +111,10 @@ export function waterResultCellColorBytes(result, frameIndex, cellIndex, fieldMo
   }
   const frame = result.frames[frameIndex];
   const depthM = frame.waterDepthM[cellIndex];
+  if (fieldMode === "extent") {
+    const threshold = result.fields?.waterDepth?.reportingThresholdM;
+    if (threshold > 0) return depthM >= threshold ? Uint8Array.of(55, 219, 202, 150) : null;
+  }
   if (fieldMode === "stage" && result.fields?.waterSurfaceStage?.available) {
     const stageM = frame.waterSurfaceStageM
       ? frame.waterSurfaceStageM[cellIndex]
@@ -192,13 +210,19 @@ function gridSignature(grid) {
 }
 
 export class WaterGridPrimitive {
-  constructor({ Cesium, scene, rectangleForCell }) {
+  constructor({ Cesium, scene, rectangleForCell, upWC = null }) {
     if (!Cesium || !scene?.primitives || !scene?.postRender || typeof rectangleForCell !== "function") {
       throw new TypeError("A Cesium scene, post-render event, and cell rectangle mapper are required.");
     }
     this.Cesium = Cesium;
     this.scene = scene;
     this.rectangleForCell = rectangleForCell;
+    this.upWC = upWC;
+    this.cinematicAppearance = null;
+    this.cinematicColor = new Uint8Array(4);
+    this.cinematicTimer = null;
+    this.wetCinematicCells = false;
+    this.rainStrength = 0;
     this.result = null;
     this.comparisonDelta = null;
     this.frameIndex = 0;
@@ -213,6 +237,36 @@ export class WaterGridPrimitive {
     return Number.isInteger(grid?.rows) && Number.isInteger(grid?.columns)
       && grid.rows > 0 && grid.columns > 0
       && grid.rows * grid.columns <= MAX_PRIMITIVE_WATER_CELLS;
+  }
+
+  supportsCinematic(grid) {
+    return Boolean(this.upWC) && WaterGridPrimitive.supportsGrid(grid)
+      && grid.rows <= 256 && grid.columns <= 256;
+  }
+
+  setRainIntensity(intensityMmHr) {
+    this.rainStrength = Math.min(1, Math.max(0, intensityMmHr / 150));
+    const uniforms = this.cinematicAppearance?.material.uniforms;
+    if (uniforms && uniforms.rainStrength !== this.rainStrength) {
+      uniforms.rainStrength = this.rainStrength;
+      if (this.visible && this.fieldMode === "cinematic") this.scene.requestRender();
+    }
+  }
+
+  syncCinematicMotion() {
+    const active = this.visible && this.fieldMode === "cinematic" && this.wetCinematicCells
+      && globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches !== true;
+    if (!active) {
+      if (this.cinematicTimer !== null) clearInterval(this.cinematicTimer);
+      this.cinematicTimer = null;
+    } else if (this.cinematicTimer === null) {
+      // Cap decorative updates independently of model commits and camera frames.
+      this.cinematicTimer = setInterval(() => {
+        if (globalThis.document?.hidden) return;
+        this.cinematicAppearance.material.uniforms.timeSeconds = (performance.now() / 1000) % 600;
+        this.scene.requestRender();
+      }, 1000 / 30);
+    }
   }
 
   setComparisonDelta(delta) {
@@ -271,6 +325,7 @@ export class WaterGridPrimitive {
 
   setVisible(visible) {
     this.visible = Boolean(visible);
+    this.syncCinematicMotion();
     if (this.primitive) {
       this.primitive.show = this.visible;
       this.scene.requestRender();
@@ -280,6 +335,9 @@ export class WaterGridPrimitive {
   createPrimitive(grid) {
     const Cesium = this.Cesium;
     const geometryInstances = new Array(grid.rows * grid.columns);
+    const supportsCinematic = this.supportsCinematic(grid);
+    const vertexFormat = supportsCinematic ? Cesium.VertexFormat.POSITION_AND_ST
+      : Cesium.PerInstanceColorAppearance.VERTEX_FORMAT;
     for (let row = 0; row < grid.rows; row += 1) {
       for (let column = 0; column < grid.columns; column += 1) {
         const index = row * grid.columns + column;
@@ -288,7 +346,7 @@ export class WaterGridPrimitive {
           geometry: new Cesium.RectangleGeometry({
             rectangle: this.rectangleForCell(grid, row, column),
             height: 0.08,
-            vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
+            vertexFormat,
           }),
           attributes: {
             color: Cesium.ColorGeometryInstanceAttribute.fromColor(Cesium.Color.TRANSPARENT),
@@ -298,9 +356,10 @@ export class WaterGridPrimitive {
       }
     }
 
+    this.analyticalAppearance = new Cesium.PerInstanceColorAppearance({ translucent: true, flat: true, closed: false });
     const primitive = new Cesium.Primitive({
       geometryInstances,
-      appearance: new Cesium.PerInstanceColorAppearance({ translucent: true, flat: true, closed: false }),
+      appearance: this.analyticalAppearance,
       asynchronous: true,
       allowPicking: false,
       releaseGeometryInstances: true,
@@ -321,18 +380,40 @@ export class WaterGridPrimitive {
 
   applyFrameIfReady() {
     if (!this.primitive?.ready || !this.result) return;
+    const { grid } = this.result;
     const frame = this.result.frames[this.frameIndex];
+    const cinematic = this.fieldMode === "cinematic" && this.supportsCinematic(grid);
+    if (cinematic && !this.cinematicAppearance) {
+      this.cinematicAppearance = createCinematicWaterAppearance(this.Cesium, { upWC: this.upWC, cellSizeM: grid.cellSizeM });
+      this.cinematicAppearance.material.uniforms.rainStrength = this.rainStrength;
+    }
+    this.primitive.appearance = cinematic ? this.cinematicAppearance : this.analyticalAppearance;
+    this.wetCinematicCells = false;
     for (let index = 0; index < frame.waterDepthM.length; index += 1) {
       const attributes = this.primitive.getGeometryInstanceAttributes(`water-cell-${index}`);
       if (!attributes) throw new Error(`Cesium water cell ${index} is missing from the batched primitive.`);
-      const color = waterResultCellColorBytes(this.result, this.frameIndex, index, this.fieldMode, this.comparisonDelta);
-      attributes.show = Uint8Array.of(color ? 1 : 0);
-      if (color) attributes.color = color;
+      if (cinematic) {
+        const row = Math.floor(index / grid.columns);
+        const southRow = grid.rowOrder === "south-to-north" ? row : grid.rows - 1 - row;
+        const visible = writeCinematicWaterCell(frame.waterDepthM[index], index % grid.columns, southRow, this.cinematicColor);
+        attributes.show = Uint8Array.of(visible ? 1 : 0);
+        if (visible) attributes.color = this.cinematicColor;
+        this.wetCinematicCells ||= visible;
+      } else {
+        const color = waterResultCellColorBytes(this.result, this.frameIndex, index, this.fieldMode, this.comparisonDelta);
+        attributes.show = Uint8Array.of(color ? 1 : 0);
+        if (color) attributes.color = color;
+      }
     }
+    this.syncCinematicMotion();
     this.scene.requestRender();
   }
 
   removePrimitive() {
+    this.wetCinematicCells = false;
+    this.syncCinematicMotion();
+    this.cinematicAppearance?.material.destroy();
+    this.cinematicAppearance = null;
     if (this.readyListener) this.scene.postRender.removeEventListener(this.readyListener);
     this.readyListener = null;
     if (this.primitive) this.scene.primitives.remove(this.primitive);

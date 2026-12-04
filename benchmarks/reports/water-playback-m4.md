@@ -57,3 +57,32 @@ Omit `URBAN_WATER_PROFILE_CASES` for the full isolation matrix. To reproduce the
 baseline, copy the diagnostic harness into a detached `df9a122` worktree. JSON
 records include intervals, throughput, per-scope CPU timing, sample counts,
 long tasks, slow frames, submitted commands and available heap observations.
+
+## Integrated water presentation
+
+Three further M4 runs used the same environment and mapped camera to compare
+the wet final ANUGA frame in analytical Depth (including time-lapse tracers)
+and Cinematic (including 30 Hz decorative ripples). Forced samples number 120
+per run. App-driven samples number 262–285 for Depth and 163–167 for Cinematic
+over five seconds. Cinematic's app-driven interval reflects its lower animation
+cadence and occasional other scene renders.
+
+| Workload | Median, ms | p95, ms | Maximum, ms | Effective fps |
+| --- | --- | --- | --- | --- |
+| Mapped aerial, forced | 16.6 | 18.1–18.5 | 20.8–21.2 | 60.0 |
+| Mapped street, forced | 16.6–16.7 | 17.8–18.2 | 20.9–21.7 | 60.0–60.1 |
+| Mapped Depth with tracers, forced | 16.6–16.7 | 19.1 / 19.1 / 45.2 | 65.1–121.9 | 51.4–56.7 |
+| Mapped Depth with tracers, app-driven | 16.6–16.7 | 17.9 / 27.4 / 18.9 | 76.0–143.6 | 52.6–57.2 |
+| Mapped Cinematic, forced | 16.6–16.7 | 18.0–18.6 | 20.5–20.9 | 60.0 |
+| Mapped Cinematic, app-driven | 33.2–33.3 | 35.7–36.5 | 38.1–72.0 | 33.4–34.5 |
+
+Chromium reported 77.6–98.2 MiB of JS heap used near the end of the runs.
+These runs use a scripted wet hold, while the first table covers advancing
+analytical frames. Street shadows stay disabled in this mapped workload,
+because the synthetic massing is hidden. [Separate shadow baseline](street-shadows-m4-rendering.md).
+
+```sh
+URBAN_BENCH_MAPPED=1 URBAN_BENCH_CINEMATIC=1 \
+  ./node_modules/.bin/playwright test -c playwright.gpu.config.mjs \
+  rendering.perf.mjs --project gpu-angle-metal --repeat-each=3
+```

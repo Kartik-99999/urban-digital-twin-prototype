@@ -14,6 +14,7 @@ import { extractReviewedRoadCorridors } from "./consequence-engine.js";
 import { createPilotSolarTargetDate, easeEnvironmentTransition } from "./environment-cycle.js";
 import { BUILDING_FOOTPRINT_STYLE, DEFAULT_IMPORTED_STYLE, osmVisualStyle } from "./osm-visual-style.js";
 import {
+  availableWaterFieldModes,
   extractVelocityArrows,
   WATER_FIELD_MODES,
   WaterGridPrimitive,
@@ -361,9 +362,11 @@ export class MapScene {
       maximumRenderTimeChange: Number.POSITIVE_INFINITY,
       sceneMode: Cesium.SceneMode.SCENE3D,
     });
+    const anchor = Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat);
     this.waterGridPrimitive = new WaterGridPrimitive({
       Cesium,
       scene: this.viewer.scene,
+      upWC: this.viewer.canvas.getContext("webgl2") ? Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(anchor) : null,
       rectangleForCell: (grid, row, column) => {
         const bounds = waterCellLocalBounds(grid, row, column);
         return localRectangleToCesiumRectangle(bounds.westM, bounds.southM, bounds.eastM, bounds.northM);
@@ -414,7 +417,6 @@ export class MapScene {
       }
     });
 
-    const anchor = Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat);
     const pilotModelMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(anchor);
     this.addSyntheticRoads(pilotModelMatrix);
     this.addSyntheticBuildings(pilotModelMatrix);
@@ -829,6 +831,7 @@ export class MapScene {
   }
 
   setSurfaceWetness({ rainfallIntensityMmHr = 0 } = {}) {
+    this.waterGridPrimitive?.setRainIntensity(rainfallIntensityMmHr);
     this.surfaceWetness = computeSurfaceWetness({
       rainfallIntensityMmHr,
       result: this.result,
@@ -1300,14 +1303,22 @@ export class MapScene {
     return delta;
   }
 
+  waterDisplayModes() {
+    return availableWaterFieldModes(this.result, {
+      comparison: Boolean(this.comparisonDelta),
+      cinematic: !this.fallbackVisible && this.waterGridPrimitive?.supportsCinematic(this.result?.grid),
+    });
+  }
+
+  usesWaterFlowTracers() {
+    return this.waterFieldMode === "depth" || this.waterFieldMode === "stage";
+  }
+
   setWaterFieldMode(mode) {
     if (!WATER_FIELD_MODES.includes(mode)) {
       throw new TypeError(`Unsupported water display field mode: ${String(mode)}.`);
     }
-    const nextMode = (mode === "delta" && !this.comparisonDelta)
-      || (mode === "stage" && this.result && !this.result?.fields?.waterSurfaceStage?.available)
-      ? "depth"
-      : mode;
+    const nextMode = this.waterDisplayModes().includes(mode) ? mode : "depth";
     this.waterFieldMode = nextMode;
     this.waterGridPrimitive?.setFieldMode(nextMode);
     if (this.result && !WaterGridPrimitive.supportsGrid(this.result.grid)) {
@@ -1451,8 +1462,7 @@ export class MapScene {
       this.comparisonDelta = null;
       this.waterGridPrimitive?.setComparisonDelta(null);
     }
-    if ((this.waterFieldMode === "stage" && !this.result?.fields?.waterSurfaceStage?.available)
-        || (this.waterFieldMode === "delta" && !this.comparisonDelta)) {
+    if (!this.waterDisplayModes().includes(this.waterFieldMode)) {
       this.waterFieldMode = "depth";
       this.waterGridPrimitive?.setFieldMode("depth");
     }
@@ -1468,7 +1478,7 @@ export class MapScene {
 
   /** Bind tracers to the active velocity frame; hidden for Δ mode and velocity-free results. */
   syncFlowTracers() {
-    const show = this.mode === "rainfall" && Boolean(this.result) && this.waterFieldMode !== "delta";
+    const show = this.mode === "rainfall" && Boolean(this.result) && this.usesWaterFlowTracers();
     const active = show && this.flowTracers.setField(this.result, this.frameIndex);
     if (!show) this.flowTracers.clear();
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -1480,7 +1490,8 @@ export class MapScene {
 
   /** Velocity arrows stand in for tracers on a velocity-bearing result; never over the Δ field. */
   showsVelocityArrows() {
-    return this.mode === "rainfall" && Boolean(this.result) && !this.flowTracers.active && this.waterFieldMode !== "delta";
+    return this.mode === "rainfall" && Boolean(this.result?.fields?.velocity?.available)
+      && (this.waterFieldMode === "flow" || (this.usesWaterFlowTracers() && !this.flowTracers.active));
   }
 
   fallbackTracerIntervalMs() {
@@ -1643,6 +1654,8 @@ export class MapScene {
     const arrows = extractVelocityArrows(this.result, this.frameIndex);
     if (!arrows.length) return;
     const Cesium = window.Cesium;
+    const color = Cesium.Color.fromCssColorString("#e8fffb").withAlpha(0.85);
+    const material = this.waterFieldMode === "flow" ? new Cesium.PolylineArrowMaterialProperty(color) : color;
     for (let index = 0; index < arrows.length; index += 1) {
       const arrow = arrows[index];
       const [startLon, startLat] = localToDegrees(arrow.startEastM, arrow.startNorthM);
@@ -1651,8 +1664,8 @@ export class MapScene {
         id: `water-velocity-${index}`,
         polyline: {
           positions: Cesium.Cartesian3.fromDegreesArrayHeights([startLon, startLat, 0.14, endLon, endLat, 0.14]),
-          width: 2,
-          material: Cesium.Color.fromCssColorString("#e8fffb").withAlpha(0.85),
+          width: this.waterFieldMode === "flow" ? 5 : 2,
+          material,
           clampToGround: false,
         },
       }));
@@ -1877,6 +1890,11 @@ export class MapScene {
     this.currentExcavation = activeExcavation;
     this.fallbackExcavation = activeExcavation;
     this.fallbackVisible = true;
+    this.waterGridPrimitive?.setVisible(false);
+    if (this.waterFieldMode === "cinematic") {
+      this.waterFieldMode = "depth";
+      this.waterGridPrimitive?.setFieldMode("depth");
+    }
     if (this.streetMode) this.exitStreetNavigation({ reason: "fallback", animate: false });
     else if (this.viewer) queueMicrotask(() => this.onStreetModeChange(false, { available: false, reason: "fallback" }));
     this.container.style.visibility = "hidden";
@@ -2028,6 +2046,17 @@ export class MapScene {
         context.beginPath();
         context.moveTo(start[0], start[1]);
         context.lineTo(end[0], end[1]);
+        if (this.waterFieldMode === "flow") {
+          const dx = end[0] - start[0];
+          const dy = end[1] - start[1];
+          const length = Math.hypot(dx, dy);
+          const scale = Math.min(0.48, 6 / length);
+          const alongX = dx * scale;
+          const alongY = dy * scale;
+          context.moveTo(end[0] - alongX - alongY * 0.65, end[1] - alongY + alongX * 0.65);
+          context.lineTo(end[0], end[1]);
+          context.lineTo(end[0] - alongX + alongY * 0.65, end[1] - alongY - alongX * 0.65);
+        }
         context.stroke();
       }
       if (this.flowTracers.active) {

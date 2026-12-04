@@ -62,3 +62,13 @@ The editable road extract is licensed under ODbL 1.0 and attributed to © OpenSt
 | Overture Maps Buildings 2026-11-18.0 | Exact pilot returned 102 buildings, two floor counts, zero reported heights and zero parts. The wider 1 km probe returned 1,826 buildings, 14 floor counts, zero heights and zero parts. | Buildings theme ODbL 1.0. Attribute Overture Maps Foundation and applicable original sources. The source can carry a footprint or a roofprint. Its height is a metric extent from bottom to top, and `min_height` places the base above ground. No validated local accuracy or measurement method is assumed. [Overture schema](https://docs.overturemaps.org/schema/reference/buildings/building/) · [Overture Buildings attribution](https://docs.overturemaps.org/attribution/#buildings) |
 
 The original 51 outlines remain the geographic reference. The versioned sidecar records display evidence for those exact outlines. It carries no ground elevations, roof surveys, or model inputs. A floor-count conversion and spatial association of pixel-level roof estimates would have additional assumptions that this factual layer does not use.
+
+## REN-2 water presentation
+
+The cinematic appearance is original project GLSL written on 4 December 2026.
+It uses analytic sky colour, Fresnel and standing ripples without external
+textures, captured environment imagery or new external data. The renderer
+consumes the unchanged versioned synthetic screening or pinned ANUGA results
+already documented above. The model's depth and relative stage retain their
+existing provenance. Decorative ripples receive only the scenario's forcing
+intensity. No asset cost or third-party attribution is added.

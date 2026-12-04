@@ -649,19 +649,42 @@ async function attachSolverResults() {
   }
 }
 
+const WATER_FIELD_LABELS = {
+  depth: "Depth",
+  stage: "Stage (rel.)",
+  delta: "Δ Branch",
+  extent: "Flood extent",
+  flow: "Solver flow",
+  cinematic: "Cinematic",
+};
+
 function updateFieldModeButton(renderResult = scene?.result) {
   const button = $("#waterFieldModeButton");
   if (!button) return;
-  const stageAvailable = Boolean(renderResult?.fields?.waterSurfaceStage?.available);
-  const deltaAvailable = Boolean(scene?.comparisonDelta);
-  button.hidden = (!stageAvailable && !deltaAvailable) || state.mode !== "rainfall";
+  const modes = scene?.waterDisplayModes() ?? ["depth"];
+  button.hidden = modes.length < 2 || state.mode !== "rainfall";
   const activeMode = scene?.waterFieldMode || "depth";
-  const legend = $("#waterDeltaLegend");
-  if (legend) legend.hidden = activeMode !== "delta" || state.mode !== "rainfall";
+  const visible = Boolean(renderResult) && state.mode === "rainfall";
+  const deltaLegend = $("#waterDeltaLegend");
+  if (deltaLegend) deltaLegend.hidden = activeMode !== "delta" || !visible;
+  const legend = $("#waterDisplayLegend");
+  legend.hidden = activeMode === "delta" || !visible;
+  legend.dataset.mode = activeMode;
+  const depthThreshold = renderResult?.fields?.waterDepth?.reportingThresholdM;
+  const tracerNote = scene?.flowTracers.active
+    ? ` · streaks at ${FLOW_TRACER_SETTINGS.timeScale}× time-lapse`
+    : "";
+  const modeLabels = {
+    depth: `Depth · lighter cyan is shallower${tracerNote}`,
+    stage: `Stage · relative elevation, m${tracerNote}`,
+    extent: `Flood extent · depth ≥ ${Number((depthThreshold * 100).toFixed(2))} cm · reporting threshold`,
+    flow: "Solver flow · arrows show direction and relative speed",
+    cinematic: "Modeled wet cells · decorative ripples and sky reflection",
+  };
+  legend.textContent = modeLabels[activeMode] ?? "";
   button.setAttribute("aria-pressed", String(activeMode !== "depth"));
-  button.textContent = activeMode === "delta"
-    ? "Field: Δ Branch"
-    : (activeMode === "stage" ? "Field: Stage (rel.)" : "Field: Depth");
+  button.textContent = `Field: ${WATER_FIELD_LABELS[activeMode]}`;
+  button.title = `Cycle water display · ${modes.map(mode => WATER_FIELD_LABELS[mode]).join(" · ")}`;
 }
 
 function renderFieldInspection(sample) {
@@ -934,7 +957,7 @@ function updateMode(mode, options = {}) {
     underground: "X-ray · diagram lines float above ground; depth is not to scale",
     terrain: "Elevation · synthetic 8 m grid; no surveyed DEM",
     rainfall: state.currentRunRecord?.renderResult
-      ? `Water · ANUGA 2D, synthetic inputs · streaks: ${FLOW_TRACER_SETTINGS.timeScale}× time-lapse · rain decorative`
+      ? "Water · ANUGA 2D, synthetic inputs · rain decorative"
       : "Water · synthetic depths are time-step sensitive; rain is decorative",
   };
   elements.modeNote.textContent = notes[mode];
@@ -2528,9 +2551,7 @@ $("#massingToggle").addEventListener("click", (event) => {
   updateMode(state.mode, { skipDialog: true });
 });
 $("#waterFieldModeButton").addEventListener("click", () => {
-  const modes = ["depth"];
-  if (scene.result?.fields?.waterSurfaceStage?.available) modes.push("stage");
-  if (scene.comparisonDelta) modes.push("delta");
+  const modes = scene.waterDisplayModes();
   const currentIndex = modes.indexOf(scene.waterFieldMode);
   const next = modes[(currentIndex + 1) % modes.length];
   scene.setWaterFieldMode(next);

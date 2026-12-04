@@ -29,7 +29,7 @@ All ten were closed on `engineering/review-fixes-and-handover`; see `docs/HANDOV
 | GEO-2 | P1 | — | `src/map-scene.js`, `index.html` | Google Photorealistic 3D Tiles as a view-only context layer, toggleable, attributed, separated from editable geometry. | Layer off by default without a key; on with a key; never sampled for obstacles or simulation. | Owner's API key and billing approval. |
 | GEO-3 | P1 | — | new terrain pipeline | Real DEM (Survey of India / CartoDEM for context; LiDAR for street scale) with a declared vertical datum. | Terrain switchable; solver cases can reference a DEM fingerprint. | Data access and licence. |
 | REN-1 | P1 | FIX-7 | `src/map-scene.js`, new `src/materials/` | PBR façade/road/roof material library (CC0 textures recorded in `DATA_REGISTER.md`), shadows and ambient occlusion tuned for street scale. | GPU p95 ≤ 20 ms at 1280 × 800 on M-series; screenshots before and after. | — |
-| REN-2 | P1 | REN-1 | `src/water-grid-renderer.js` | Reflective water material driven by solver depth and velocity; wet-asphalt uniforms from the same frame. | Water visuals change only with model output; contract tests unchanged. | — |
+| REN-2 | P1 | REN-1 | `src/water-grid-renderer.js`, `src/materials/cinematic-water.js` | Implemented pilot cinematic water, separate solver arrows and declared-threshold flood extent. Rain forcing modulates decorative ripples. | Same analytical depth, extent, probe and run metadata across water presentations. | Next: isolate live Cesium polyline upload stalls and refine shoreline and wet-road appearance. [M4 report](../benchmarks/reports/water-playback-m4.md) |
 
 ## P2 — coupling, editing, cascades
 
