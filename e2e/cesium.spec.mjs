@@ -157,6 +157,8 @@ test("display the reviewed Chennai road extract and render a calculated water fr
   await expect(page.locator("#geoJsonStatus")).toContainText("Added 20 visual features");
   await page.locator("#reviewPilotBuildings").click();
   await expect(page.locator("#geoJsonReviewSummary")).toContainText("51");
+  await expect(page.locator("#geoJsonReviewSummary")).toContainText("0 source-backed · 51 unknown");
+  await expect(page.locator("#geoJsonReviewSummary")).toContainText("Height evidence SHA-256");
   await expect(page.locator("#addGeoJsonLayer")).toBeDisabled();
   await page.locator("#geoJsonRightsConfirmed").check();
   await page.locator("#addGeoJsonLayer").click();
@@ -172,6 +174,16 @@ test("display the reviewed Chennai road extract and render a calculated water fr
   expect(obstacles.importedBuildingCount).toBeGreaterThan(40);
   await page.waitForTimeout(500);
   await screenshot(page, info, "mapped-footprints");
+  await page.getByRole("button", { name: "Inspect mapped buildings" }).click();
+  const buildingInspector = page.getByRole("dialog", { name: "Mapped building" });
+  await expect(buildingInspector).toBeVisible();
+  await buildingInspector.getByLabel("Footprint").selectOption("way/1108157142");
+  await expect(buildingInspector).toContainText("Unknown · shown as a flat footprint");
+  await expect(buildingInspector.getByRole("link")).toHaveText(/way\/1108157142/);
+  await expect(buildingInspector.locator("dd").filter({ hasText: /^3$/ })).toHaveText("3");
+  await screenshot(page, info, "building-provenance");
+  await buildingInspector.getByRole("button", { name: "Close building details" }).click();
+  await expect(buildingInspector).toBeHidden();
   await page.locator("#massingToggle").click();
   expect((await page.evaluate(() => window.__urbanTwinStreetObstacles())).syntheticBuildingCount).toBeGreaterThan(0);
 
