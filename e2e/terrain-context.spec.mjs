@@ -70,6 +70,10 @@ test("mobile fallback displays the native relief and rejects tampered context in
   await source.selectOption("copernicus");
   await expect(page.locator("#fallbackCanvas")).toBeVisible();
   await expect(page.locator("#terrainSourceDetails")).toBeVisible();
+  await expect(page.locator("#cesiumError")).toContainText("local canvas");
+  const creditFits = await page.locator("#terrainAttribution").evaluate((credit) =>
+    credit.getBoundingClientRect().bottom < credit.closest("aside").getBoundingClientRect().bottom);
+  expect(creditFits).toBe(true);
   await page.getByLabel("Inspect native sample").selectOption("40");
   await expect(page.locator("#terrainSampleReadout")).toContainText("m EGM2008");
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

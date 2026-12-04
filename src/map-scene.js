@@ -341,7 +341,7 @@ export class MapScene {
     } catch (error) {
       this.showFallback();
       this.errorBanner.hidden = false;
-      this.errorBanner.textContent = "3D map service unavailable. Showing a local synthetic scene.";
+      this.errorBanner.textContent = "3D map service unavailable. Using the local canvas.";
     }
     this.resize();
   }
@@ -388,7 +388,7 @@ export class MapScene {
       if (this.fallbackVisible) return;
       this.showFallback();
       this.errorBanner.hidden = false;
-      this.errorBanner.textContent = "3D rendering stopped. Showing the local synthetic scene.";
+      this.errorBanner.textContent = "3D rendering stopped. Using the local canvas.";
     });
     this.viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#66726c");
     this.viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(this.environmentTimeMs));
