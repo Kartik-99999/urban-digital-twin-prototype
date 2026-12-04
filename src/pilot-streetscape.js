@@ -322,21 +322,12 @@ export function sampleDecorativeVehiclePoses(streetscape, elapsedSeconds = 0) {
 }
 
 /**
- * Compute presentation-only surface wetness colors from scenario rain forcing and
- * displayed water frames without feeding back into hydraulic computations.
+ * Compute colours for a decorative wet film driven by scenario rain exposure.
+ * Standing water is rendered separately from the model's wet cells.
  */
-export function computeSurfaceWetness({ rainfallIntensityMmHr = 0, result = null, frameIndex = 0, mode = "surface" } = {}) {
+export function computeSurfaceWetness({ rainfallIntensityMmHr = 0 } = {}) {
   const intensity = Number.isFinite(rainfallIntensityMmHr) && rainfallIntensityMmHr > 0 ? rainfallIntensityMmHr : 0;
-  let frameMaxDepthM = 0;
-  if (mode === "rainfall" && result?.frames?.[frameIndex]) {
-    const depths = result.frames[frameIndex].waterDepthM || result.frames[frameIndex].depths || [];
-    for (let index = 0; index < depths.length; index += 1) {
-      if (depths[index] > frameMaxDepthM) frameMaxDepthM = depths[index];
-    }
-  }
-  const rainFactor = Math.min(1, intensity / 45);
-  const floodFactor = mode === "rainfall" ? Math.min(1, frameMaxDepthM / 0.12) : 0;
-  const wetness = Number(Math.max(rainFactor, floodFactor * 0.85).toFixed(3));
+  const wetness = Number(Math.min(1, intensity / 45).toFixed(3));
   return Object.freeze({
     wetness,
     roadAsphaltHex: blendHex("#2d3632", "#172425", wetness),

@@ -1201,3 +1201,29 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
 - Independent QA found unheaded arrows in the canvas flow view. The implementation now paints heads, and the 390 px ANUGA fallback check observed 253 headed paths for 253 arrows. The graphics specialist wrote and unit-tested the shader. The GPU specialist wrote the isolation harness and ran the first controlled M4 matrix.
 - Reused the installed geospatial workflow. Reviewed and installed the text-only `cesiumjs-materials-shaders` and `cesiumjs-primitives` skills from [CesiumGS 5f4792c](https://github.com/CesiumGS/cesiumjs-skills/tree/5f4792c09c4496f214ba9679cac6d7b3b014dcdd/skills). The reviewed Apache-2.0 skills contain no bundled executable or dependency. Applied the local `cesium-gpu-performance-specialist` skill to the profile and used the pinned Playwright runner for browser verification.
 - The geospatial specialist verified a native 9 × 9 Copernicus GLO-30 crop, identified a licensed 2023 remote-sensing estimate tile, and checked CartoDEM reuse limits. The crop recipe lives in `scripts/check-pilot-surface-elevation.py`. The factual building layer remains flat and the DSM is outside the renderer and scientific inputs. [Data register](../DATA_REGISTER.md#geo-3-chennai-surface-sampling-experiment)
+
+## 4 December 2026 — Batched tracers, GEO-3 and monsoon
+
+- PRs #7, #8 and #9 were already merged. `engineering/earth-reality-engine`
+  branches from `3767009` and is reviewed through PR #10.
+- The GPU specialist implemented fixed-slot buffered submission on Cesium 1.147
+  and profiled the same mapped 640-tracer workload. Independent measurements of
+  CPU scopes, GPU queries and WebGL API calls accompany post-render intervals.
+  [M4 report](../../benchmarks/reports/buffered-tracer-m4.md)
+- The terrain specialist reproduced the native 81-sample preview from the
+  pinned GLO-30 GeoTIFF and inspected an alternative official 2023 building
+  height estimate. GEO-3 now shows the native DSM samples as relative relief
+  in WebGL and canvas, with source and datum inspection. The terrain selector
+  has no path into model data. [Source register](../DATA_REGISTER.md)
+- The environment specialist implemented rain easing, a cinematic veil and
+  rain-exposure finishes. The application supplies decorative intensity from
+  the scenario forcing and preserves the water renderer's published fields.
+- Independent QA checked coordinate and rights metadata, and identified
+  packaging and keyboard interactions. The demo includes the exact crop and
+  notice. Terrain selectors retain native keyboard handling.
+- Reused `cesium-gpu-performance-specialist`, `urban-gis-engineer`,
+  `cesiumjs-primitives`, `cesiumjs-materials-shaders`, and the pinned
+  Playwright runner. Installed and applied `cesiumjs-terrain-environment`
+  and `cesiumjs-spatial-math` from [CesiumGS 5f4792c](https://github.com/CesiumGS/cesiumjs-skills/tree/5f4792c09c4496f214ba9679cac6d7b3b014dcdd/skills).
+  The skill installer fetched the reviewed Apache-2.0, text-only skill folders
+  and their installed bytes matched the pin. The environment recognized both.

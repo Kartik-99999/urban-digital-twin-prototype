@@ -109,13 +109,42 @@ test("Cesium renders the ANUGA baseline with solver-driven flow tracers", async 
   const status = await page.evaluate(() => window.__urbanTwinFlowTracers());
   expect(status).toMatchObject({ active: true, producerKind: "external-solver" });
   expect(status.visibleTrails).toBeGreaterThan(50);
+  const submitted = await page.evaluate(() => {
+    const { scene } = window.__urbanTwinRenderMetrics;
+    const { BufferPolylineCollection, BufferPolyline } = window.Cesium;
+    for (let index = 0; index < scene.primitives.length; index++) {
+      const collection = scene.primitives.get(index);
+      if (!(collection instanceof BufferPolylineCollection)) continue;
+      window.__testFlowCollection = collection;
+      const polyline = new BufferPolyline();
+      let visible = 0;
+      for (let trail = 0; trail < collection.primitiveCount; trail++) {
+        if (collection.get(trail, polyline).show) visible++;
+      }
+      return { visible, trails: collection.primitiveCount, vertices: collection.vertexCount };
+    }
+  });
+  expect(submitted).toMatchObject({ trails: 640, vertices: 640 * 14 });
+  expect(submitted.visible).toBeGreaterThan(50);
   const before = await page.evaluate(() => window.__urbanTwinRenderMetrics.snapshot().totalPasses);
   await page.locator("#timeSlider").press("Home");
+  expect(await page.evaluate(() => window.__testFlowCollection.show)).toBe(false);
   await page.locator("#timeSlider").press("End");
   await expect.poll(() => page.evaluate(() => window.__urbanTwinRenderMetrics.snapshot().totalPasses)).toBeGreaterThan(before);
+  expect(await page.evaluate(() => {
+    const { scene } = window.__urbanTwinRenderMetrics;
+    return scene.primitives.contains(window.__testFlowCollection) && window.__testFlowCollection.show;
+  })).toBe(true);
   await page.waitForTimeout(500);
   await screenshot(page, info, "solver-cesium-flow");
   await saveJson(info, "solver-cesium", { flowTracers: status, renderMetrics: await page.evaluate(() => window.__urbanTwinRenderMetrics.snapshot()) });
+  const retained = await page.evaluate(() => {
+    const scene = window.__urbanTwinRenderMetrics.scene;
+    scene.renderError.raiseEvent(scene, new Error("Test canvas fallback"));
+    return scene.primitives.contains(window.__testFlowCollection);
+  });
+  expect(retained).toBe(false);
+  await expect(page.locator("#fallbackCanvas")).toBeVisible();
   expect(errors).toEqual([]);
 });
 

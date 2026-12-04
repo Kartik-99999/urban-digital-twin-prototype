@@ -80,6 +80,15 @@ test("computeSurfaceWetness and playbackIntervalMs follow inputs without alterin
   assert.throws(() => playbackIntervalMs(0), /positive/);
 });
 
+test("isolated standing water does not drive an area-wide pavement film", () => {
+  const scene = { frameIndex: 0, mode: "rainfall", result: { frames: [{ waterDepthM: [0, 0.8, 0] }] } };
+  assert.equal(computeSurfaceWetness(scene).wetness, 0);
+  const light = computeSurfaceWetness({ ...scene, rainfallIntensityMmHr: 14 });
+  const heavy = computeSurfaceWetness({ ...scene, rainfallIntensityMmHr: 44 });
+  assert.ok(light.wetness > 0 && heavy.wetness > light.wetness);
+  assert.notEqual(heavy.sidewalkHex, light.sidewalkHex);
+});
+
 test("MapScene integrates streetscape geometry, presentation-only surface wetness, and traffic ticks", async () => {
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;

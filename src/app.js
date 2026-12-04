@@ -12,6 +12,7 @@ import { buildDrainagePlan } from "./drainage-plan.js";
 import { assessLayerPromotion } from "./data-promotion.js";
 import { excavationCenterline } from "./excavation-geometry.js";
 import { MapScene } from "./map-scene.js";
+import { initializeTerrainContext } from "./terrain-context-ui.js";
 import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
@@ -43,7 +44,7 @@ import {
 } from "./document-review.js";
 import { initializePageGeoreferencingUI } from "./page-georeferencing-ui.js";
 import { formatIndiaLocalTime } from "./environment-cycle.js";
-import { RainOverlay, rainfallIntensityMmHr } from "./weather-effects.js";
+import { RainOverlay, rainfallIntensityMmHr, rainfallSurfaceExposureMmHr } from "./weather-effects.js";
 import { PLAYBACK_SPEED_OPTIONS, playbackIntervalMs } from "./pilot-streetscape.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -138,6 +139,7 @@ const dialogs = {
 };
 
 let scene;
+let terrainContextUi;
 const rainOverlay = new RainOverlay($("#weatherCanvas"));
 let pendingGeoJsonImport = null;
 const buildingRecordsByLayer = new Map();
@@ -962,6 +964,9 @@ function updateMode(mode, options = {}) {
   };
   elements.modeNote.textContent = notes[mode];
   scene.setMode(mode);
+  terrainContextUi?.setVisible(mode === "terrain");
+  $(".scenario-panel:not(.terrain-panel)").hidden = mode === "terrain";
+  updateTerrainPresentation();
   $("#streetShadows").disabled = mode !== "surface" || !scene.syntheticMassingVisible;
   updateFieldModeButton();
   if (mode !== "rainfall" && mode !== "terrain") renderFieldInspection(null);
@@ -969,19 +974,38 @@ function updateMode(mode, options = {}) {
   if (mode === "rainfall" && !state.currentResult && !options.skipDialog) openDialog(dialogs.rainfall);
 }
 
+function updateTerrainPresentation() {
+  $("#streetMode").disabled = !scene.streetNavigationAvailable || scene.sourcedSurfaceShown;
+  document.body.classList.toggle("is-sourced-terrain", scene.sourcedSurfaceShown);
+  if (state.mode === "terrain") {
+    elements.modeNote.textContent = scene.sourcedSurfaceShown
+      ? "Copernicus surface · relative display · visual context only"
+      : "Elevation · synthetic 8 m analytical grid";
+  }
+}
+
 function updateRainOverlay(frameIndex) {
+  const active = state.mode === "rainfall";
   const rainfall = state.currentRunRecord?.manifest?.inputs?.rainfall;
   const frame = state.currentResult?.frames?.[frameIndex];
   let intensityMmHr = 0;
-  if (rainfall && frame) {
-    intensityMmHr = rainfallIntensityMmHr({
+  let exposureMmHr = 0;
+  if (active && rainfall && frame) {
+    const forcing = {
       totalMm: rainfall.total_mm,
       durationMinutes: rainfall.duration_hours * 60,
       weights: rainfall.hyetograph_interval_weights,
-    }, frame.minute);
+    };
+    intensityMmHr = rainfallIntensityMmHr(forcing, frame.minute);
+    exposureMmHr = rainfallSurfaceExposureMmHr(forcing, frame.minute);
   }
-  rainOverlay.setState({ active: state.mode === "rainfall", intensityMmHr });
-  scene?.setSurfaceWetness?.({ rainfallIntensityMmHr: intensityMmHr });
+  rainOverlay.setState({
+    active,
+    intensityMmHr,
+    cinematic: scene.waterFieldMode === "cinematic",
+    night: scene.environmentMode === "night",
+  });
+  scene.setSurfaceWetness({ rainfallIntensityMmHr: intensityMmHr, rainfallExposureMmHr: exposureMmHr });
 }
 
 function formatClock(minute) {
@@ -1914,6 +1938,7 @@ function finishMapPick() {
 
 function startMapPick(purpose, instruction) {
   if (scene.streetMode) scene.exitStreetNavigation();
+  if (scene.sourcedSurfaceShown) updateMode("surface", { skipDialog: true });
   state.pickPurpose = purpose;
   state.isPicking = true;
   state.trenchStart = null;
@@ -2010,8 +2035,10 @@ scene = new MapScene({
     button.setAttribute("aria-pressed", String(night));
     button.setAttribute("aria-label", night ? "Switch scene lighting to daytime" : "Switch scene lighting to nighttime");
     button.title = `View-only solar lighting · ${localTime} IST · ${night ? "switch to day" : "switch to night"}`;
+    if (scene) updateRainOverlay(Number(elements.timeSlider.value) || 0);
   },
 });
+terrainContextUi = initializeTerrainContext(scene, $("#terrainPanel"), updateTerrainPresentation);
 if (new URLSearchParams(location.search).get("renderMetrics") === "1") {
   // Read-only diagnostics for browser verification; exposes no mutable scene state.
   window.__urbanTwinFlowTracers = () => Object.freeze(scene.flowTracerStatus());
@@ -2556,6 +2583,7 @@ $("#waterFieldModeButton").addEventListener("click", () => {
   const next = modes[(currentIndex + 1) % modes.length];
   scene.setWaterFieldMode(next);
   updateFieldModeButton();
+  updateRainOverlay(Number(elements.timeSlider.value) || 0);
 });
 $("#streetMode").addEventListener("click", () => {
   if (!scene.toggleStreetNavigation()) {
@@ -2571,18 +2599,23 @@ window.addEventListener("keydown", (event) => {
     }
     return;
   }
-  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target.isContentEditable) return;
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+      || event.target instanceof HTMLSelectElement || event.target.isContentEditable) return;
   if (scene.streetMode && event.key !== "Escape") return;
   if (event.key === "1") updateMode("surface");
   if (event.key === "2") updateMode("underground");
   if (event.key === "3") updateMode("terrain");
   if (event.key === "4") updateMode("rainfall");
-  if (event.key.toLowerCase() === "e" && !dialogs.geoJson.open && !dialogs.documentReview.open && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) openDialog(dialogs.excavation);
+  if (event.key.toLowerCase() === "e" && !dialogs.geoJson.open && !dialogs.documentReview.open && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) {
+    if (scene.sourcedSurfaceShown) updateMode("surface", { skipDialog: true });
+    openDialog(dialogs.excavation);
+  }
 
 });
 
 window.addEventListener("beforeunload", () => {
   stopPlayback();
+  rainOverlay.destroy();
   clearDocumentReviewFiles();
   scene.destroy();
 });

@@ -28,7 +28,7 @@ Use **Field** in the water timeline to cycle the available views. **Depth** and 
 
 **Cinematic** uses the same cells at the existing 4 mm display threshold. A batched Cesium material adds compressed optical depth, a sky and sun reflection approximation and standing ripples. Scenario forcing increases ripple strength during rain. The water stays on the existing visual carrier 8 cm above the pilot globe surface. The probe and legends retain the model's depth and relative stage, and the carrier does not depict surveyed flood elevation. The wet-cell mask comes from the active frame. The shader adds no flow direction, simulated splash or new wet cell. The shader animates at 30 Hz on wet frames and holds the ripple pattern still with reduced motion.
 
-Cinematic water is available for compatible pilot-sized WebGL2 grids. The 2D canvas retains the analytical views and solver arrows. Rain and the scene-wide wet-road finish are presentation effects. The latter uses the scenario's forcing and the displayed frame's peak depth as a broad visual cue. Standing water is shown separately through the model's wet cells. Reflections do not sample buildings, vehicles or the scene colour. [Cesium Appearance](https://cesium.com/learn/cesiumjs/ref-doc/Appearance.html) · [Mapped M4 playback report](../benchmarks/reports/water-playback-m4.md)
+Cinematic water is available for compatible pilot-sized WebGL2 grids. The 2D canvas retains the analytical views and solver arrows. Rain and wet-road finishes are presentation effects. Wet asphalt and pavement use a deterministic rain-exposure lag over simulation time, driven only by the scenario forcing. Seeking and replay return the same finish for the same forcing and timestamp. Standing water is shown separately through the model's wet cells. Reflections do not sample buildings, vehicles or the scene colour. [Cesium Appearance](https://cesium.com/learn/cesiumjs/ref-doc/Appearance.html) · [Mapped M4 playback report](../benchmarks/reports/water-playback-m4.md)
 
 ## Browser verification and scope
 
@@ -47,3 +47,31 @@ Reviewing **Chennai pilot buildings** adds 51 whole OSM footprints (ODbL, refere
 After reviewing **Chennai pilot buildings**, use **Inspect mapped buildings** or select a visible footprint from Surface view. The inspector lists the OSM way version, footprint snapshot, coordinate reference system, rights, and individual height evidence. The inspector's footprint selector also works in the canvas fallback. Turn off synthetic massing to see the mapped context without overlapping illustrative buildings.
 
 The exact pilot has no accepted source-backed heights. The factual layer displays flat footprints and preserves the two reported floor counts. The renderer supports source-driven base and top dimensions and a simplified roof cap. Its extrusions are verified with explicitly synthetic test geometry. The mapped reference, original synthetic street collision proxies, and scientific geometry keep their established roles. More detailed facades, actual roof form and streaming or level-of-detail work await building dimensions and expanded coverage.
+
+## Sourced terrain
+
+Open **Terrain** and switch **Elevation source** between the synthetic analytical
+grid and **Copernicus surface context**. The crop is a 9 × 9 point lattice at
+one arc-second spacing. The triangulated view preserves native horizontal
+coordinates and shows height differences from the crop minimum on a display
+surface with 1.25 m clearance above the globe. It uses no vertical exaggeration
+or EGM2008-to-ellipsoid transform. The sample inspector shows the original
+EGM2008 value, the relative displacement and the sample coordinates. Any
+no-data sample leaves an open quad. Faces between the displayed points are
+triangles for visual continuity. The source credits and reuse notice accompany
+the dataset in the 3D viewer, canvas fallback and demo package.
+
+This switch only selects a view. The globe provider, screening lattice,
+street collision and sourced water frames keep their established geometry.
+Starting an excavation in the sourced view returns to the synthetic Surface
+view. [Crop provenance and command](../data/chennai-surface/NOTICE.md)
+
+## Decorative monsoon presentation
+
+Rain density eases over a fraction of a second during playback. The overlay
+uses two fixed-capacity streak passes and a restrained screen-space veil only
+in Cinematic mode. Night lighting dims the veil and streaks. Asphalt and
+pavement vary their roughness as rain exposure rises, with analytic sky sheen
+using the existing material pass. The rain overlay and road finish also work
+with the canvas fallback. Standing water comes from the active simulation
+frame. [Buffered tracer measurements](../benchmarks/reports/buffered-tracer-m4.md)

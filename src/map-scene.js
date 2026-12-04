@@ -24,7 +24,9 @@ import {
 import { createNeighborhoodArchitecture, paintNeighborhoodArchitecture } from "./neighborhood-architecture.js";
 import { createPilotSurfacePrimitive, createStreetscapeSurfaces } from "./materials/pilot-surfaces.js";
 import { RenderPassMetrics } from "./render-metrics.js";
+import { createSurfacePrimitive, paintSurfaceContext, positionSurfaceMarker } from "./surface-context-renderer.js";
 import { FlowTracers, resampleTrailInto } from "./flow-tracers.js";
+import { BufferedFlowTracers, supportsBufferedFlowTracers } from "./buffered-flow-tracers.js";
 import {
   nearestStreetEntrance,
   computeSurfaceWetness,
@@ -262,6 +264,8 @@ export class MapScene {
     this.decorativeElapsedSec = 0;
     this.decorativeTrafficTimer = null;
     this.mode = "surface";
+    this.sourcedSurfaceEnabled = false;
+    this.surfaceSampleIndex = -1;
     this.waterFieldMode = "depth";
     this.drains = [];
     this.result = null;
@@ -277,6 +281,7 @@ export class MapScene {
     this.velocityEntities = [];
     this.flowTracers = new FlowTracers();
     this.flowTracerCollection = null;
+    this.bufferedFlowTracers = null;
     this.flowTracerFrameHandle = null;
     this.flowTracerLastTimeMs = null;
     this.flowTracerFallbackTimeMs = 0;
@@ -336,7 +341,7 @@ export class MapScene {
     } catch (error) {
       this.showFallback();
       this.errorBanner.hidden = false;
-      this.errorBanner.textContent = "3D map service unavailable. Showing a local synthetic scene.";
+      this.errorBanner.textContent = "3D map service unavailable. Using the local canvas.";
     }
     this.resize();
   }
@@ -363,10 +368,12 @@ export class MapScene {
       sceneMode: Cesium.SceneMode.SCENE3D,
     });
     const anchor = Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat);
+    const webgl2 = Boolean(this.viewer.canvas.getContext("webgl2"));
+    this.useBufferedFlowTracers = supportsBufferedFlowTracers(Cesium, webgl2);
     this.waterGridPrimitive = new WaterGridPrimitive({
       Cesium,
       scene: this.viewer.scene,
-      upWC: this.viewer.canvas.getContext("webgl2") ? Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(anchor) : null,
+      upWC: webgl2 ? Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(anchor) : null,
       rectangleForCell: (grid, row, column) => {
         const bounds = waterCellLocalBounds(grid, row, column);
         return localRectangleToCesiumRectangle(bounds.westM, bounds.southM, bounds.eastM, bounds.northM);
@@ -381,7 +388,7 @@ export class MapScene {
       if (this.fallbackVisible) return;
       this.showFallback();
       this.errorBanner.hidden = false;
-      this.errorBanner.textContent = "3D rendering stopped. Showing the local synthetic scene.";
+      this.errorBanner.textContent = "3D rendering stopped. Using the local canvas.";
     });
     this.viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#66726c");
     this.viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(this.environmentTimeMs));
@@ -479,7 +486,7 @@ export class MapScene {
       this.exitStreetNavigation({ reason: "user" });
       return true;
     }
-    if (!this.streetNavigationAvailable) return false;
+    if (!this.streetNavigationAvailable || this.sourcedSurfaceShown) return false;
     const Cesium = window.Cesium;
     const centerScreen = new Cesium.Cartesian2(this.viewer.canvas.clientWidth / 2, this.viewer.canvas.clientHeight / 2);
     const centerCartesian = this.viewer.camera.pickEllipsoid(centerScreen, this.viewer.scene.globe.ellipsoid);
@@ -830,13 +837,10 @@ export class MapScene {
     }
   }
 
-  setSurfaceWetness({ rainfallIntensityMmHr = 0 } = {}) {
+  setSurfaceWetness({ rainfallIntensityMmHr = 0, rainfallExposureMmHr = rainfallIntensityMmHr } = {}) {
     this.waterGridPrimitive?.setRainIntensity(rainfallIntensityMmHr);
     this.surfaceWetness = computeSurfaceWetness({
-      rainfallIntensityMmHr,
-      result: this.result,
-      frameIndex: this.frameIndex,
-      mode: this.mode,
+      rainfallIntensityMmHr: rainfallExposureMmHr,
     });
     if (this.viewer && !this.fallbackVisible && window.Cesium) {
       this.streetSurfacePrimitive.appearance.material.uniforms.wetness = this.surfaceWetness.wetness;
@@ -943,7 +947,7 @@ export class MapScene {
         this.onPick(local);
         return;
       }
-      if (this.result && (this.mode === "rainfall" || this.mode === "terrain")) {
+      if (!this.sourcedSurfaceShown && this.result && (this.mode === "rainfall" || this.mode === "terrain")) {
         this.inspectSimulationAtLocal(local.x, local.y);
       }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
@@ -976,7 +980,7 @@ export class MapScene {
       if (!layer) return;
       this.terrainLayer = layer;
       layer.alpha = 0.68;
-      layer.show = this.mode === "terrain";
+      layer.show = this.mode === "terrain" && !this.sourcedSurfaceShown;
     });
   }
 
@@ -1246,15 +1250,16 @@ export class MapScene {
     for (const entity of this.drainEntities) entity.show = underground;
     const architectureMode = mode === "surface" || mode === "rainfall";
     this.streetSurfacePrimitive.show = architectureMode;
-    for (const entity of this.sidewalkEntities) entity.show = mode === "terrain";
-    for (const entity of this.roadSurfaceEntities) entity.show = mode === "terrain";
+    const analyticalTerrain = mode === "terrain" && !this.sourcedSurfaceShown;
+    for (const entity of this.sidewalkEntities) entity.show = analyticalTerrain;
+    for (const entity of this.roadSurfaceEntities) entity.show = analyticalTerrain;
     for (const entity of this.streetscapeEntities) entity.show = architectureMode;
     for (const entity of this.vehicleEntities) entity.show = architectureMode;
     this.architecturePrimitive.show = this.syntheticMassingVisible && architectureMode;
     this.syncStreetShadows();
     for (let index = 0; index < this.buildingEntities.length; index += 1) {
       const building = this.buildings[index];
-      this.buildingEntities[index].show = this.syntheticMassingVisible && !architectureMode;
+      this.buildingEntities[index].show = this.syntheticMassingVisible && !architectureMode && !this.sourcedSurfaceShown;
       this.buildingEntities[index].box.material = window.Cesium.Color.fromCssColorString(building.color)
         .withAlpha(underground ? 0.18 : mode === "terrain" ? 0.26 : 0.68);
     }
@@ -1262,7 +1267,11 @@ export class MapScene {
     this.waterGridPrimitive?.setVisible(mode === "rainfall" && Boolean(this.result));
     this.syncFlowTracers();
     this.refreshVelocityEntities();
-    if (this.terrainLayer) this.terrainLayer.show = mode === "terrain";
+    if (this.terrainLayer) this.terrainLayer.show = analyticalTerrain;
+    if (this.sourcedSurfacePrimitive) {
+      this.sourcedSurfacePrimitive.show = this.sourcedSurfaceShown;
+      this.updateSurfaceSampleMarker();
+    }
     this.viewer.scene.requestRender();
   }
 
@@ -1271,6 +1280,45 @@ export class MapScene {
     if (this.viewer && !this.fallbackVisible) this.setMode(this.mode);
     this.drawFallback();
     return this.syntheticMassingVisible;
+  }
+
+  get sourcedSurfaceShown() {
+    return this.mode === "terrain" && this.sourcedSurfaceEnabled;
+  }
+
+  selectTerrainContext(mesh) {
+    this.sourcedSurfaceEnabled = Boolean(mesh);
+    if (mesh) {
+      if (this.streetMode) this.exitStreetNavigation({ reason: "terrain", animate: false });
+      this.clearFieldInspection();
+      this.sourcedSurfaceMesh = mesh;
+      if (this.viewer && !this.fallbackVisible && !this.sourcedSurfacePrimitive) {
+        const Cesium = window.Cesium;
+        this.sourcedSurfacePrimitive = this.viewer.scene.primitives.add(createSurfacePrimitive(Cesium, mesh));
+        this.sourcedSurfaceMarker = this.viewer.entities.add({
+          show: false,
+          point: {
+            pixelSize: 9, color: Cesium.Color.fromCssColorString("#ffe1a5"),
+            outlineColor: Cesium.Color.fromCssColorString("#16251f"), outlineWidth: 1.5,
+          },
+        });
+      }
+    }
+    this.setMode(this.mode);
+  }
+
+  selectSurfaceSample(index) {
+    this.surfaceSampleIndex = index;
+    this.updateSurfaceSampleMarker();
+    this.drawFallback();
+    this.viewer?.scene.requestRender();
+  }
+
+  updateSurfaceSampleMarker() {
+    if (this.sourcedSurfaceMarker) {
+      const sample = this.sourcedSurfaceShown ? this.sourcedSurfaceMesh.samples[this.surfaceSampleIndex] : null;
+      positionSurfaceMarker(window.Cesium, this.sourcedSurfaceMarker, sample);
+    }
   }
 
   setComparisonResults(baselineResult, branchResult) {
@@ -1513,12 +1561,31 @@ export class MapScene {
 
   renderFlowTracers() {
     if (!this.viewer || this.fallbackVisible) return;
-    const Cesium = window.Cesium;
+    const scene = this.viewer.scene;
     if (!this.flowTracers.active) {
       if (this.flowTracerCollection) this.flowTracerCollection.show = false;
-      this.viewer.scene.requestRender();
+      scene.requestRender();
       return;
     }
+    if (this.useBufferedFlowTracers) {
+      if (!this.bufferedFlowTracers) {
+        this.bufferedFlowTracers = new BufferedFlowTracers(window.Cesium, {
+          frame: STUDY_FRAME,
+          count: this.flowTracers.settings.count,
+          trailPoints: this.flowTracers.settings.trailPoints,
+          color: window.Cesium.Color.fromCssColorString("#dffcff").withAlpha(0.7),
+        });
+        this.flowTracerCollection = scene.primitives.add(this.bufferedFlowTracers.collection);
+      }
+      this.bufferedFlowTracers.update(this.flowTracers.particles);
+    } else {
+      this.renderLegacyFlowTracers();
+    }
+    scene.requestRender();
+  }
+
+  renderLegacyFlowTracers() {
+    const Cesium = window.Cesium;
     const vertexCount = this.flowTracers.settings.trailPoints;
     if (!this.flowTracerCollection) {
       this.flowTracerCollection = this.viewer.scene.primitives.add(new Cesium.PolylineCollection());
@@ -1559,7 +1626,14 @@ export class MapScene {
       polyline.positions = scratch.positions;
       if (!polyline.show) polyline.show = true;
     }
-    this.viewer.scene.requestRender();
+  }
+
+  removeFlowTracerCollection() {
+    if (!this.flowTracerCollection) return;
+    this.viewer.scene.primitives.remove(this.flowTracerCollection);
+    this.flowTracerCollection = null;
+    this.bufferedFlowTracers = null;
+    this.flowTracerScratch = null;
   }
 
   startFlowTracerLoop() {
@@ -1890,6 +1964,7 @@ export class MapScene {
     this.currentExcavation = activeExcavation;
     this.fallbackExcavation = activeExcavation;
     this.fallbackVisible = true;
+    this.removeFlowTracerCollection();
     this.waterGridPrimitive?.setVisible(false);
     if (this.waterFieldMode === "cinematic") {
       this.waterFieldMode = "depth";
@@ -1931,7 +2006,7 @@ export class MapScene {
       this.onPick({ x, y });
       return;
     }
-    if (this.result && (this.mode === "rainfall" || this.mode === "terrain")) {
+    if (!this.sourcedSurfaceShown && this.result && (this.mode === "rainfall" || this.mode === "terrain")) {
       this.inspectSimulationAtLocal(x, y);
     }
   }
@@ -1955,6 +2030,13 @@ export class MapScene {
 
     const { scale, centerX, centerY } = this.fallbackProjectionMetrics(width, height);
     const project = (x, y, z = 0) => [centerX + (x - y) * scale * 1.12, centerY + (x + y) * scale * 0.43 - z * scale * 1.4];
+    if (this.sourcedSurfaceShown) {
+      const verticalShift = width < 700 ? height * 0.13 : 0;
+      const projectRelief = (x, y, z) => [centerX + (x - y) * scale * 1.12,
+        centerY - verticalShift + (x + y) * scale * 0.43 - z * scale * 1.4];
+      paintSurfaceContext(context, this.sourcedSurfaceMesh, projectRelief, toLocal, this.surfaceSampleIndex);
+      return;
+    }
     const ground = [[-128, -128], [128, -128], [128, 128], [-128, 128]].map((point) => project(point[0], point[1]));
     context.beginPath();
     ground.forEach((point, index) => index ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]));
@@ -2325,6 +2407,7 @@ export class MapScene {
 
   destroy() {
     this.stopFlowTracerLoop();
+    this.removeFlowTracerCollection();
     if (this.decorativeTrafficTimer) {
       clearInterval(this.decorativeTrafficTimer);
       this.decorativeTrafficTimer = null;
