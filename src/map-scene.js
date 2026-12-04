@@ -1525,7 +1525,6 @@ export class MapScene {
         });
         this.flowTracerScratch.push({
           local: new Float64Array(vertexCount * 2),
-          flat: new Array(vertexCount * 3).fill(0),
           positions: Array.from({ length: vertexCount }, () => new Cesium.Cartesian3()),
         });
       }
@@ -1542,12 +1541,11 @@ export class MapScene {
         continue;
       }
       for (let point = 0; point < vertexCount; point += 1) {
-        const geographic = STUDY_FRAME.groundToGeographic(scratch.local[point * 2], scratch.local[point * 2 + 1]);
-        scratch.flat[point * 3] = geographic.longitudeDeg;
-        scratch.flat[point * 3 + 1] = geographic.latitudeDeg;
-        scratch.flat[point * 3 + 2] = 0.2;
+        STUDY_FRAME.groundToCartesian(
+          scratch.local[point * 2], scratch.local[point * 2 + 1], 0.2, scratch.positions[point],
+        );
       }
-      polyline.positions = Cesium.Cartesian3.fromDegreesArrayHeights(scratch.flat, Cesium.Ellipsoid.WGS84, scratch.positions);
+      polyline.positions = scratch.positions;
       if (!polyline.show) polyline.show = true;
     }
     this.viewer.scene.requestRender();
