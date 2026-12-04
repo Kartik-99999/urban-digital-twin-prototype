@@ -52,6 +52,7 @@
           <button class="mode-button" data-mode="terrain"><span class="mode-icon mode-terrain"></span><span>Terrain</span><kbd>3</kbd></button>
           <span class="rail-rule"></span>
           <button class="mode-button" data-mode="rainfall"><span class="mode-icon mode-rain"></span><span>Water</span><kbd>4</kbd></button>
+          <button class="mode-button" data-mode="future" aria-pressed="false"><span class="mode-icon mode-future"></span><span>Future</span><kbd>5</kbd></button>
         </nav>
 
         <div class="scene-controls" aria-label="Map controls">
@@ -76,7 +77,7 @@
         <div class="scale-mark"><span>0</span><i></i><span>100 m</span></div>
         <div class="attribution" id="mapAttribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · Base imagery shown for context only<span id="importedAttribution"></span></div>
 
-        <aside class="scenario-panel" aria-label="Scenario controls">
+        <aside class="scenario-panel" id="scenarioControls" aria-label="Scenario controls">
           <div class="panel-topline"><span>SCENARIO WORKSPACE</span><span class="scenario-index">01 <i>/</i> 01</span></div>
           <div class="scenario-title-row"><div><span class="scenario-type">BASELINE SNAPSHOT</span><h2>Synthetic baseline</h2></div><span class="snapshot-icon">◷</span></div>
           <div class="scenario-rule"></div>
@@ -114,6 +115,54 @@
               <a id="terrainLicense" target="_blank" rel="noreferrer">Copernicus dataset licence</a>
             </details>
           </section>
+        </aside>
+
+        <aside class="scenario-panel future-panel" id="futurePanel" aria-labelledby="futureHeading" hidden>
+          <div class="future-heading"><h2 id="futureHeading">Future</h2><span>Visual proposal</span></div>
+          <p class="future-scope" id="futureScope">Synthetic buildings only. Water and excavation use the original geometry. Proposal impacts are unevaluated.</p>
+          <fieldset id="futureWorkspace" aria-label="Visual editing controls">
+            <label for="futureBranch">Branch</label>
+            <select id="futureBranch"></select>
+            <label for="futureAsset">Synthetic building</label>
+            <select id="futureAsset"></select>
+            <p id="futureIdentity" class="future-identity"></p>
+            <div id="futureInspector" hidden>
+              <dl class="future-measurements">
+                <div><dt>Original height</dt><dd id="futureOriginal"></dd></div>
+                <div><dt>Committed height</dt><dd id="futureCommitted"></dd></div>
+                <div><dt>Change</dt><dd id="futureDelta"></dd></div>
+              </dl>
+              <label for="futureHeight">Proposed height (m)</label>
+              <input id="futureHeight" type="number" step="any" inputmode="decimal" aria-describedby="futureScope futureStatus" />
+              <div class="future-actions">
+                <button id="futureCommit" class="future-primary" type="button">Commit height</button>
+                <button id="futureCancel" type="button">Cancel preview</button>
+              </div>
+            </div>
+            <div class="future-actions future-history-actions">
+              <button id="futureUndo" type="button">Undo</button>
+              <button id="futureRedo" type="button">Redo</button>
+              <button id="futureCompare" type="button" aria-pressed="false">Show baseline</button>
+            </div>
+            <p id="futureStatus" class="future-status" role="status"></p>
+            <details class="future-details">
+              <summary>History, branches and files</summary>
+              <ol id="futureHistory" class="future-log"></ol>
+              <label for="futureBranchName">New branch name</label>
+              <input id="futureBranchName" type="text" autocomplete="off" />
+              <div class="future-actions">
+                <button id="futureFork" type="button">Fork branch</button>
+                <button id="futureReset" type="button">Reset to baseline</button>
+              </div>
+              <div class="future-actions">
+                <button id="futureSave" type="button">Save locally</button>
+                <button id="futureRestore" type="button">Restore local</button>
+                <button id="futureExport" type="button">Export edits</button>
+                <button id="futureImport" type="button">Import edits</button>
+                <input id="futureFile" type="file" accept=".json,application/json" hidden />
+              </div>
+            </details>
+          </fieldset>
         </aside>
 
         <div class="bottom-left-note"><span class="note-pip"></span> <span id="modeNote">Surface view · illustrative building massing</span></div>

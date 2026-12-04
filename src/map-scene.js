@@ -28,6 +28,13 @@ import { createSurfacePrimitive, paintSurfaceContext, positionSurfaceMarker } fr
 import { FlowTracers, resampleTrailInto } from "./flow-tracers.js";
 import { BufferedFlowTracers, supportsBufferedFlowTracers } from "./buffered-flow-tracers.js";
 import {
+  paintFutureBuildings,
+  pickFutureBuilding,
+  syntheticBuildingId,
+  visualBuildingDimensions,
+  VisualBuildingEditRenderer,
+} from "./visual-edit-renderer.js";
+import {
   nearestStreetEntrance,
   computeSurfaceWetness,
   createSyntheticStreetscape,
@@ -226,6 +233,7 @@ export class MapScene {
     onPick,
     onFieldInspect = () => {},
     onBuildingInspect = () => {},
+    onEditableBuildingPick = () => {},
     onStreetModeChange = () => {},
     onEnvironmentChange = () => {},
   }) {
@@ -236,6 +244,9 @@ export class MapScene {
     this.onPick = onPick;
     this.onFieldInspect = onFieldInspect;
     this.onBuildingInspect = onBuildingInspect;
+    this.onEditableBuildingPick = onEditableBuildingPick;
+    this.visualBuildingEdit = { selectedId: null, heights: {}, preview: null };
+    this.visualBuildingEditRenderer = null;
     this.buildingInspectionByEntity = new WeakMap();
     this.buildingInspection = null;
     this.onStreetModeChange = onStreetModeChange;
@@ -425,6 +436,7 @@ export class MapScene {
     });
 
     const pilotModelMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(anchor);
+    this.pilotModelMatrix = pilotModelMatrix;
     this.addSyntheticRoads(pilotModelMatrix);
     this.addSyntheticBuildings(pilotModelMatrix);
     this.architecturePrimitive.shadows = Cesium.ShadowMode.CAST_ONLY;
@@ -486,7 +498,7 @@ export class MapScene {
       this.exitStreetNavigation({ reason: "user" });
       return true;
     }
-    if (!this.streetNavigationAvailable || this.sourcedSurfaceShown) return false;
+    if (!this.streetNavigationAvailable || this.sourcedSurfaceShown || this.mode === "future") return false;
     const Cesium = window.Cesium;
     const centerScreen = new Cesium.Cartesian2(this.viewer.canvas.clientWidth / 2, this.viewer.canvas.clientHeight / 2);
     const centerCartesian = this.viewer.camera.pickEllipsoid(centerScreen, this.viewer.scene.globe.ellipsoid);
@@ -859,7 +871,7 @@ export class MapScene {
       const building = this.buildings[index];
       const [longitude, latitude] = localToDegrees(building.x, building.y);
       const entity = this.viewer.entities.add({
-        id: "synthetic-building-" + index,
+        id: syntheticBuildingId(index),
         show: false,
         position: Cesium.Cartesian3.fromDegrees(longitude, latitude, building.heightM / 2),
         box: {
@@ -931,6 +943,10 @@ export class MapScene {
     const handler = new Cesium.ScreenSpaceEventHandler(this.viewer.canvas);
     handler.setInputAction((movement) => {
       if (this.streetMode) return;
+      if (!this.pickArmed && this.mode === "future") {
+        this.onEditableBuildingPick(this.visualBuildingEditRenderer?.pick(movement.position) ?? null);
+        return;
+      }
       if (!this.pickArmed && this.mode === "surface") {
         if (!this.importedLayers.some((layer) => layer.show && layer.buildingProvenanceById?.size)) return;
         const entity = this.viewer.scene.pick(movement.position)?.id;
@@ -1237,6 +1253,9 @@ export class MapScene {
 
   setMode(mode) {
     this.mode = mode;
+    const editing = mode === "future";
+    if (editing && this.streetMode) this.exitStreetNavigation({ reason: "editing", animate: false });
+    if (!editing) this.destroyVisualBuildingEditRenderer();
     if (mode !== "surface") this.setBuildingInspection(null);
     for (const layer of this.importedLayers) this.syncImportedLayerVisibility(layer);
     if (this.fallbackVisible) {
@@ -1248,20 +1267,29 @@ export class MapScene {
     this.baseImageryLayer.alpha = underground ? 0.32 : 0.78;
     for (const entity of this.utilityEntities) entity.show = underground;
     for (const entity of this.drainEntities) entity.show = underground;
-    const architectureMode = mode === "surface" || mode === "rainfall";
+    const architectureMode = editing || mode === "surface" || mode === "rainfall";
     this.streetSurfacePrimitive.show = architectureMode;
     const analyticalTerrain = mode === "terrain" && !this.sourcedSurfaceShown;
     for (const entity of this.sidewalkEntities) entity.show = analyticalTerrain;
     for (const entity of this.roadSurfaceEntities) entity.show = analyticalTerrain;
     for (const entity of this.streetscapeEntities) entity.show = architectureMode;
     for (const entity of this.vehicleEntities) entity.show = architectureMode;
-    this.architecturePrimitive.show = this.syntheticMassingVisible && architectureMode;
+    this.architecturePrimitive.show = this.syntheticMassingVisible && architectureMode && !editing;
     this.syncStreetShadows();
     for (let index = 0; index < this.buildingEntities.length; index += 1) {
       const building = this.buildings[index];
       this.buildingEntities[index].show = this.syntheticMassingVisible && !architectureMode && !this.sourcedSurfaceShown;
       this.buildingEntities[index].box.material = window.Cesium.Color.fromCssColorString(building.color)
         .withAlpha(underground ? 0.18 : mode === "terrain" ? 0.26 : 0.68);
+    }
+    for (const entity of this.excavationEntities) entity.show = !editing;
+    if (this.excavationClippingPolygons) this.excavationClippingPolygons.enabled = !editing;
+    if (this.trenchStartEntity) this.trenchStartEntity.show = !editing;
+    if (this.focusEntity) this.focusEntity.show = !editing;
+    if (editing && !this.visualBuildingEditRenderer) {
+      this.visualBuildingEditRenderer = new VisualBuildingEditRenderer(
+        window.Cesium, this.viewer.scene, this.pilotModelMatrix, this.buildings, this.architecture, this.visualBuildingEdit,
+      );
     }
     if (this.waterLayer) this.waterLayer.show = mode === "rainfall";
     this.waterGridPrimitive?.setVisible(mode === "rainfall" && Boolean(this.result));
@@ -1280,6 +1308,52 @@ export class MapScene {
     if (this.viewer && !this.fallbackVisible) this.setMode(this.mode);
     this.drawFallback();
     return this.syntheticMassingVisible;
+  }
+
+  setVisualBuildingEdit({ selectedId = null, heights = {}, preview = null } = {}) {
+    this.visualBuildingEdit = { selectedId, heights, preview };
+    if (this.mode !== "future") return;
+    this.visualBuildingEditRenderer?.update(this.visualBuildingEdit);
+    this.drawFallback();
+  }
+
+  destroyVisualBuildingEditRenderer() {
+    this.visualBuildingEditRenderer?.destroy();
+    this.visualBuildingEditRenderer = null;
+  }
+
+  getVisualBuildingEditStatus(assetId = this.visualBuildingEdit.selectedId) {
+    const { selectedId, preview } = this.visualBuildingEdit;
+    const active = this.mode === "future";
+    const renderer = this.visualBuildingEditRenderer;
+    const building = this.buildings.find((_, index) => syntheticBuildingId(index) === assetId);
+    const dimensions = building ? visualBuildingDimensions(building, assetId, this.visualBuildingEdit) : null;
+    let roofPosition = null;
+    if (active && building && this.fallbackVisible) {
+      const rect = this.canvas.getBoundingClientRect();
+      const project = this.createFallbackProjection(this.fallbackProjectionMetrics(rect.width, rect.height));
+      const [x, y] = project(building.x, building.y, dimensions.heightM);
+      roofPosition = { x: rect.left + x, y: rect.top + y };
+    } else if (active && building && renderer?.batch.ready) {
+      const Cesium = window.Cesium;
+      const point = Cesium.Matrix4.multiplyByPoint(this.pilotModelMatrix,
+        new Cesium.Cartesian3(building.x, building.y, dimensions.heightM), new Cesium.Cartesian3());
+      const pixel = Cesium.SceneTransforms.worldToWindowCoordinates(this.viewer.scene, point);
+      const rect = this.viewer.canvas.getBoundingClientRect();
+      if (pixel) roofPosition = { x: rect.left + pixel.x, y: rect.top + pixel.y };
+    }
+    const overlay = renderer?.replacements.get(assetId);
+    return {
+      active,
+      ready: active && (this.fallbackVisible || Boolean(renderer?.batch.ready && (!overlay?.show || overlay.ready))),
+      selectedId,
+      assetId: building ? assetId : null,
+      ...dimensions,
+      previewing: preview?.assetId === assetId,
+      roofPosition,
+      overlayCount: renderer?.overlayCount ?? 0,
+      renderer: this.fallbackVisible ? "canvas" : "cesium",
+    };
   }
 
   get sourcedSurfaceShown() {
@@ -1955,6 +2029,7 @@ export class MapScene {
 
   showFallback() {
     this.setBuildingInspection(null);
+    this.destroyVisualBuildingEditRenderer();
     if (this.decorativeTrafficTimer) {
       clearInterval(this.decorativeTrafficTimer);
       this.decorativeTrafficTimer = null;
@@ -1984,6 +2059,11 @@ export class MapScene {
     return { scale, centerX, centerY };
   }
 
+  createFallbackProjection({ scale, centerX, centerY }) {
+    return (x, y, z = 0) => [centerX + (x - y) * scale * 1.12,
+      centerY + (x + y) * scale * 0.43 - z * scale * 1.4];
+  }
+
   fallbackScreenToLocal(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     const width = rect.width || this.canvas.clientWidth || this.container.clientWidth;
@@ -1999,6 +2079,13 @@ export class MapScene {
 
   handleFallbackPick(event) {
     if (!this.fallbackVisible) return;
+    if (!this.pickArmed && this.mode === "future") {
+      const rect = this.canvas.getBoundingClientRect();
+      const project = this.createFallbackProjection(this.fallbackProjectionMetrics(rect.width, rect.height));
+      this.onEditableBuildingPick(pickFutureBuilding(this.buildings, this.visualBuildingEdit, project,
+        event.clientX - rect.left, event.clientY - rect.top));
+      return;
+    }
     const { x, y } = this.fallbackScreenToLocal(event.clientX, event.clientY);
     if (this.pickArmed) {
       if (Math.abs(x) > STUDY.extentM / 2 || Math.abs(y) > STUDY.extentM / 2) return;
@@ -2028,8 +2115,9 @@ export class MapScene {
     context.fillStyle = gradient;
     context.fillRect(0, 0, width, height);
 
-    const { scale, centerX, centerY } = this.fallbackProjectionMetrics(width, height);
-    const project = (x, y, z = 0) => [centerX + (x - y) * scale * 1.12, centerY + (x + y) * scale * 0.43 - z * scale * 1.4];
+    const metrics = this.fallbackProjectionMetrics(width, height);
+    const { scale, centerX, centerY } = metrics;
+    const project = this.createFallbackProjection(metrics);
     if (this.sourcedSurfaceShown) {
       const verticalShift = width < 700 ? height * 0.13 : 0;
       const projectRelief = (x, y, z) => [centerX + (x - y) * scale * 1.12,
@@ -2159,7 +2247,7 @@ export class MapScene {
       }
     }
 
-    if (this.mode === "surface" || this.mode === "rainfall") {
+    if (this.mode === "surface" || this.mode === "rainfall" || this.mode === "future") {
       for (const light of this.streetscape.streetlights) {
         const base = project(light.x, light.y, 0.1);
         const top = project(light.x, light.y, light.heightM);
@@ -2207,7 +2295,7 @@ export class MapScene {
       }
     }
 
-    if (this.focusTarget) {
+    if (this.focusTarget && this.mode !== "future") {
       const target = project(this.focusTarget.eastM, this.focusTarget.northM, 0.4);
       context.beginPath();
       context.arc(target[0], target[1], 8, 0, Math.PI * 2);
@@ -2216,7 +2304,9 @@ export class MapScene {
       context.stroke();
     }
 
-    if (!this.syntheticMassingVisible) {
+    if (this.mode === "future") {
+      paintFutureBuildings(context, this.buildings, this.visualBuildingEdit, project);
+    } else if (!this.syntheticMassingVisible) {
       // Generated massing hidden by the viewer; mapped footprints draw with the imported layers.
     } else if (this.mode === "surface" || this.mode === "rainfall") {
       // Camera and geometry stay fixed during playback. Rebuild the transparent
@@ -2296,7 +2386,7 @@ export class MapScene {
       }
     }
 
-    if (this.fallbackExcavation) {
+    if (this.fallbackExcavation && this.mode !== "future") {
       const item = this.fallbackExcavation;
       const geometry = createExcavationCutaway(item);
       const projectRing = (ring) => ring.map(([east, north, height = 0]) => project(east, north, height));
@@ -2355,7 +2445,7 @@ export class MapScene {
       context.stroke();
     }
 
-    if (this.trenchStart) {
+    if (this.trenchStart && this.mode !== "future") {
       const [px, py] = project(this.trenchStart.x, this.trenchStart.y, 0.14);
       context.beginPath();
       context.arc(px, py, 5, 0, 2 * Math.PI);
@@ -2408,6 +2498,7 @@ export class MapScene {
   destroy() {
     this.stopFlowTracerLoop();
     this.removeFlowTracerCollection();
+    this.destroyVisualBuildingEditRenderer();
     if (this.decorativeTrafficTimer) {
       clearInterval(this.decorativeTrafficTimer);
       this.decorativeTrafficTimer = null;
