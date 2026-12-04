@@ -117,21 +117,26 @@ function validateBranchHeaders(branches) {
       && boundedInteger(branch.cursor, 0, branch.commands.length)
       && boundedInteger(branch.nextCommandNumber, MINIMUM_SEQUENCE, MAXIMUM_SEQUENCE + 1),
     "Visual edit branch has an invalid history length, cursor or command sequence.");
-    const lineage = new Set([branch.id]);
+    const sequenceLimits = new Map([[branch.id, branch.nextCommandNumber - 1]]);
     if (index === 0) {
       assert(branch.forkedFrom === null, "The first visual edit branch has no parent.");
     } else {
       exactKeys(branch.forkedFrom, ["branchId", "headCommandId"], "Branch origin");
       const parent = headers.get(branch.forkedFrom.branchId);
       assert(parent, "Visual edit branch must descend from an earlier branch.");
-      for (const ancestor of parent.lineage) lineage.add(ancestor);
       if (branch.forkedFrom.headCommandId !== null) {
         const { originId, sequence } = parseCommandId(branch.forkedFrom.headCommandId);
-        assert(parent.lineage.has(originId) && sequence < headers.get(originId).nextCommandNumber,
+        assert(sequence <= (parent.get(originId) ?? 0),
           "Visual edit branch origin command is invalid.");
+        // A fork inherits only commands the direct parent could have seen
+        // through the selected head, even after an older branch adds edits.
+        for (const [ancestor, limit] of parent) {
+          if (branchNumber(ancestor) < branchNumber(originId)) sequenceLimits.set(ancestor, limit);
+        }
+        sequenceLimits.set(originId, sequence);
       }
     }
-    headers.set(branch.id, { lineage, nextCommandNumber: branch.nextCommandNumber });
+    headers.set(branch.id, sequenceLimits);
   }
   return headers;
 }
@@ -140,8 +145,7 @@ function validateBranchReplay(branches, baseline) {
   const headers = validateBranchHeaders(branches);
   const knownCommands = new Map();
   for (const branch of branches) {
-    const { lineage } = headers.get(branch.id);
-    const forkHead = branch.forkedFrom?.headCommandId ? parseCommandId(branch.forkedFrom.headCommandId) : null;
+    const sequenceLimits = headers.get(branch.id);
     const heights = {};
     let lastOriginNumber = 0;
     let lastSequence = 0;
@@ -152,11 +156,9 @@ function validateBranchReplay(branches, baseline) {
         && command.modelImpact === VISUAL_EDIT_CLASSIFICATION.modelImpact, "Visual edit command or classification is unsupported.");
       const { originId, sequence } = parseCommandId(command.id);
       const originNumber = branchNumber(originId);
-      const inheritedWithinFork = forkHead && (originNumber < branchNumber(forkHead.originId)
-        || (originId === forkHead.originId && sequence <= forkHead.sequence));
-      assert(lineage.has(originId) && sequence < headers.get(originId).nextCommandNumber
-        && (originNumber > lastOriginNumber || (originNumber === lastOriginNumber && sequence > lastSequence))
-        && (originId === branch.id || inheritedWithinFork), "Visual edit command ID does not belong in this branch.");
+      assert(sequence <= (sequenceLimits.get(originId) ?? 0)
+        && (originNumber > lastOriginNumber || (originNumber === lastOriginNumber && sequence > lastSequence)),
+      "Visual edit command ID does not belong in this branch.");
       lastOriginNumber = originNumber;
       lastSequence = sequence;
       const asset = baseline.get(command.assetId);

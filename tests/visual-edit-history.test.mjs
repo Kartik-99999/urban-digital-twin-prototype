@@ -268,6 +268,33 @@ test("re-signed cross-branch identity conflicts and false ancestry reject", asyn
   }
 });
 
+test("a descendant cannot inherit an ancestor command beyond its parent's fork cutoff", async () => {
+  const history = new VisualEditHistory(buildings());
+  setHeight(history, FIRST, 25);
+  const childId = history.fork();
+  setHeight(history, SECOND, 31);
+  const grandchildId = history.fork();
+  history.switchBranch("branch-1");
+  const laterRootCommand = setHeight(history, FIRST, 38);
+  const portable = await history.exportArtifact();
+  const target = new VisualEditHistory(buildings());
+  await target.importArtifact(portable);
+  assert.deepEqual(target.switchBranch(childId).committedHeights, { [FIRST]: 25, [SECOND]: 31 });
+  const original = target.switchBranch(grandchildId);
+
+  const falseFork = JSON.parse(portable);
+  falseFork.branches[2].forkedFrom.headCommandId = laterRootCommand.id;
+  falseFork.branches[2].commands = [falseFork.branches[0].commands[0], laterRootCommand];
+  await assert.rejects(target.importArtifact(await resign(falseFork)), /branch origin command/);
+  assert.deepEqual(target.snapshot(), original);
+
+  const falsePrefix = JSON.parse(portable);
+  falsePrefix.branches[2].commands.splice(1, 0, laterRootCommand);
+  falsePrefix.branches[2].cursor += 1;
+  await assert.rejects(target.importArtifact(await resign(falsePrefix)), /does not belong/);
+  assert.deepEqual(target.snapshot(), original);
+});
+
 test("branch and history limits reject atomically and undo permits a bounded new path", async () => {
   const history = new VisualEditHistory(buildings());
   for (let index = 0; index < VISUAL_EDIT_LIMITS.maxCommandsPerBranch; index += 1) {
