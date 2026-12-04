@@ -1,4 +1,9 @@
 const RAINFALL_INTERVAL_COUNT = 6;
+const WET_FILM_RESPONSE_MINUTES = 12;
+const RAIN_LAYERS = [
+  { count: 96, length: 7, speed: 300, wind: 35, width: 0.55, opacity: 0.18 },
+  { count: 44, length: 17, speed: 550, wind: 65, width: 0.9, opacity: 0.27 },
+];
 
 function finite(value, label) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -7,12 +12,7 @@ function finite(value, label) {
   return value;
 }
 
-/**
- * Return the scenario's piecewise-constant rainfall intensity at elapsed minutes.
- * This is forcing metadata for a decorative screen-space effect; it does not
- * calculate or modify any hydrology result.
- */
-export function rainfallIntensityMmHr({ totalMm, durationMinutes, weights }, elapsedMinutes) {
+function rainfallSchedule({ totalMm, durationMinutes, weights }, elapsedMinutes) {
   finite(totalMm, "totalMm");
   finite(durationMinutes, "durationMinutes");
   finite(elapsedMinutes, "elapsedMinutes");
@@ -28,13 +28,35 @@ export function rainfallIntensityMmHr({ totalMm, durationMinutes, weights }, ela
     return sum + weight;
   }, 0);
   if (!(weightSum > 0)) throw new RangeError("At least one rainfall interval weight must be greater than zero.");
-  if (totalMm === 0 || elapsedMinutes >= durationMinutes) return 0;
+  const eventMeanMmHr = totalMm * 60 / durationMinutes;
+  return {
+    intervalMinutes: durationMinutes / RAINFALL_INTERVAL_COUNT,
+    intensityPerWeight: eventMeanMmHr / (weightSum / RAINFALL_INTERVAL_COUNT),
+    weights,
+  };
+}
 
-  const intervalMinutes = durationMinutes / RAINFALL_INTERVAL_COUNT;
+/** Piecewise-constant rainfall forcing for decorative rendering. */
+export function rainfallIntensityMmHr(forcing, elapsedMinutes) {
+  const { intervalMinutes, intensityPerWeight, weights } = rainfallSchedule(forcing, elapsedMinutes);
+  if (elapsedMinutes >= forcing.durationMinutes) return 0;
   const intervalIndex = Math.min(RAINFALL_INTERVAL_COUNT - 1, Math.floor(elapsedMinutes / intervalMinutes));
-  const eventMeanIntensityMmHr = totalMm * 60 / durationMinutes;
-  const meanWeight = weightSum / RAINFALL_INTERVAL_COUNT;
-  return eventMeanIntensityMmHr * weights[intervalIndex] / meanWeight;
+  return intensityPerWeight * weights[intervalIndex];
+}
+
+/** Rain exposure in intensity-equivalent units for decorative surface finishes. */
+export function rainfallSurfaceExposureMmHr(forcing, elapsedMinutes) {
+  const { intervalMinutes, intensityPerWeight, weights } = rainfallSchedule(forcing, elapsedMinutes);
+  const wetEndMinutes = Math.min(elapsedMinutes, forcing.durationMinutes);
+  let exposure = 0;
+  // Evaluate the lag from elapsed model time so seeking and replay agree.
+  for (let index = 0; index < RAINFALL_INTERVAL_COUNT; index++) {
+    const minutes = Math.min(intervalMinutes, wetEndMinutes - index * intervalMinutes);
+    if (minutes <= 0) break;
+    const response = -Math.expm1(-minutes / WET_FILM_RESPONSE_MINUTES);
+    exposure += (intensityPerWeight * weights[index] - exposure) * response;
+  }
+  return exposure * Math.exp(-(elapsedMinutes - wetEndMinutes) / WET_FILM_RESPONSE_MINUTES);
 }
 
 function seededRandom(seed) {
@@ -54,7 +76,10 @@ export class RainOverlay {
     this.canvas = canvas;
     this.context = canvas?.getContext("2d", { alpha: true }) || null;
     this.active = false;
-    this.intensityMmHr = 0;
+    this.strength = 0;
+    this.targetStrength = 0;
+    this.cinematic = false;
+    this.night = false;
     this.frameHandle = null;
     this.previousFrameMs = null;
     this.width = 0;
@@ -62,21 +87,22 @@ export class RainOverlay {
     this.pixelRatio = 1;
     this.reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     this.random = seededRandom(0x5241494e);
-    this.particles = Array.from({ length: 140 }, () => this.createParticle(true));
+    this.layers = RAIN_LAYERS.map((layer) => ({
+      ...layer,
+      particles: Array.from({ length: layer.count }, () => this.resetParticle({}, layer, true)),
+    }));
     this.handleResize = () => this.resize();
     window.addEventListener("resize", this.handleResize);
     this.resize();
   }
 
-  createParticle(scattered = false) {
-    return {
-      x: this.random(),
-      y: scattered ? this.random() : -0.02,
-      streakLengthPx: 5 + this.random() * 13,
-      speedPxS: 260 + this.random() * 500,
-      windPxS: -12 + this.random() * 24,
-      opacity: 0.4 + this.random() * 0.6,
-    };
+  resetParticle(particle, layer, scattered = false) {
+    particle.x = this.random();
+    particle.y = scattered ? this.random() : -0.02;
+    particle.streakLengthPx = layer.length * (0.65 + this.random() * 0.65);
+    particle.speedPxS = layer.speed * (0.75 + this.random() * 0.55);
+    particle.windPxS = layer.wind * (0.75 + this.random() * 0.55);
+    return particle;
   }
 
   resize() {
@@ -87,67 +113,107 @@ export class RainOverlay {
     this.canvas.width = Math.round(this.width * this.pixelRatio);
     this.canvas.height = Math.round(this.height * this.pixelRatio);
     this.context.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
-    if (this.active && this.intensityMmHr > 0 && this.reducedMotion) this.draw(0, true);
+    this.dayVeil = this.createVeil("#a5b3b7", "rgba(165, 179, 183, 0)");
+    this.nightVeil = this.createVeil("#4a6b88", "rgba(74, 107, 136, 0)");
+    if (this.active && this.width > 0 && this.height > 0) {
+      if (this.reducedMotion) {
+        this.strength = this.targetStrength;
+        this.draw(0, true);
+      } else if (this.frameHandle === null && this.targetStrength > 0) {
+        this.frameHandle = window.requestAnimationFrame(this.handleFrame);
+      }
+    }
   }
 
-  setState({ active, intensityMmHr }) {
+  createVeil(color, clear) {
+    const gradient = this.context.createLinearGradient(0, 0, 0, this.height);
+    gradient.addColorStop(0, color);
+    gradient.addColorStop(0.8, clear);
+    return gradient;
+  }
+
+  setState({ active, intensityMmHr, cinematic = false, night = false }) {
     if (typeof active !== "boolean") throw new TypeError("active must be a boolean.");
     finite(intensityMmHr, "intensityMmHr");
     this.active = active;
-    this.intensityMmHr = Math.max(0, intensityMmHr);
+    this.cinematic = cinematic;
+    this.night = night;
+    this.targetStrength = Math.sqrt(Math.min(1, Math.max(0, intensityMmHr / 150)));
     if (!this.context) return;
 
-    if (!this.active || this.intensityMmHr === 0 || this.width === 0 || this.height === 0) {
+    if (!this.active || this.width === 0 || this.height === 0) {
       this.stop();
+      this.strength = 0;
       this.context.clearRect(0, 0, this.width, this.height);
       return;
     }
     if (this.reducedMotion) {
       this.stop();
+      this.strength = this.targetStrength;
       this.draw(0, true);
       return;
     }
-    if (this.frameHandle === null) {
-      this.previousFrameMs = null;
-      this.frameHandle = window.requestAnimationFrame((time) => this.tick(time));
+    if (this.frameHandle === null && (this.strength > 0 || this.targetStrength > 0)) {
+      this.frameHandle = window.requestAnimationFrame(this.handleFrame);
     }
   }
 
+  handleFrame = (timeMs) => this.tick(timeMs);
+
   tick(timeMs) {
     this.frameHandle = null;
-    if (!this.active || this.intensityMmHr <= 0 || !this.context) return;
+    if (!this.active || !this.context || this.width === 0 || this.height === 0) {
+      this.previousFrameMs = null;
+      return;
+    }
     const elapsedSeconds = this.previousFrameMs === null
       ? 0
       : Math.min(0.05, Math.max(0, (timeMs - this.previousFrameMs) / 1000));
     this.previousFrameMs = timeMs;
+    const responseSeconds = this.targetStrength > this.strength ? 0.16 : 0.24;
+    this.strength += (this.targetStrength - this.strength) * -Math.expm1(-elapsedSeconds / responseSeconds);
+    if (Math.abs(this.strength - this.targetStrength) < 0.005) this.strength = this.targetStrength;
     this.draw(elapsedSeconds, false);
-    this.frameHandle = window.requestAnimationFrame((time) => this.tick(time));
+    if (this.strength > 0 || this.targetStrength > 0) {
+      this.frameHandle = window.requestAnimationFrame(this.handleFrame);
+    } else {
+      this.previousFrameMs = null;
+    }
   }
 
   draw(elapsedSeconds, staticFrame) {
     const context = this.context;
     if (!context) return;
     context.clearRect(0, 0, this.width, this.height);
-    const strength = Math.min(1, this.intensityMmHr / 150);
-    const particleCount = Math.round(16 + 112 * Math.sqrt(strength));
+    const { strength, width, height } = this;
+    if (strength === 0) return;
+    if (this.cinematic) {
+      context.fillStyle = this.night ? this.nightVeil : this.dayVeil;
+      context.globalAlpha = strength * (this.night ? 0.23 : 0.35);
+      context.fillRect(0, 0, width, height);
+    }
+
     context.lineCap = "round";
-    context.strokeStyle = "#d7e9f0";
-    for (let index = 0; index < particleCount; index += 1) {
-      const particle = this.particles[index];
-      if (!staticFrame) {
-        particle.y += particle.speedPxS * elapsedSeconds / Math.max(this.height, 1);
-        particle.x += particle.windPxS * elapsedSeconds / Math.max(this.width, 1);
-        if (particle.y > 1.03) this.particles[index] = this.createParticle(false);
-        else if (particle.x < -0.03) particle.x = 1.03;
-        else if (particle.x > 1.03) particle.x = -0.03;
-      }
-      const current = this.particles[index];
-      const length = current.streakLengthPx * (0.65 + strength * 0.55);
-      context.globalAlpha = (0.035 + strength * 0.085) * current.opacity;
-      context.lineWidth = 0.55 + strength * 0.45;
+    context.strokeStyle = this.night ? "#afcfe9" : "#d7e9f0";
+    for (const layer of this.layers) {
+      context.globalAlpha = strength * layer.opacity * (this.night ? 0.72 : 1);
+      context.lineWidth = layer.width;
       context.beginPath();
-      context.moveTo(current.x * this.width, current.y * this.height);
-      context.lineTo(current.x * this.width + current.windPxS * 0.035, current.y * this.height + length);
+      const particleCount = Math.ceil(strength * layer.count);
+      for (let index = 0; index < particleCount; index++) {
+        const particle = layer.particles[index];
+        if (!staticFrame) {
+          particle.y += particle.speedPxS * elapsedSeconds / height;
+          particle.x += particle.windPxS * elapsedSeconds / width;
+          if (particle.y > 1.03) this.resetParticle(particle, layer);
+          else if (particle.x > 1.03) particle.x = -0.03;
+        }
+        const x = particle.x * width;
+        const y = particle.y * height;
+        const length = particle.streakLengthPx * (0.78 + strength * 0.52);
+        context.moveTo(x, y);
+        context.lineTo(x + length * particle.windPxS / particle.speedPxS, y + length);
+      }
       context.stroke();
     }
     context.globalAlpha = 1;

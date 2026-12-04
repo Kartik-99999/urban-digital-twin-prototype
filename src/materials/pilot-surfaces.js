@@ -72,16 +72,18 @@ czm_material czm_getMaterial(czm_materialInput input_) {
     float flecks = (pilotHash(floor(uv * 34.0)) - 0.5) *
         (1.0 - smoothstep(0.012, 0.032, footprint));
     float weathering = pilotNoise(uv * vec2(0.43, 0.77));
-    vec3 base = czm_srgbToLinear(v_surfaceColor) *
-        (1.0 + grain * flecks - wear * (0.15 + weathering * 0.55));
-    float groundWetness = kind >= 2.0 ? wetness : 0.0;
+    // Reuse the existing metre-scale weathering to vary the wet finish.
+    float film = kind >= 2.0 ? wetness * mix(0.68, 1.0, weathering) : 0.0;
+    vec3 base = czm_srgbToLinear(v_surfaceColor) * (
+        1.0 + grain * flecks * mix(1.0, 0.62, film) - wear * (0.15 + weathering * 0.55)
+    );
 
     if (kind == 2.0) {
         // Resurfaced patches have broad, irregular edges. Aggregate remains
         // visible in clean areas and softens when coated in water.
         float patches = smoothstep(0.53, 0.71, pilotNoise(uv * vec2(0.23, 0.16)));
         base *= mix(1.0, 0.66, patches);
-        roughness = mix(roughness, 0.30, groundWetness);
+        roughness = mix(roughness, mix(0.32, 0.23, patches), film);
     } else if (kind == 3.0) {
         // Stagger rectangular paving joints in neighbourhood metres.
         vec2 tile = uv / vec2(0.60, 0.38);
@@ -90,9 +92,9 @@ czm_material czm_getMaterial(czm_materialInput input_) {
         vec2 joint = smoothstep(vec2(0.465), vec2(0.50), edge);
         float joints = max(joint.x, joint.y) * (1.0 - smoothstep(0.03, 0.13, footprint));
         base *= (1.0 - 0.38 * joints);
-        roughness = mix(roughness, 0.55, groundWetness);
+        roughness = mix(roughness, 0.49, film);
     }
-    base *= mix(1.0, 0.63, groundWetness);
+    base *= mix(1.0, 0.56, film);
 
     vec3 normal = normalize(input_.normalEC);
     vec3 view = normalize(input_.positionToEyeEC);
@@ -105,10 +107,15 @@ czm_material czm_getMaterial(czm_materialInput input_) {
         (1.0 - smoothstep(0.0, 1.6, uv.y));
     vec3 sky = mix(vec3(0.07, 0.10, 0.18), vec3(0.36, 0.51, 0.68), sun);
     vec3 color = base * (0.13 + 0.7 * skyFacing) * sky * contact;
-    if (kind == 1.0 || groundWetness > 0.0) {
+    if (kind == 1.0 || film > 0.0) {
         float grazing = pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 4.0);
-        float reflection = kind == 1.0 ? 0.45 : 0.25 * groundWetness;
-        color += sky * reflection * (0.08 + 0.40 * grazing);
+        if (kind == 1.0) {
+            color += sky * 0.45 * (0.08 + 0.40 * grazing);
+        } else {
+            vec3 horizon = mix(vec3(0.12, 0.17, 0.26), vec3(0.67, 0.74, 0.80), sun);
+            float wetReflectance = (0.018 + 0.27 * grazing) * film * (1.0 - roughness);
+            color += mix(sky, horizon, grazing) * wetReflectance;
+        }
     }
 
     czm_modelMaterial pbr;
