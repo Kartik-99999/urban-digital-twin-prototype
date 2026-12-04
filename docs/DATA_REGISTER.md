@@ -72,3 +72,29 @@ consumes the unchanged versioned synthetic screening or pinned ANUGA results
 already documented above. The model's depth and relative stage retain their
 existing provenance. Decorative ripples receive only the scenario's forcing
 intensity. No asset cost or third-party attribution is added.
+
+## GEO-3 Chennai surface sampling experiment
+
+| Source | Coverage, measurements and access | Reuse and current role |
+|---|---|---|
+| ESA Copernicus GLO-30 Public, Airbus/DLR WorldDEM-30 | Anonymous HTTPS download verified on 4 December 2026 for the Chennai N13 E080 tile. WGS 84 horizontal, EGM2008 orthometric elevation from the product specification, one-arc-second samples and a nominal global absolute vertical error below 4 m LE90. The local error is unknown. Includes structures and vegetation. | Public product terms permit redistribution and adaptation with the required attribution and liability notice. The crop experiment measures coverage for possible visual context. It provides no street terrain or hydraulic input. [Product](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM) · [Terms, article 6](https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=23) |
+| Google Research Open Buildings Temporal v1, derived from Copernicus Sentinel-2 | 2023 manifest and anonymous tile headers verified on 4 December 2026. The EPSG:32644 tile covers the whole pilot, with a 0.5 m raster and 4 m effective resolution. The height band estimates metres above local ground. Local pixel validity and local height error remain unknown. A windowed HTTP range read can avoid downloading the 1.6 GB tile. | Dual CC BY 4.0 or ODbL 1.0 with applicable attribution. Candidate for a labelled remote-sensing estimates layer after independent local checks, outside verified building heights and simulation inputs. [Research source and limitations](https://sites.research.google/gr/open-buildings/temporal/) · [2023 Chennai manifest](https://storage.googleapis.com/open-buildings-temporal-data/v1/manifests/3b_EPSG_32644_2023_06_30.json) |
+| NRSC/ISRO CartoDEM | National stereo-derived DSM with 30 m public downloads. Review the selected release's height reference and accuracy before any transform. Local accuracy and data bytes were not tested. | Bhuvan terms restrict modification and redistribution pending written authorization or applicable product terms. No download or use for this project. [Technical specification](https://bhuvan-app1.nrsc.gov.in/2dresources/documents/4_Bhuvan_Data_Content_And_Map_Standards.pdf#page=47) · [Bhuvan terms](https://bhuvan-app1.nrsc.gov.in/flycatchers/terms.php) |
+
+The exact 80.2638–80.2662° E, 13.0738–13.0762° N window contains 81 finite source
+cell centres in a 9 × 9 crop. The unresampled surface values span 1.00–14.40 m
+EGM2008. The coordinates select the geographical footprint window. The
+hydraulic lattice remains the separately declared synthetic 32 × 32 grid.
+The experiment keeps the source tile local and ships no geographic raster.
+
+Run from the repository root with Pillow 11.3.0 available:
+
+```sh
+curl --fail --location --output /tmp/chennai-glo30.tif \
+  https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N13_00_E080_00_DEM/Copernicus_DSM_COG_10_N13_00_E080_00_DEM.tif
+python3 scripts/check-pilot-surface-elevation.py /tmp/chennai-glo30.tif
+```
+
+The script verifies the original raster hash and outputs the native crop hash
+`b3d19182eedcec20621e86114cf4f89f2c1b83618f4d0fb599949dec86e0b5b8`, pixel
+bounds and datum. There is no resampling or conversion to ellipsoidal height.
