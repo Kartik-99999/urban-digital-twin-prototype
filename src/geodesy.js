@@ -2,6 +2,7 @@ const WGS84_SEMI_MAJOR_M = 6_378_137;
 const WGS84_FLATTENING = 1 / 298.257223563;
 const WGS84_ECCENTRICITY_SQUARED = WGS84_FLATTENING * (2 - WGS84_FLATTENING);
 const WGS84_SEMI_MINOR_M = WGS84_SEMI_MAJOR_M * (1 - WGS84_FLATTENING);
+const POLAR_SCALE = (WGS84_SEMI_MAJOR_M / WGS84_SEMI_MINOR_M) ** 2;
 
 export const WGS84_LOCAL_FRAME_ID = "LOCAL:WGS84-ENU";
 export const WGS84_LOCAL_FRAME_TRANSFORM = "WGS 84 geodetic coordinates transformed through WGS 84 ellipsoid ECEF into a local East-North-Up tangent frame.";
@@ -82,6 +83,8 @@ export function createWgs84EnuFrame({ longitudeDeg, latitudeDeg, ellipsoidHeight
   const eastAxis = [-sinLongitude, cosLongitude, 0];
   const northAxis = [-sinLatitude * cosLongitude, -sinLatitude * sinLongitude, cosLatitude];
   const upAxis = [cosLatitude * cosLongitude, cosLatitude * sinLongitude, sinLatitude];
+  const [upX, upY, upZ] = upAxis;
+  const upQuadratic = upX * upX + upY * upY + POLAR_SCALE * upZ * upZ;
 
   function geographicToEnu(targetLongitudeDeg, targetLatitudeDeg, targetHeightM = 0) {
     validateGeographic(targetLongitudeDeg, targetLatitudeDeg, targetHeightM);
@@ -132,11 +135,39 @@ export function createWgs84EnuFrame({ longitudeDeg, latitudeDeg, ellipsoidHeight
     return ecefToGeodetic(...surfacePoint);
   }
 
+  // Intersect the ENU up line directly in Earth-fixed coordinates, then offset
+  // from its hit along the ellipsoid normal. Animated geometry can reuse a result.
+  function groundToCartesian(eastM, northM, heightM, result) {
+    finite(eastM, "East coordinate");
+    finite(northM, "North coordinate");
+    finite(heightM, "Ellipsoid height");
+    if (eastM * eastM + northM * northM > 1e12) {
+      throw new RangeError("A local ENU frame is limited to positions within 1,000 km of its anchor.");
+    }
+    let x = origin[0] + eastAxis[0] * eastM + northAxis[0] * northM;
+    let y = origin[1] + eastAxis[1] * eastM + northAxis[1] * northM;
+    let z = origin[2] + northAxis[2] * northM;
+    const halfB = x * upX + y * upY + POLAR_SCALE * z * upZ;
+    const c = x * x + y * y + POLAR_SCALE * z * z - WGS84_SEMI_MAJOR_M ** 2;
+    const root = Math.sqrt(halfB * halfB - upQuadratic * c);
+    const upM = halfB > 0 ? -c / (halfB + root) : (root - halfB) / upQuadratic;
+    x += upM * upX;
+    y += upM * upY;
+    z += upM * upZ;
+    const normalZ = POLAR_SCALE * z;
+    const heightScale = heightM / Math.sqrt(x * x + y * y + normalZ * normalZ);
+    result.x = x + x * heightScale;
+    result.y = y + y * heightScale;
+    result.z = z + normalZ * heightScale;
+    return result;
+  }
+
   return Object.freeze({
     id: WGS84_LOCAL_FRAME_ID,
     anchorWgs84: Object.freeze({ longitudeDeg, latitudeDeg, ellipsoidHeightM }),
     geographicToEnu,
     enuToGeographic,
     groundToGeographic,
+    groundToCartesian,
   });
 }

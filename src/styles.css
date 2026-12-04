@@ -417,3 +417,7 @@ body.is-map-picking :is(.scenario-panel,.location-lockup,.mode-rail,.bottom-dock
 .building-inspector-details dd { margin: 0; overflow-wrap: anywhere; }
 .building-inspector-details a { color: var(--cyan); }
 .building-inspector-select select:focus-visible, #inspectPilotBuildings:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+.water-display-legend { display: flex; align-items: center; gap: 7px; margin-top: 6px; color: #c7d8d6; font: 10px/1.4 var(--mono); }
+.water-display-legend[data-mode="depth"]::before { content: ""; width: 24px; height: 4px; flex: 0 0 24px; background: linear-gradient(90deg, #45c7f4, #008ac5); }
+.water-display-legend[data-mode="extent"]::before { content: ""; width: 8px; height: 8px; flex: 0 0 8px; background: #37dbca; }

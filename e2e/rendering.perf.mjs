@@ -110,6 +110,29 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
   const solverWaterForced = await forcedFrames(page, 120);
   await screenshot(page, info, "solver-water-" + info.project.name);
 
+  let cinematicWater = null;
+  if (process.env.URBAN_BENCH_CINEMATIC === "1") {
+    const control = page.locator("#waterFieldModeButton");
+    for (let attempt = 0; attempt < 6 && await control.textContent() !== "Field: Cinematic"; attempt++) {
+      await control.click();
+    }
+    await expect(control).toHaveText("Field: Cinematic");
+    await page.waitForFunction(() => {
+      const { primitives } = window.__urbanTwinRenderMetrics.scene;
+      for (let index = 0; index < primitives.length; index++) {
+        const primitive = primitives.get(index);
+        if (primitive.ready && primitive.appearance?.material?.type === "PilotCinematicWater") return true;
+      }
+      return false;
+    });
+    await expect(page.locator("#fallbackCanvas")).toBeHidden();
+    cinematicWater = {
+      appDriven: await appDrivenFrames(page, 5000),
+      forced: await forcedFrames(page, 120),
+    };
+    await screenshot(page, info, "cinematic-water-" + info.project.name);
+  }
+
   await page.locator("[data-mode='surface']").click();
   const shadowsRequested = process.env.URBAN_BENCH_SHADOWS === "1";
   if (shadowsRequested) {
@@ -138,6 +161,7 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
     flowTracers: tracerStatus,
     solverWaterAppDriven: solverWaterAnimated,
     solverWaterForced,
+    cinematicWater,
     streetForced: street,
     streetShadows,
     renderPassMainThread: await page.evaluate(() => window.__urbanTwinRenderMetrics.snapshot()),

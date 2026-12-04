@@ -35,3 +35,24 @@ test("WGS 84 ENU frame rejects invalid geographic and out-of-scope local coordin
   assert.throws(() => frame.geographicToEnu(0, Number.NaN), /Latitude must be a finite number/);
   assert.throws(() => frame.groundToGeographic(1_000_001, 0), /limited to positions/);
 });
+
+test("tracer ground projection writes exact ellipsoid-relative Cartesian positions into reusable storage", () => {
+  const semiMajorM = 6378137;
+  const flattening = 1 / 298.257223563;
+  const e2 = flattening * (2 - flattening);
+  const scratch = { x: NaN, y: NaN, z: NaN };
+  for (const [eastM, northM] of [[0, 0], [128, 128], [-128, 128], [500, -500], [-500, -500]]) {
+    for (const heightM of [0, 0.2, 4]) {
+      const { longitudeDeg, latitudeDeg } = frame.groundToGeographic(eastM, northM);
+      const lon = longitudeDeg * Math.PI / 180;
+      const lat = latitudeDeg * Math.PI / 180;
+      const radius = semiMajorM / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
+      const x = (radius + heightM) * Math.cos(lat) * Math.cos(lon);
+      const y = (radius + heightM) * Math.cos(lat) * Math.sin(lon);
+      const z = (radius * (1 - e2) + heightM) * Math.sin(lat);
+      assert.equal(frame.groundToCartesian(eastM, northM, heightM, scratch), scratch);
+      assert.ok(Math.hypot(scratch.x - x, scratch.y - y, scratch.z - z) < 1e-7);
+    }
+  }
+  assert.throws(() => frame.groundToCartesian(1_000_001, 0, 0, scratch), /limited to positions/);
+});

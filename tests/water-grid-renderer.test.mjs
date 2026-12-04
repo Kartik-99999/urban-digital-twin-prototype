@@ -347,3 +347,25 @@ test("diverging delta color mapping and primitive delta mode distinguish depth g
   assert.equal(renderer.fieldMode, "depth");
   renderer.destroy();
 });
+
+test("analytical extent uses the result's reporting threshold and leaves dry cells clear", async () => {
+  const { availableWaterFieldModes, waterResultCellColorBytes } = await import("../src/water-grid-renderer.js");
+  const result = {
+    frames: [{ waterDepthM: [0, 0.049, 0.05, 0.2] }],
+    statistics: { maximumWaterDepthM: 0.2 },
+    fields: { waterDepth: { reportingThresholdM: 0.05 }, velocity: { available: false } },
+  };
+  assert.deepEqual(availableWaterFieldModes(result), ["depth", "extent"]);
+  assert.equal(waterResultCellColorBytes(result, 0, 0, "extent"), null);
+  assert.equal(waterResultCellColorBytes(result, 0, 1, "extent"), null);
+  assert.deepEqual(waterResultCellColorBytes(result, 0, 2, "extent"), waterResultCellColorBytes(result, 0, 3, "extent"));
+  assert.deepEqual(result.frames[0].waterDepthM, [0, 0.049, 0.05, 0.2]);
+});
+
+test("water controls expose comparison, flow and the 3D material only when supplied", async () => {
+  const { availableWaterFieldModes } = await import("../src/water-grid-renderer.js");
+  const result = { fields: { waterSurfaceStage: { available: true }, velocity: { available: true } } };
+  assert.deepEqual(availableWaterFieldModes(null, { cinematic: true, comparison: true }), ["depth"]);
+  assert.deepEqual(availableWaterFieldModes(result, { cinematic: true, comparison: true }),
+    ["depth", "stage", "delta", "flow", "cinematic"]);
+});
