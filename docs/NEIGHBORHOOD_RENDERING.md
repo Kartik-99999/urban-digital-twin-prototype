@@ -75,3 +75,18 @@ pavement vary their roughness as rain exposure rises, with analytic sky sheen
 using the existing material pass. The rain overlay and road finish also work
 with the canvas fallback. Standing water comes from the active simulation
 frame. [Buffered tracer measurements](../benchmarks/reports/buffered-tracer-m4.md)
+
+## Future building heights
+
+Use **Future** to pick an eligible synthetic building by its facade or roof,
+or select it by name. An amber outline marks selection and a cyan outline
+marks a live preview. Compare the original and proposed geometry at the
+same camera pose. The original massing is kept. Future owns a pickable
+architectural batch and uses per-asset vertical transforms with a fixed
+footprint. Leaving Future releases its temporary WebGL resources. The
+canvas fallback draws the matching height with simplified building faces
+and supports native selection and numeric editing.
+
+A Future proposal is visual-only. The editor pauses and hides the water
+timeline during editing. Returning to Water restores the original geometry
+and retains the run and frame. [Visual edit contract](VISUAL_EDIT_CONTRACT.md)

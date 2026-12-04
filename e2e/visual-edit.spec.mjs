@@ -19,12 +19,17 @@ async function pickFromScene(page) {
   const point = await page.evaluate(() => {
     const { scene } = window.__urbanTwinRenderMetrics;
     const rect = scene.canvas.getBoundingClientRect();
+    const candidates = [];
+    const target = { x: rect.left + rect.width * 0.47, y: rect.top + rect.height * 0.47 };
     for (let index = 0; index < 30; index++) {
       const id = `synthetic-building-${index}`;
       const point = window.__urbanTwinVisualBuildingEdit(id).roofPosition;
       if (!point || document.elementFromPoint(point.x, point.y) !== scene.canvas) continue;
+      candidates.push({ ...point, id, distance: Math.hypot(point.x - target.x, point.y - target.y) });
+    }
+    for (const point of candidates.sort((a, b) => a.distance - b.distance)) {
       const position = new window.Cesium.Cartesian2(point.x - rect.left, point.y - rect.top);
-      if (scene.pick(position)?.id === id) return { ...point, id };
+      if (scene.pick(position)?.id === point.id) return point;
     }
     return null;
   });
@@ -176,6 +181,7 @@ test("the 390 px canvas fallback supports keyboard editing and baseline comparis
   await expect(page.locator("#futureStatus")).toContainText("original city");
   await action(page, "Show proposal").click();
   await expect.poll(async () => (await editStatus(page)).heightM).toBe(48);
+  await screenshot(page, info, "10-mobile-edit-fallback");
   await editor(page).getByText("History, branches and files", { exact: true }).click();
   await page.getByLabel("New branch name").fill("Option 1");
   await action(page, "Fork branch").click();
@@ -183,6 +189,5 @@ test("the 390 px canvas fallback supports keyboard editing and baseline comparis
   await expect(duplicates).toHaveText(["Option 1 · branch-1", "Option 1 · branch-2"]);
   await expect(page.locator("#fallbackCanvas")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  await screenshot(page, info, "10-mobile-edit-fallback");
   expect(errors).toEqual([]);
 });
