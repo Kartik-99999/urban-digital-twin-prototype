@@ -26,6 +26,7 @@ import { createPilotSurfacePrimitive, createStreetscapeSurfaces } from "./materi
 import { RenderPassMetrics } from "./render-metrics.js";
 import { createSurfacePrimitive, paintSurfaceContext, positionSurfaceMarker } from "./surface-context-renderer.js";
 import { FlowTracers, resampleTrailInto } from "./flow-tracers.js";
+import { BufferedFlowTracers, supportsBufferedFlowTracers } from "./buffered-flow-tracers.js";
 import {
   nearestStreetEntrance,
   computeSurfaceWetness,
@@ -280,6 +281,7 @@ export class MapScene {
     this.velocityEntities = [];
     this.flowTracers = new FlowTracers();
     this.flowTracerCollection = null;
+    this.bufferedFlowTracers = null;
     this.flowTracerFrameHandle = null;
     this.flowTracerLastTimeMs = null;
     this.flowTracerFallbackTimeMs = 0;
@@ -366,10 +368,12 @@ export class MapScene {
       sceneMode: Cesium.SceneMode.SCENE3D,
     });
     const anchor = Cesium.Cartesian3.fromDegrees(STUDY.centerLon, STUDY.centerLat);
+    const webgl2 = Boolean(this.viewer.canvas.getContext("webgl2"));
+    this.useBufferedFlowTracers = supportsBufferedFlowTracers(Cesium, webgl2);
     this.waterGridPrimitive = new WaterGridPrimitive({
       Cesium,
       scene: this.viewer.scene,
-      upWC: this.viewer.canvas.getContext("webgl2") ? Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(anchor) : null,
+      upWC: webgl2 ? Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(anchor) : null,
       rectangleForCell: (grid, row, column) => {
         const bounds = waterCellLocalBounds(grid, row, column);
         return localRectangleToCesiumRectangle(bounds.westM, bounds.southM, bounds.eastM, bounds.northM);
@@ -1560,12 +1564,31 @@ export class MapScene {
 
   renderFlowTracers() {
     if (!this.viewer || this.fallbackVisible) return;
-    const Cesium = window.Cesium;
+    const scene = this.viewer.scene;
     if (!this.flowTracers.active) {
       if (this.flowTracerCollection) this.flowTracerCollection.show = false;
-      this.viewer.scene.requestRender();
+      scene.requestRender();
       return;
     }
+    if (this.useBufferedFlowTracers) {
+      if (!this.bufferedFlowTracers) {
+        this.bufferedFlowTracers = new BufferedFlowTracers(window.Cesium, {
+          frame: STUDY_FRAME,
+          count: this.flowTracers.settings.count,
+          trailPoints: this.flowTracers.settings.trailPoints,
+          color: window.Cesium.Color.fromCssColorString("#dffcff").withAlpha(0.7),
+        });
+        this.flowTracerCollection = scene.primitives.add(this.bufferedFlowTracers.collection);
+      }
+      this.bufferedFlowTracers.update(this.flowTracers.particles);
+    } else {
+      this.renderLegacyFlowTracers();
+    }
+    scene.requestRender();
+  }
+
+  renderLegacyFlowTracers() {
+    const Cesium = window.Cesium;
     const vertexCount = this.flowTracers.settings.trailPoints;
     if (!this.flowTracerCollection) {
       this.flowTracerCollection = this.viewer.scene.primitives.add(new Cesium.PolylineCollection());
@@ -1606,7 +1629,14 @@ export class MapScene {
       polyline.positions = scratch.positions;
       if (!polyline.show) polyline.show = true;
     }
-    this.viewer.scene.requestRender();
+  }
+
+  removeFlowTracerCollection() {
+    if (!this.flowTracerCollection) return;
+    this.viewer.scene.primitives.remove(this.flowTracerCollection);
+    this.flowTracerCollection = null;
+    this.bufferedFlowTracers = null;
+    this.flowTracerScratch = null;
   }
 
   startFlowTracerLoop() {
@@ -1937,6 +1967,7 @@ export class MapScene {
     this.currentExcavation = activeExcavation;
     this.fallbackExcavation = activeExcavation;
     this.fallbackVisible = true;
+    this.removeFlowTracerCollection();
     this.waterGridPrimitive?.setVisible(false);
     if (this.waterFieldMode === "cinematic") {
       this.waterFieldMode = "depth";
@@ -2376,6 +2407,7 @@ export class MapScene {
 
   destroy() {
     this.stopFlowTracerLoop();
+    this.removeFlowTracerCollection();
     if (this.decorativeTrafficTimer) {
       clearInterval(this.decorativeTrafficTimer);
       this.decorativeTrafficTimer = null;

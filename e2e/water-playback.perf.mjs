@@ -27,6 +27,7 @@ function summarize(values, key) {
     samples: sorted.length,
     [`median${unit}`]: at(0.5),
     [`p95${unit}`]: at(0.95),
+    ...(sorted.length >= 100 ? { [`p99${unit}`]: at(0.99) } : {}),
     [`max${unit}`]: sorted.at(-1),
     [`mean${unit}`]: duration / values.length,
     ...(key === "frameInterval" ? { effectiveFramesPerSecond: duration ? values.length * 1000 / duration : null } : {}),
@@ -64,8 +65,8 @@ function gcEvidence(events, { id, slowFrames }) {
   return { status: "captured", pauses, overlappingSlowFrames, slowFrameCount: slowFrames.length };
 }
 
-async function instrument(page, useGpuTimer) {
-  return page.evaluate(async (measureGpu) => {
+async function instrument(page, { measureGpu, measureUploads }) {
+  return page.evaluate(async ({ measureGpu, measureUploads }) => {
     const { MapScene } = await import("/src/map-scene.js");
     const { FlowTracers } = await import("/src/flow-tracers.js");
     const { WaterGridPrimitive } = await import("/src/water-grid-renderer.js");
@@ -92,6 +93,21 @@ async function instrument(page, useGpuTimer) {
     let samples = null;
     let computeOnly = false;
     let requestCount = 0;
+    let tracerUpdate = null;
+
+    if (measureUploads && gl) {
+      for (const method of ["bufferData", "bufferSubData"]) {
+        const original = gl[method];
+        gl[method] = function (...args) {
+          if (tracerUpdate) {
+            const data = args[method === "bufferData" ? 1 : 2];
+            tracerUpdate.calls++;
+            tracerUpdate.bytes += typeof data === "number" ? data : (data?.byteLength ?? 0);
+          }
+          return original.apply(this, args);
+        };
+      }
+    }
 
     function time(prototype, method, metric, skip) {
       const original = prototype[method];
@@ -114,7 +130,28 @@ async function instrument(page, useGpuTimer) {
     time(WaterGridPrimitive.prototype, "applyFrameIfReady", "waterAttributes");
     time(RainOverlay.prototype, "draw", "rainDraw");
     time(MapScene.prototype, "stepDecorativeTraffic", "trafficUpdate");
-    time(cesium.PolylineCollection.prototype, "update", "polylineCollectionUpdate");
+    for (const Collection of [cesium.PolylineCollection, cesium.BufferPolylineCollection]) {
+      if (!Collection) continue;
+      const update = Collection.prototype.update;
+      Collection.prototype.update = function (...args) {
+        if (!samples) return update.apply(this, args);
+        const isTracer = this === map.flowTracerCollection;
+        if (isTracer && measureUploads) tracerUpdate = { calls: 0, bytes: 0 };
+        const started = performance.now();
+        try {
+          return update.apply(this, args);
+        } finally {
+          const duration = performance.now() - started;
+          samples.polylineCollectionUpdate.push(duration);
+          if (isTracer) samples.tracerCollectionUpdate.push(duration);
+          if (tracerUpdate) {
+            samples.tracerUploadCalls.push(tracerUpdate.calls);
+            samples.tracerUploadBytes.push(tracerUpdate.bytes);
+            tracerUpdate = null;
+          }
+        }
+      };
+    }
 
     const requestRender = scene.requestRender;
     scene.requestRender = function (...args) {
@@ -152,7 +189,7 @@ async function instrument(page, useGpuTimer) {
         const raw = Object.fromEntries([
           "frameInterval", "renderCpu", "updateAndRenderCpu", "flowStep", "flowGeometry",
           "timelineSetFrame", "waterAttributes", "rainDraw", "trafficUpdate", "polylineCollectionUpdate",
-          "submittedCommands", "gpuElapsed",
+          "tracerCollectionUpdate", "tracerUploadCalls", "tracerUploadBytes", "submittedCommands", "gpuElapsed",
         ].map(key => [key, []]));
         samples = raw;
         requestCount = 0;
@@ -262,11 +299,13 @@ async function instrument(page, useGpuTimer) {
           resultRunId: map.result.run.runId,
           solverFrameCount: map.result.frames.length,
           tracerLimit: map.flowTracers.settings.count,
+          tracerBackend: map.flowTracerCollection instanceof cesium.PolylineCollection ? "legacy" : "buffered",
+          uploadInstrumentation: measureUploads,
           mappedFeatures: mappedLayer.geojson.features.length,
         };
       },
     };
-  }, useGpuTimer);
+  }, { measureGpu, measureUploads });
 }
 
 test("profile causal factors in the pinned mapped ANUGA scene", async ({ page, browser }, info) => {
@@ -300,7 +339,10 @@ test("profile causal factors in the pinned mapped ANUGA scene", async ({ page, b
     }
     return false;
   })).toBe(true);
-  await instrument(page, process.env.URBAN_WATER_PROFILE_GPU === "1");
+  await instrument(page, {
+    measureGpu: process.env.URBAN_WATER_PROFILE_GPU === "1",
+    measureUploads: process.env.URBAN_WATER_PROFILE_UPLOADS === "1",
+  });
 
   const requested = new Set((process.env.URBAN_WATER_PROFILE_CASES || "").split(",").filter(Boolean));
   const selected = requested.size ? cases.filter(candidate => requested.has(candidate.id)) : cases;
@@ -346,6 +388,8 @@ test("profile causal factors in the pinned mapped ANUGA scene", async ({ page, b
       renderCpuMs: metrics.renderCpu?.p95Ms,
       flowGeometryCpuMs: metrics.flowGeometry?.p95Ms,
       polylineCpuMs: metrics.polylineCollectionUpdate?.p95Ms,
+      tracerCollectionCpuMs: metrics.tracerCollectionUpdate?.p95Ms,
+      tracerUploadCalls: metrics.tracerUploadCalls?.medianMs,
       waterAttributeCpuMs: metrics.waterAttributes?.p95Ms,
       commandCountMedian: metrics.submittedCommands?.medianCount,
     })}`);
@@ -374,6 +418,7 @@ test("profile causal factors in the pinned mapped ANUGA scene", async ({ page, b
       cpu: "JavaScript wall-clock time including native calls, measured separately for each stage.",
       commands: "Cesium submitted command-list entries, not executed draw calls.",
       gpu: "Optional WebGL timer query around Cesium preRender/postRender. Unsupported or disjoint measurements are omitted.",
+      uploads: "Optional WebGL bufferData and bufferSubData calls during the tracer collection update, including allocations on rebuild.",
       timelines: "Pinned model result at a common initial wet frame. Advance at UI rates of 360 and 90 ms.",
       tileSource: "Transparent one-pixel fixture tiles. Same camera and solver run throughout.",
     },
