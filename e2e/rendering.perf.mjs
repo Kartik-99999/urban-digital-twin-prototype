@@ -61,6 +61,20 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
   await expect.poll(() => page.evaluate(() => window.__urbanTwinRenderMetrics?.totalPasses || 0)).toBeGreaterThan(2);
   await page.waitForFunction(() => window.__urbanTwinRenderMetrics.scene.globe.tilesLoaded);
 
+  let mapped = null;
+  if (process.env.URBAN_BENCH_MAPPED === "1") {
+    await page.locator("#importGeoJsonButton").click();
+    await page.locator("#reviewPilotBuildings").click();
+    await expect(page.locator("#addGeoJsonLayer")).toBeDisabled();
+    await page.locator("#geoJsonRightsConfirmed").check();
+    await page.locator("#addGeoJsonLayer").click();
+    await expect(page.locator("#geoJsonStatus")).toContainText("Added 51 visual features");
+    await page.locator("#cancelGeoJson").click();
+    await page.locator("#massingToggle").click();
+    mapped = await page.evaluate(() => window.__urbanTwinStreetObstacles());
+    expect(mapped).toMatchObject({ syntheticBuildingCount: 0, importedBuildingCount: 51 });
+  }
+
   const environment = await page.evaluate(() => {
     const scene = window.__urbanTwinRenderMetrics.scene;
     const gl = scene.canvas.getContext("webgl2") || scene.canvas.getContext("webgl");
@@ -97,9 +111,15 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
   await screenshot(page, info, "solver-water-" + info.project.name);
 
   await page.locator("[data-mode='surface']").click();
+  const shadowsRequested = process.env.URBAN_BENCH_SHADOWS === "1";
+  if (shadowsRequested) {
+    await page.getByRole("button", { name: "Street shadows" }).click();
+  }
   await page.locator("#streetMode").click();
   await expect.poll(() => page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
   await page.waitForTimeout(1500);
+  const streetShadows = await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.shadowMap.enabled);
+  expect(streetShadows).toBe(shadowsRequested);
   const street = await forcedFrames(page, 120);
   await screenshot(page, info, "street-" + info.project.name);
 
@@ -109,6 +129,7 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
   await saveJson(info, "rendering-" + info.project.name, {
     project: info.project.name,
     browser: browser.version(),
+    mapped,
     measuredAt: new Date().toISOString(),
     environment,
     method: "Intervals between consecutive Cesium postRender events. 'forced' requests a render each animation frame; 'app-driven' counts renders the flow-tracer loop requests during 5 s. Display refresh caps intervals at roughly 16.7 ms on a 60 Hz path. No GPU timer queries are used.",
@@ -118,6 +139,7 @@ test("measure aerial, solver-water and street rendering", async ({ page, browser
     solverWaterAppDriven: solverWaterAnimated,
     solverWaterForced,
     streetForced: street,
+    streetShadows,
     renderPassMainThread: await page.evaluate(() => window.__urbanTwinRenderMetrics.snapshot()),
     jsHeap: memory,
   });

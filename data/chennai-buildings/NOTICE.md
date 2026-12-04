@@ -16,3 +16,19 @@ cmp data/chennai-buildings/pantheon-buildings.geojson /tmp/chennai-buildings-rep
 ```
 
 The browser verifies the byte fingerprint before review and records a session-display attestation. After attestation the footprints are visual context and first-person street collision obstacles. Their reference-only declaration excludes them from excavation screening, water exposure and every calculation.
+
+## Building evidence sidecar
+
+The captured evidence dated 3 December 2026 combines the OpenStreetMap Map API 0.6 with the Overture Maps Foundation Buildings release `2026-11-18.0`. The exact-window Overture records identify OpenStreetMap contributors (51 records), Google Open Buildings (43 records), and Microsoft Global ML Building Footprints (8 records) as the original geometry inputs. OpenStreetMap and Microsoft's input are available under ODbL 1.0. Google Open Buildings is attributed under CC BY 4.0 for this release. The Overture Buildings database and the combined pilot evidence are distributed under ODbL 1.0. Google's open dataset enters through Overture's licensed release and is separate from the Google Maps Platform. [Overture Buildings attributions](https://docs.overturemaps.org/attribution/#buildings) · [Google Open Buildings](https://sites.research.google/gr/open-buildings/) · [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints)
+
+Of the 51 pinned target outlines, all have confident footprint associations and all have unknown metric heights. Two OSM floor counts carry their own source records. The wider extent also produced zero reported OSM or Overture metric heights. The sidecar and source extract preserve provider identifiers and acquisition metadata. Spatial matching uses a local WGS 84 tangent plane and overlap thresholds. An association result establishes candidate identity and provides no survey verification.
+
+Replay with Python and the pinned geometry library:
+
+```sh
+python3 -m pip install -r scripts/requirements-geography.txt
+python3 -I scripts/build-pilot-building-evidence.py --replay --output-dir /tmp/chennai-height-replay
+cmp data/chennai-buildings/pantheon-building-evidence.json /tmp/chennai-height-replay/pantheon-building-evidence.json
+```
+
+For a new, separately reviewable capture, install `overturemaps==2.1.1` on Python 3.11+ and substitute `--capture` with a fresh output directory. The bounded OSM query is live and can change. The Overture release remains pinned. Replay uses the distributed source extract and performs no network requests.

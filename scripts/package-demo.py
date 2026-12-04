@@ -19,6 +19,8 @@ def build(output):
         ROOT / "data/chennai-streets/NOTICE.md",
         ROOT / "data/chennai-buildings/pantheon-buildings.geojson",
         ROOT / "data/chennai-buildings/osm-versions.json",
+        ROOT / "data/chennai-buildings/pantheon-building-evidence.json",
+        ROOT / "data/chennai-buildings/pantheon-building-source-extract.json",
         ROOT / "data/chennai-buildings/NOTICE.md",
         # Precomputed ANUGA results on synthetic inputs; the catalogue fingerprints each file.
         *sorted((ROOT / "data/solver-results/anuga-pilot").glob("*.json")),

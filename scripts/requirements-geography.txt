@@ -1,0 +1,2 @@
+# Offline topology checks and deterministic sidecar reproduction.
+Shapely==2.0.7

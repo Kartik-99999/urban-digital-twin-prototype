@@ -84,3 +84,26 @@ test("building review rejects altered bytes", async () => {
   const { loadPilotBuildingLayer } = await import("../src/pilot-geography.js");
   await assert.rejects(loadPilotBuildingLayer(async () => new Response("{}")), /differs from its pinned SHA-256/);
 });
+
+test("pinned individual building evidence preserves unknown heights and excludes the same outlines from screening", async () => {
+  const { loadPilotBuildingReconstruction } = await import("../src/pilot-geography.js");
+  const record = await loadPilotBuildingReconstruction(readBundled);
+  assert.equal(record.buildingProvenanceById.size, 51);
+  assert.equal(record.heightCount, 0);
+  assert.equal(record.buildingProvenanceById.get("way/1108157142").levels, 3);
+  assert.equal(record.buildingProvenanceById.get("way/1108157142").levelsSource.featureId, "way/1108157142");
+  assert.equal(record.buildingProvenanceById.get("way/1108157143").levels, 4);
+  assert.ok([...record.buildingProvenanceById.values()].every(entry => entry.heightM === null));
+  assert.equal(record.metadata.contentClass, GEOGRAPHIC_REFERENCE_ONLY);
+  assert.match(record.metadata.attribution, /Overture Maps Foundation/);
+  const reviewed = attestGeoJsonImportForSession(record, { authorized: true });
+  const screen = screenExcavationWithContext({ x: 0, y: 0, widthM: 200, lengthM: 200, depthM: 2 }, { reviewedImports: [reviewed] });
+  assert.equal(screen.importedLayerOverlaps.length, 0);
+});
+
+test("bundled buildings reject tampered height evidence independently of the footprint pin", async () => {
+  const { loadPilotBuildingReconstruction } = await import("../src/pilot-geography.js");
+  await assert.rejects(loadPilotBuildingReconstruction(url =>
+    url.pathname.endsWith("pantheon-building-evidence.json") ? new Response("{}") : readBundled(url)),
+  /building evidence file differs from its pinned SHA-256/);
+});
