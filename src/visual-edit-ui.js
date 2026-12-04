@@ -47,7 +47,9 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     }
     branchPicker.value = activeBranchId;
     assetPicker.value = selectedId ?? "";
-    get("Identity").textContent = asset ? `${asset.id} · ${activeBranchId}` : activeBranchId;
+    get("Identity").textContent = asset
+      ? `${asset.id} · ${activeBranchId} · ${asset.widthM} × ${asset.lengthM} m footprint`
+      : activeBranchId;
     get("Inspector").hidden = !asset;
     if (asset) {
       get("Original").textContent = heightLabel(asset.heightM);

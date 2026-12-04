@@ -60,6 +60,7 @@ test("Future edits geometry reversibly and saves isolated branches and portable 
   await enterFuture(page);
   const assetId = await pickFromScene(page);
   const original = Number.parseFloat(await page.locator("#futureOriginal").textContent());
+  await expect(page.locator("#futureIdentity")).toHaveText(/synthetic-building-\d+ · branch-1 · \d+ × \d+ m footprint/);
   await expect(page.locator("#futureScope")).toContainText("Proposal impacts are unevaluated");
   await settledScreenshot(page, info, "02-building-inspector");
 
