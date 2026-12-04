@@ -85,16 +85,27 @@ The exact 80.2638–80.2662° E, 13.0738–13.0762° N window contains 81 finite
 cell centres in a 9 × 9 crop. The unresampled surface values span 1.00–14.40 m
 EGM2008. The coordinates select the geographical footprint window. The
 hydraulic lattice remains the separately declared synthetic 32 × 32 grid.
-The experiment keeps the source tile local and ships no geographic raster.
+The source GeoTIFF stays local. The app and demo include the 81 unresampled samples in a fingerprinted JSON crop with the adapted-product credit and liability notice. [Data and attribution](../data/chennai-surface/NOTICE.md)
 
 Run from the repository root with Pillow 11.3.0 available:
 
 ```sh
 curl --fail --location --output /tmp/chennai-glo30.tif \
   https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N13_00_E080_00_DEM/Copernicus_DSM_COG_10_N13_00_E080_00_DEM.tif
-python3 scripts/check-pilot-surface-elevation.py /tmp/chennai-glo30.tif
+python3 scripts/check-pilot-surface-elevation.py /tmp/chennai-glo30.tif --check-context data/chennai-surface/pantheon-glo30.json
 ```
 
 The script verifies the original raster hash and outputs the native crop hash
 `b3d19182eedcec20621e86114cf4f89f2c1b83618f4d0fb599949dec86e0b5b8`, pixel
 bounds and datum. There is no resampling or conversion to ellipsoidal height.
+
+A later HTTP range read verified the official Open Buildings 2023 candidate in
+the EPSG:32644 Chennai window. The 523 × 533 extent had 278,759 finite heights
+from 0 to 18.5 m relative to local ground. The 0.5 m cell spacing accompanies
+about 4 m effective resolution. All 51 pinned footprints intersect the window.
+At an illustrative model-presence cutoff of 0.5, four footprints lacked any
+sample with both positive estimated height and presence above the cutoff.
+Twenty-three had fewer than half of their sample centres above it. This
+cutoff has no local calibration, and the project has no surveyed check of
+this year's height estimates. The app retains the 51 flat factual footprints.
+[Provider dataset and reuse terms](https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_Research_open-buildings-temporal_v1)
