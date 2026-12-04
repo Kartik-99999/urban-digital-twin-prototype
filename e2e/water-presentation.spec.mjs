@@ -93,8 +93,12 @@ test("mobile canvas fallback retains analytical fields and comparison controls",
   await page.evaluate(() => {
     const context = document.querySelector("#fallbackCanvas").getContext("2d");
     let segments = 0;
-    const { beginPath, lineTo, stroke } = context;
+    const { beginPath, lineTo, setTransform, stroke } = context;
     window.headedFlowPaths = 0;
+    context.setTransform = function (...transform) {
+      window.headedFlowPaths = 0;
+      return setTransform.apply(this, transform);
+    };
     context.beginPath = function () {
       segments = 0;
       return beginPath.call(this);
@@ -104,12 +108,17 @@ test("mobile canvas fallback retains analytical fields and comparison controls",
       return lineTo.call(this, x, y);
     };
     context.stroke = function () {
-      if (this.lineWidth === 1.4 && segments === 3) window.headedFlowPaths++;
+      if (Math.abs(this.lineWidth - 1.4) < 1e-4 && segments === 3) window.headedFlowPaths++;
       return stroke.call(this);
     };
   });
   await selectField(page, "Solver flow");
-  expect(await page.evaluate(() => window.headedFlowPaths)).toBeGreaterThan(0);
+  const { headed, expected } = await page.evaluate(() => ({
+    headed: window.headedFlowPaths,
+    expected: window.__urbanTwinFlowTracers().velocityArrows,
+  }));
+  expect(expected).toBeGreaterThan(0);
+  expect(headed).toBe(expected);
   await screenshot(page, info, "06-mobile-fallback-flow");
   expect(errors).toEqual([]);
 });
