@@ -1,0 +1,194 @@
+import { test, expect } from "@playwright/test";
+import { openScene, screenshot } from "./runtime.mjs";
+
+const editor = (page) => page.locator("#futurePanel");
+const assets = (page) => page.getByLabel("Synthetic building", { exact: true });
+const proposal = (page) => page.getByLabel("Proposed height (m)", { exact: true });
+const action = (page, name) => editor(page).getByRole("button", { name, exact: true });
+const mode = (page, view) => page.locator(`[data-mode="${view}"]`);
+const editStatus = (page) => page.evaluate(() => window.__urbanTwinVisualBuildingEdit());
+
+async function enterFuture(page) {
+  await mode(page, "future").click();
+  await expect(editor(page)).toBeVisible();
+  await expect(page.locator(".bottom-dock")).toBeHidden();
+}
+
+async function pickFromScene(page) {
+  await expect.poll(async () => (await editStatus(page)).ready).toBe(true);
+  const point = await page.evaluate(() => {
+    const { scene } = window.__urbanTwinRenderMetrics;
+    const rect = scene.canvas.getBoundingClientRect();
+    const candidates = [];
+    const target = { x: rect.left + rect.width * 0.47, y: rect.top + rect.height * 0.47 };
+    for (let index = 0; index < 30; index++) {
+      const id = `synthetic-building-${index}`;
+      const point = window.__urbanTwinVisualBuildingEdit(id).roofPosition;
+      if (!point || document.elementFromPoint(point.x, point.y) !== scene.canvas) continue;
+      candidates.push({ ...point, id, distance: Math.hypot(point.x - target.x, point.y - target.y) });
+    }
+    for (const point of candidates.sort((a, b) => a.distance - b.distance)) {
+      const position = new window.Cesium.Cartesian2(point.x - rect.left, point.y - rect.top);
+      if (scene.pick(position)?.id === point.id) return point;
+    }
+    return null;
+  });
+  expect(point).not.toBeNull();
+  await page.mouse.click(point.x, point.y);
+  await expect(assets(page)).toHaveValue(point.id);
+  return point.id;
+}
+
+async function settledScreenshot(page, info, name) {
+  await page.evaluate(async () => {
+    const { scene } = window.__urbanTwinRenderMetrics ?? {};
+    if (!scene) return;
+    for (let i = 0; i < 2; i++) {
+      await new Promise((resolve) => {
+        const remove = scene.postRender.addEventListener(() => { remove(); resolve(); });
+        scene.requestRender();
+      });
+    }
+  });
+  await screenshot(page, info, name);
+}
+
+test("Future edits geometry reversibly and saves isolated branches and portable history", async ({ page }, info) => {
+  const errors = await openScene(page, "cesium");
+  const beforeObstacles = await page.evaluate(() => window.__urbanTwinStreetObstacles());
+  await settledScreenshot(page, info, "01-original-city");
+  await enterFuture(page);
+  const assetId = await pickFromScene(page);
+  const original = Number.parseFloat(await page.locator("#futureOriginal").textContent());
+  await expect(page.locator("#futureIdentity")).toHaveText(/synthetic-building-\d+ · branch-1 · \d+ × \d+ m footprint/);
+  await expect(page.locator("#futureScope")).toContainText("Proposal impacts are unevaluated");
+  await settledScreenshot(page, info, "02-building-inspector");
+
+  await proposal(page).fill("54");
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(54);
+  await settledScreenshot(page, info, "03-height-preview");
+  await proposal(page).fill("600");
+  await expect(action(page, "Commit height")).toBeDisabled();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(original);
+  await action(page, "Cancel preview").click();
+  await expect(proposal(page)).toHaveValue(String(original));
+  await expect(proposal(page)).toHaveAttribute("aria-invalid", "false");
+  await proposal(page).fill("54");
+  await action(page, "Cancel preview").click();
+  await expect(proposal(page)).toHaveValue(String(original));
+
+  await proposal(page).fill("52");
+  await action(page, "Commit height").click();
+  await expect(page.locator("#futureCommitted")).toHaveText("52 m");
+  await settledScreenshot(page, info, "04-committed-proposal");
+  await action(page, "Undo").click();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(original);
+  await settledScreenshot(page, info, "05-undo");
+  await action(page, "Redo").click();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(52);
+  await settledScreenshot(page, info, "06-redo");
+  await action(page, "Show baseline").click();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(original);
+  await settledScreenshot(page, info, "07-compare-original");
+  await action(page, "Show proposal").click();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(52);
+
+  await editor(page).getByText("History, branches and files", { exact: true }).click();
+  await page.getByLabel("New branch name").fill("Shorter alternative");
+  await action(page, "Fork branch").click();
+  await action(page, "Undo").click();
+  await expect(page.locator("#futureCommitted")).toHaveText(`${original} m`);
+  await page.getByLabel("Branch", { exact: true }).selectOption({ label: "Option 1" });
+  await expect(page.locator("#futureCommitted")).toHaveText("52 m");
+  await action(page, "Save locally").click();
+  await expect(page.locator("#futureStatus")).toContainText("saved in this browser");
+  const [download] = await Promise.all([page.waitForEvent("download"), action(page, "Export edits").click()]);
+  const artifactPath = info.outputPath("visual-edits-v1.json");
+  await download.saveAs(artifactPath);
+
+  await page.reload();
+  await enterFuture(page);
+  await assets(page).selectOption(assetId);
+  await editor(page).getByText("History, branches and files", { exact: true }).click();
+  await action(page, "Restore local").click();
+  await expect(page.locator("#futureCommitted")).toHaveText("52 m");
+  await action(page, "Reset to baseline").click();
+  await expect(page.locator("#futureCommitted")).toHaveText(`${original} m`);
+  await page.locator("#futureFile").setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  await expect(page.locator("#futureCommitted")).toHaveText(`${original} m`);
+  await expect(page.locator("#futureStatus")).toContainText(/unsupported|fields|format/i);
+  await page.locator("#futureFile").setInputFiles(artifactPath);
+  await expect(page.locator("#futureStatus")).toContainText("Imported visual edits replayed");
+  await expect(page.locator("#futureCommitted")).toHaveText("52 m");
+
+  await mode(page, "surface").click();
+  await expect(editor(page)).toBeHidden();
+  expect(await page.evaluate(() => window.__urbanTwinStreetObstacles())).toEqual(beforeObstacles);
+  await page.locator("#streetMode").click();
+  await expect(page.locator("body")).toHaveClass(/is-street-mode/);
+  await settledScreenshot(page, info, "08-original-street");
+  expect(errors).toEqual([]);
+});
+
+test("Future keeps a pinned ANUGA probe and run identity on the original synthetic geometry", async ({ page }, info) => {
+  const errors = await openScene(page, "cesium");
+  await page.evaluate(() => history.replaceState(null, "", "/?renderMetrics=1&producer=solver"));
+  await page.reload();
+  await page.locator("#rainButton").click();
+  await page.locator("#runRain").click();
+  await expect(page.locator("#reportSolver")).toHaveAttribute("data-status", "ready");
+  await page.locator("#reportClose").click();
+  await expect(page.locator("#timelineTitle")).toHaveText(/^ANUGA 2D/);
+  const canvas = page.locator("#cesiumContainer .cesium-widget > canvas");
+  const bounds = await canvas.boundingBox();
+  const position = { x: bounds.width * 0.52, y: bounds.height * 0.52 };
+  const run = await page.locator("#runIdentifier").textContent();
+  const frame = await page.locator("#clockReadout").textContent();
+  await canvas.click({ position });
+  const field = page.locator("#fieldInspectReadout");
+  await expect(field).toContainText("Cell [");
+  const sample = await field.textContent();
+
+  await enterFuture(page);
+  await assets(page).selectOption("synthetic-building-0");
+  await proposal(page).fill("52");
+  await action(page, "Commit height").click();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(52);
+  await expect(field).toBeHidden();
+
+  await mode(page, "rainfall").click();
+  await expect(page.locator("#timelineTitle")).toHaveText(/^ANUGA 2D/);
+  await expect(page.locator("#modeNote")).toContainText("original synthetic geometry");
+  await expect(page.locator("#runIdentifier")).toHaveText(run);
+  await expect(page.locator("#clockReadout")).toHaveText(frame);
+  await canvas.click({ position });
+  await expect(field).toHaveText(sample);
+  await settledScreenshot(page, info, "09-original-scientific-water");
+  expect(errors).toEqual([]);
+});
+
+test("the 390 px canvas fallback supports keyboard editing and baseline comparison", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = await openScene(page, "fallback");
+  await enterFuture(page);
+  await assets(page).selectOption("synthetic-building-0");
+  await expect(assets(page)).toHaveValue("synthetic-building-0");
+  await proposal(page).fill("48");
+  await proposal(page).press("Tab");
+  await expect(action(page, "Commit height")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#futureCommitted")).toHaveText("48 m");
+  await action(page, "Show baseline").click();
+  await expect(page.locator("#futureStatus")).toContainText("original city");
+  await action(page, "Show proposal").click();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(48);
+  await screenshot(page, info, "10-mobile-edit-fallback");
+  await editor(page).getByText("History, branches and files", { exact: true }).click();
+  await page.getByLabel("New branch name").fill("Option 1");
+  await action(page, "Fork branch").click();
+  const duplicates = page.getByLabel("Branch", { exact: true }).locator("option");
+  await expect(duplicates).toHaveText(["Option 1 · branch-1", "Option 1 · branch-2"]);
+  await expect(page.locator("#fallbackCanvas")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(errors).toEqual([]);
+});

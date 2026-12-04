@@ -39,8 +39,8 @@ All ten were closed on `engineering/review-fixes-and-handover`; see `docs/HANDOV
 |---|---|---|---|---|
 | CPL-1 | SIM-1, SIM-2 | Synthetic SWMM network for the pilot inlets (junctions, conduits, outfall); whole-second ANUGA↔SWMM exchange; both ledgers; surcharge and overflow surfaced in the UI. | Ledgers close; refinement and stride studies recorded; `scientific.yml` job. | — |
 | CPL-2 | CPL-1 | Real drain network and inlets. | Same gates on real geometry; data register entry. | Written municipal authorization. |
-| EDIT-1 | — | Undo/redo over scenario edits (command log in `src/scenario.js`). | Every edit reversible; replay bundles unchanged. | — |
-| EDIT-2 | GEO-1 | Construct/demolish buildings and edit heights as scenario branches; obstacles and solver bed follow. | Branch manifests record edits; solver case key changes accordingly. | — |
+| EDIT-1 | — | Implemented height-only visual proposals with branch isolation, replay, comparison and local/portable checkpoints. [Visual edit contract](VISUAL_EDIT_CONTRACT.md) | Verify preview, commit, undo, redo, branch, restore and scientific isolation in WebGL and canvas. | — |
+| EDIT-2 | EDIT-1 | Add reversible synthetic construction or demolition. Update presentation colliders for footprint changes in supported views. | Validate footprints, domain boundaries and overlap. Verify undo, redo and independent branches. | Physical promotion needs a separately approved solver adapter. |
 | EDIT-3 | GEO-3 | Road, land-use, permeability, vegetation and terrain edits feeding the solver inputs. | Each edit changes the case key; ANUGA re-solves on demand. | — |
 | CAS-1 | CPL-1 | Extend the consequence graph to transport (SUMO), water supply (EPANET) and power, with evidence links. | No risk scores; each link cites a model output. | — |
 | DOC-1 | — | Tables, legends and symbol extraction from authorized drawings; CAD/GeoTIFF import. | Human review gate; nothing enters calculations unreviewed. | Authorized documents. |

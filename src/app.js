@@ -13,6 +13,7 @@ import { assessLayerPromotion } from "./data-promotion.js";
 import { excavationCenterline } from "./excavation-geometry.js";
 import { MapScene } from "./map-scene.js";
 import { initializeTerrainContext } from "./terrain-context-ui.js";
+import { initializeVisualEditUI } from "./visual-edit-ui.js";
 import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
@@ -140,6 +141,7 @@ const dialogs = {
 
 let scene;
 let terrainContextUi;
+let futureEditor;
 const rainOverlay = new RainOverlay($("#weatherCanvas"));
 let pendingGeoJsonImport = null;
 const buildingRecordsByLayer = new Map();
@@ -948,9 +950,14 @@ function loadHistoryRecord(record) {
 
 function updateMode(mode, options = {}) {
   if (state.isPicking) finishMapPick();
+  if (mode === "future") {
+    if (scene.streetMode) scene.exitStreetNavigation({ reason: "future", animate: false });
+    stopPlayback();
+  }
   state.mode = mode;
   document.querySelectorAll(".mode-button").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.mode === mode);
+    button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
   });
   const notes = {
     surface: scene.syntheticMassingVisible
@@ -959,13 +966,16 @@ function updateMode(mode, options = {}) {
     underground: "X-ray · diagram lines float above ground; depth is not to scale",
     terrain: "Elevation · synthetic 8 m grid; no surveyed DEM",
     rainfall: state.currentRunRecord?.renderResult
-      ? "Water · ANUGA 2D, synthetic inputs · rain decorative"
-      : "Water · synthetic depths are time-step sensitive; rain is decorative",
+      ? "Water · ANUGA 2D, original synthetic geometry · rain decorative"
+      : "Water · original synthetic geometry · time-step-sensitive depths · rain decorative",
+    future: "Future · visual proposals · hydraulic impacts unevaluated",
   };
   elements.modeNote.textContent = notes[mode];
   scene.setMode(mode);
   terrainContextUi?.setVisible(mode === "terrain");
-  $(".scenario-panel:not(.terrain-panel)").hidden = mode === "terrain";
+  document.body.classList.toggle("is-future-mode", mode === "future");
+  $("#scenarioControls").hidden = mode === "terrain" || mode === "future";
+  futureEditor?.setVisible(mode === "future");
   updateTerrainPresentation();
   $("#streetShadows").disabled = mode !== "surface" || !scene.syntheticMassingVisible;
   updateFieldModeButton();
@@ -1938,7 +1948,7 @@ function finishMapPick() {
 
 function startMapPick(purpose, instruction) {
   if (scene.streetMode) scene.exitStreetNavigation();
-  if (scene.sourcedSurfaceShown) updateMode("surface", { skipDialog: true });
+  if (scene.sourcedSurfaceShown || state.mode === "future") updateMode("surface", { skipDialog: true });
   state.pickPurpose = purpose;
   state.isPicking = true;
   state.trenchStart = null;
@@ -2002,6 +2012,7 @@ scene = new MapScene({
   grid,
   onPick: handleMapPick,
   onFieldInspect: renderFieldInspection,
+  onEditableBuildingPick: (id) => futureEditor?.selectBuilding(id),
   onBuildingInspect: (record) => {
     if (record) buildingInspector.show(record.featureId);
   },
@@ -2039,10 +2050,12 @@ scene = new MapScene({
   },
 });
 terrainContextUi = initializeTerrainContext(scene, $("#terrainPanel"), updateTerrainPresentation);
+futureEditor = initializeVisualEditUI($("#futurePanel"), { scene, downloadText });
 if (new URLSearchParams(location.search).get("renderMetrics") === "1") {
   // Read-only diagnostics for browser verification; exposes no mutable scene state.
   window.__urbanTwinFlowTracers = () => Object.freeze(scene.flowTracerStatus());
   window.__urbanTwinStreetObstacles = () => Object.freeze(scene.getStreetObstacleSummary());
+  window.__urbanTwinVisualBuildingEdit = (assetId) => Object.freeze(scene.getVisualBuildingEditStatus(assetId));
 }
 $("#streetMode").disabled = !scene.streetNavigationAvailable;
 $("#streetShadows").hidden = !scene.streetNavigationAvailable;
@@ -2606,8 +2619,9 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "2") updateMode("underground");
   if (event.key === "3") updateMode("terrain");
   if (event.key === "4") updateMode("rainfall");
+  if (event.key === "5" && !document.querySelector("dialog[open]")) updateMode("future");
   if (event.key.toLowerCase() === "e" && !dialogs.geoJson.open && !dialogs.documentReview.open && !dialogs.excavation.open && !dialogs.rainfall.open && !dialogs.report.open) {
-    if (scene.sourcedSurfaceShown) updateMode("surface", { skipDialog: true });
+    if (scene.sourcedSurfaceShown || state.mode === "future") updateMode("surface", { skipDialog: true });
     openDialog(dialogs.excavation);
   }
 

@@ -75,6 +75,9 @@ Project name remains undecided. These entries are proposed baselines and open ga
 | D-064 | Accepted for visual context | Render the pinned GLO-30 point crop as a selectable mesh with EGM2008 differences and an explicit scene clearance. | It supports horizontal context and preserves native samples without guessing an absolute conversion into Cesium or introducing a terrain-provider dependency. | Use independently measured vertical checks and approved, suitable data before considering any hydraulic terrain. |
 | D-065 | Accepted for view-only monsoon | Use model forcing metadata for visual rain and a deterministic wet-film response over elapsed model time. | Isolates surface finishes and local standing water while keeping browser replay reproducible. | Measure weather cost on more devices and consider separately tuned lighting. |
 
+| D-066 | Accepted for EDIT-1 | Keep a separate visual-edit workspace keyed to immutable synthetic asset and ENU geometry fingerprints. Replay height commands with a branch cursor and explicit lineage. | Supports portable, deterministic comparison and leaves the existing version-1 hydrology bundles and physics identity usable. | Treat scientific geometry promotion as a separate adapter with fresh verified results. |
+| D-067 | Accepted for EDIT-1 | Use a Future-only pickable architectural batch and per-edited-asset transforms. | The original city and collision records stay untouched. The full batch is compiled on entry. Repeated changes reuse one replacement per touched asset until mode exit. | Add governed geometry and scoped presentation collision changes before construction or demolition. |
+
 ## Decision rule
 
 Promote a proposed item to **Accepted** only after the user approves it or a low-risk implementation spike confirms the technical choice. Data-owner permissions and legal constraints are gates regardless of product preference. Record any reversal with the reason and affected datasets/scenarios.

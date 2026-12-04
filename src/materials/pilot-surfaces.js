@@ -184,12 +184,12 @@ export function buildSurfaceMesh(faces) {
   return { positions, normals, metres, colors, properties, indices };
 }
 
-export function createPilotSurfacePrimitive(Cesium, faces, modelMatrix, id) {
+function createPilotSurfaceGeometry(Cesium, faces) {
   const { positions, normals, metres, colors, properties, indices } = buildSurfaceMesh(faces);
   const attribute = (componentDatatype, componentsPerAttribute, values, normalize = false) =>
     new Cesium.GeometryAttribute({ componentDatatype, componentsPerAttribute, values, normalize });
   const { DOUBLE, FLOAT, UNSIGNED_BYTE } = Cesium.ComponentDatatype;
-  const geometry = new Cesium.Geometry({
+  return new Cesium.Geometry({
     attributes: {
       position: attribute(DOUBLE, 3, new Float64Array(positions)),
       normal: attribute(FLOAT, 3, new Float32Array(normals)),
@@ -201,6 +201,9 @@ export function createPilotSurfacePrimitive(Cesium, faces, modelMatrix, id) {
     primitiveType: Cesium.PrimitiveType.TRIANGLES,
     boundingSphere: Cesium.BoundingSphere.fromVertices(positions),
   });
+}
+
+function createPilotSurfaceAppearance(Cesium, modelMatrix) {
   const material = new Cesium.Material({
     translucent: false,
     fabric: {
@@ -214,13 +217,35 @@ export function createPilotSurfacePrimitive(Cesium, faces, modelMatrix, id) {
       source: materialSource,
     },
   });
-  const appearance = new Cesium.Appearance({
+  return new Cesium.Appearance({
     material, vertexShaderSource: vertexShader, fragmentShaderSource: fragmentShader,
     translucent: false, renderState: { depthTest: { enabled: true }, depthMask: true },
   });
+}
 
+export function createPilotSurfacePrimitive(Cesium, faces, modelMatrix, id) {
+  const geometry = createPilotSurfaceGeometry(Cesium, faces);
   return new Cesium.Primitive({
     geometryInstances: new Cesium.GeometryInstance({ id, geometry, modelMatrix }),
-    appearance, asynchronous: false, allowPicking: false, compressVertices: false,
+    appearance: createPilotSurfaceAppearance(Cesium, modelMatrix),
+    asynchronous: false, allowPicking: false, compressVertices: false,
+  });
+}
+
+export function createEditablePilotSurfaces(Cesium, buildings, modelMatrix) {
+  // Store ECEF vertices so replacements can be scaled around the pilot ENU frame
+  // with a primitive transform even if the viewer is configured for 3D only.
+  const geometryInstances = buildings.map(({ id, faces }) => (
+    Cesium.GeometryPipeline.transformToWorldCoordinates(new Cesium.GeometryInstance({
+      id,
+      geometry: createPilotSurfaceGeometry(Cesium, faces),
+      modelMatrix,
+      attributes: { show: new Cesium.ShowGeometryInstanceAttribute(true) },
+    }))
+  ));
+  return new Cesium.Primitive({
+    geometryInstances,
+    appearance: createPilotSurfaceAppearance(Cesium, modelMatrix),
+    asynchronous: false, compressVertices: false,
   });
 }

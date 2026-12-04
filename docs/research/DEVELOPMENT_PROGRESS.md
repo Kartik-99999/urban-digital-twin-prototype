@@ -1227,3 +1227,31 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   and `cesiumjs-spatial-math` from [CesiumGS 5f4792c](https://github.com/CesiumGS/cesiumjs-skills/tree/5f4792c09c4496f214ba9679cac6d7b3b014dcdd/skills).
   The skill installer fetched the reviewed Apache-2.0, text-only skill folders
   and their installed bytes matched the pin. The environment recognized both.
+
+## 4 December 2026 — Reversible height proposals
+
+- Started from merged main `8c1e3db`. Implemented a bounded, deterministic
+  height command history and distinct v1 visual-edit files. Import replays
+  every branch and checks baseline compatibility, data integrity and ancestor
+  fork cutoffs. Existing rainfall and drainage bundles retain their format.
+- Future supports 3D or canvas selection, numeric preview, cancellation,
+  commit, undo, redo, reset, branch forks, same-camera comparison,
+  local save/restore and portable exchange. It uses localized presentation
+  transforms for edits, with scoped resource cleanup on exit.
+- Separate specialists covered command architecture, interactive Cesium
+  rendering and geometry, the scientific boundary and independent review.
+  The review found a re-signed descendant artifact that could claim an
+  ancestor edit beyond its parent's cutoff. A red-then-green regression now
+  rejects it. UI fixes distinguish branches sharing a name, make invalid
+  heights cancellable and serialize file actions.
+- Reused the installed Cesium primitives, interaction and spatial-math skills,
+  the urban GIS and Cesium GPU skills, and Playwright. The official interactive
+  Playwright skill requires a persistent JS REPL. The repository already
+  provides a pinned Playwright runner. Created and applied the local
+  `urban-visual-edit-replay` skill with the skill creator.
+- No solver-side or factual geometry changes. The pinned ANUGA browser probe
+  stays identical at the same run and frame after an edit. [Editor contract](../VISUAL_EDIT_CONTRACT.md)
+- Recorded three Apple M4 edit runs and three matched before/after mapped
+  rendering runs. The single-building warm preview reuses its existing
+  replacement and retains steady comparison p95 below 19 ms on this fixture.
+  [Measurements and commands](../../benchmarks/reports/visual-edit-m4.md)
