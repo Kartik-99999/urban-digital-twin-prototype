@@ -44,7 +44,7 @@ import {
 } from "./document-review.js";
 import { initializePageGeoreferencingUI } from "./page-georeferencing-ui.js";
 import { formatIndiaLocalTime } from "./environment-cycle.js";
-import { RainOverlay, rainfallIntensityMmHr } from "./weather-effects.js";
+import { RainOverlay, rainfallIntensityMmHr, rainfallSurfaceExposureMmHr } from "./weather-effects.js";
 import { PLAYBACK_SPEED_OPTIONS, playbackIntervalMs } from "./pilot-streetscape.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -976,6 +976,7 @@ function updateMode(mode, options = {}) {
 
 function updateTerrainPresentation() {
   $("#streetMode").disabled = !scene.streetNavigationAvailable || scene.sourcedSurfaceShown;
+  document.body.classList.toggle("is-sourced-terrain", scene.sourcedSurfaceShown);
   if (state.mode === "terrain") {
     elements.modeNote.textContent = scene.sourcedSurfaceShown
       ? "Copernicus surface · relative display · visual context only"
@@ -984,18 +985,27 @@ function updateTerrainPresentation() {
 }
 
 function updateRainOverlay(frameIndex) {
+  const active = state.mode === "rainfall";
   const rainfall = state.currentRunRecord?.manifest?.inputs?.rainfall;
   const frame = state.currentResult?.frames?.[frameIndex];
   let intensityMmHr = 0;
-  if (rainfall && frame) {
-    intensityMmHr = rainfallIntensityMmHr({
+  let exposureMmHr = 0;
+  if (active && rainfall && frame) {
+    const forcing = {
       totalMm: rainfall.total_mm,
       durationMinutes: rainfall.duration_hours * 60,
       weights: rainfall.hyetograph_interval_weights,
-    }, frame.minute);
+    };
+    intensityMmHr = rainfallIntensityMmHr(forcing, frame.minute);
+    exposureMmHr = rainfallSurfaceExposureMmHr(forcing, frame.minute);
   }
-  rainOverlay.setState({ active: state.mode === "rainfall", intensityMmHr });
-  scene?.setSurfaceWetness?.({ rainfallIntensityMmHr: intensityMmHr });
+  rainOverlay.setState({
+    active,
+    intensityMmHr,
+    cinematic: scene.waterFieldMode === "cinematic",
+    night: scene.environmentMode === "night",
+  });
+  scene.setSurfaceWetness({ rainfallIntensityMmHr: intensityMmHr, rainfallExposureMmHr: exposureMmHr });
 }
 
 function formatClock(minute) {
@@ -2025,6 +2035,7 @@ scene = new MapScene({
     button.setAttribute("aria-pressed", String(night));
     button.setAttribute("aria-label", night ? "Switch scene lighting to daytime" : "Switch scene lighting to nighttime");
     button.title = `View-only solar lighting · ${localTime} IST · ${night ? "switch to day" : "switch to night"}`;
+    if (scene) updateRainOverlay(Number(elements.timeSlider.value) || 0);
   },
 });
 terrainContextUi = initializeTerrainContext(scene, $("#terrainPanel"), updateTerrainPresentation);
@@ -2572,6 +2583,7 @@ $("#waterFieldModeButton").addEventListener("click", () => {
   const next = modes[(currentIndex + 1) % modes.length];
   scene.setWaterFieldMode(next);
   updateFieldModeButton();
+  updateRainOverlay(Number(elements.timeSlider.value) || 0);
 });
 $("#streetMode").addEventListener("click", () => {
   if (!scene.toggleStreetNavigation()) {
@@ -2603,6 +2615,7 @@ window.addEventListener("keydown", (event) => {
 
 window.addEventListener("beforeunload", () => {
   stopPlayback();
+  rainOverlay.destroy();
   clearDocumentReviewFiles();
   scene.destroy();
 });

@@ -108,7 +108,8 @@ body.is-street-mode .pilot-search-wrap { opacity: 0; visibility: hidden; pointer
 .terrain-panel details p { overflow-wrap: anywhere; }
 .terrain-ramp { height: 6px; border-radius: 2px; background: linear-gradient(90deg, rgb(35,92,81), rgb(107,155,127), rgb(234,198,134)); }
 .terrain-panel .terrain-range { margin-top: 3px; color: #bfd3c6; font: 9px var(--mono); }
-@media (max-width: 700px) { .terrain-panel { max-height: min(44vh, 23rem); } }
+body.is-sourced-terrain .bottom-dock { display: none; }
+@media (max-width: 700px) { .terrain-panel { max-height: min(42vh, 23rem); } }
 .panel-topline, .scenario-meta { display: flex; align-items: center; justify-content: space-between; color: #9ba59e; font: 8px var(--mono); letter-spacing: .1em; }
 .scenario-index { color: #828c86; }.scenario-index i { margin: 0 3px; color: var(--acid); font-style: normal; }
 .scenario-title-row { display: flex; align-items: center; justify-content: space-between; margin-top: 17px; }.scenario-type { color: #abb5ac; font: 8px var(--mono); letter-spacing: .13em; }.scenario-title-row h2 { margin: 5px 0 0; font: 500 18px var(--display); letter-spacing: -.04em; }.snapshot-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid rgba(221,239,221,.18); border-radius: 50%; color: var(--acid); font: 16px var(--sans); }

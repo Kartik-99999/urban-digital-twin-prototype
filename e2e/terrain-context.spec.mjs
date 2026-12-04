@@ -1,6 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { openScene, screenshot } from "./runtime.mjs";
 
+async function captureTerrain(page, info, name) {
+  await page.evaluate(async () => {
+    const { scene } = window.__urbanTwinRenderMetrics;
+    for (let frame = 0; frame < 2; frame++) {
+      await new Promise((resolve) => {
+        const stop = scene.postRender.addEventListener(() => { stop(); resolve(); });
+        scene.requestRender();
+      });
+    }
+  });
+  await screenshot(page, info, name);
+}
+
 test("3D terrain switches between analytical grid and Copernicus relief without replacing the globe provider", async ({ page }, info) => {
   const errors = await openScene(page, "cesium");
   await page.evaluate(() => {
@@ -13,7 +26,7 @@ test("3D terrain switches between analytical grid and Copernicus relief without 
   const source = page.getByLabel("Elevation source");
   await expect(source).toHaveValue("analytical");
   await expect(page.locator("#modeNote")).toContainText("synthetic 8 m analytical grid");
-  await screenshot(page, info, "synthetic-analytical-terrain");
+  await captureTerrain(page, info, "synthetic-analytical-terrain");
 
   await source.selectOption("copernicus");
   await expect(page.locator("#modeNote")).toContainText("relative display");
@@ -32,7 +45,7 @@ test("3D terrain switches between analytical grid and Copernicus relief without 
   await expect(page.locator("#terrainPanel")).toBeVisible();
   await expect(page.locator("#excavationDialog")).toBeHidden();
   await expect(page.locator("#fieldInspectReadout")).toBeHidden();
-  await screenshot(page, info, "copernicus-relative-surface");
+  await captureTerrain(page, info, "copernicus-relative-surface");
 
   await source.selectOption("analytical");
   await expect(page.locator("#terrainSourceDetails")).toBeHidden();

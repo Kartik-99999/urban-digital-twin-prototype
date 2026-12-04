@@ -837,13 +837,10 @@ export class MapScene {
     }
   }
 
-  setSurfaceWetness({ rainfallIntensityMmHr = 0 } = {}) {
+  setSurfaceWetness({ rainfallIntensityMmHr = 0, rainfallExposureMmHr = rainfallIntensityMmHr } = {}) {
     this.waterGridPrimitive?.setRainIntensity(rainfallIntensityMmHr);
     this.surfaceWetness = computeSurfaceWetness({
-      rainfallIntensityMmHr,
-      result: this.result,
-      frameIndex: this.frameIndex,
-      mode: this.mode,
+      rainfallIntensityMmHr: rainfallExposureMmHr,
     });
     if (this.viewer && !this.fallbackVisible && window.Cesium) {
       this.streetSurfacePrimitive.appearance.material.uniforms.wetness = this.surfaceWetness.wetness;
@@ -2034,7 +2031,10 @@ export class MapScene {
     const { scale, centerX, centerY } = this.fallbackProjectionMetrics(width, height);
     const project = (x, y, z = 0) => [centerX + (x - y) * scale * 1.12, centerY + (x + y) * scale * 0.43 - z * scale * 1.4];
     if (this.sourcedSurfaceShown) {
-      paintSurfaceContext(context, this.sourcedSurfaceMesh, project, toLocal, this.surfaceSampleIndex);
+      const verticalShift = width < 700 ? height * 0.13 : 0;
+      const projectRelief = (x, y, z) => [centerX + (x - y) * scale * 1.12,
+        centerY - verticalShift + (x + y) * scale * 0.43 - z * scale * 1.4];
+      paintSurfaceContext(context, this.sourcedSurfaceMesh, projectRelief, toLocal, this.surfaceSampleIndex);
       return;
     }
     const ground = [[-128, -128], [128, -128], [128, 128], [-128, 128]].map((point) => project(point[0], point[1]));
