@@ -6,3 +6,4 @@ data/chennai-streets/*.geojson -text
 data/chennai-buildings/*.geojson -text
 data/chennai-buildings/pantheon-building-evidence.json -text
 data/chennai-buildings/pantheon-building-source-extract.json -text
+data/chennai-surface/pantheon-glo30.json -text

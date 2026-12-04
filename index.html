@@ -91,6 +91,31 @@
           <div class="scenario-footer"><span class="branch-icon">⑂</span><span id="scenarioFooterText">Original city state preserved</span><button id="openHistory" class="history-button">History <i id="historyCount">0</i></button></div>
         </aside>
 
+        <aside class="scenario-panel terrain-panel" id="terrainPanel" aria-labelledby="terrainHeading" hidden>
+          <h2 id="terrainHeading">Terrain</h2>
+          <label for="terrainSource">Elevation source</label>
+          <select id="terrainSource">
+            <option value="analytical">Synthetic analytical grid</option>
+            <option value="copernicus">Copernicus surface context</option>
+          </select>
+          <p id="terrainStatus" role="status" hidden></p>
+          <section id="terrainSourceDetails" aria-label="Copernicus source details" hidden>
+            <p><b>Relative relief · visual context</b><br />9 × 9 native samples at 1 arc-second (about 30 m). The surface includes roofs and vegetation.</p>
+            <div class="terrain-ramp" aria-hidden="true"></div>
+            <p class="terrain-range" id="terrainRange"></p>
+            <label for="terrainSample">Inspect native sample</label>
+            <select id="terrainSample"></select>
+            <p id="terrainSampleReadout" aria-live="polite"></p>
+            <p id="terrainAttribution" class="terrain-credit"></p>
+            <details>
+              <summary>Dataset and rights</summary>
+              <p id="terrainDataset"></p>
+              <p id="terrainLiability"></p>
+              <a id="terrainLicense" target="_blank" rel="noreferrer">Copernicus dataset licence</a>
+            </details>
+          </section>
+        </aside>
+
         <div class="bottom-left-note"><span class="note-pip"></span> <span id="modeNote">Surface view · illustrative building massing</span></div>
 
         <section class="bottom-dock" aria-label="Simulation timeline">

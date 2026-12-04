@@ -98,6 +98,17 @@ body.is-street-mode .pilot-search-wrap { opacity: 0; visibility: hidden; pointer
 .cesium-error { position: absolute; z-index: 6; top: 72px; left: 50%; padding: 8px 12px; transform: translateX(-50%); border: 1px solid rgba(255,188,115,.38); border-radius: 4px; color: #ffd1a0; background: rgba(20,17,13,.92); font: 10px var(--mono); }
 
 .scenario-panel { position: absolute; z-index: 4; top: 144px; right: 22px; width: 365px; padding: 17px 18px 11px; border: 1px solid rgba(220,237,221,.18); border-radius: 6px; background: var(--panel); box-shadow: 0 14px 46px rgba(0,0,0,.24); backdrop-filter: blur(16px); }
+.terrain-panel { max-height: calc(100% - 264px); overflow-y: auto; }
+.terrain-panel h2 { margin: 0 0 12px; font-size: 18px; }
+.terrain-panel label { display: block; margin: 10px 0 4px; color: #b6c5bd; font: 10px var(--mono); }
+.terrain-panel select { width: 100%; padding: 6px; border: 1px solid #52655c; border-radius: 4px; background: #14221e; color: #e8eee8; font-size: 12px; }
+.terrain-panel p, .terrain-panel details { margin: 8px 0; font-size: 11px; line-height: 1.4; }
+.terrain-panel b, .terrain-panel a { color: var(--cyan); }
+.terrain-panel .terrain-credit { color: #aebdb5; font-size: 9px; }
+.terrain-panel details p { overflow-wrap: anywhere; }
+.terrain-ramp { height: 6px; border-radius: 2px; background: linear-gradient(90deg, rgb(35,92,81), rgb(107,155,127), rgb(234,198,134)); }
+.terrain-panel .terrain-range { margin-top: 3px; color: #bfd3c6; font: 9px var(--mono); }
+@media (max-width: 700px) { .terrain-panel { max-height: min(44vh, 23rem); } }
 .panel-topline, .scenario-meta { display: flex; align-items: center; justify-content: space-between; color: #9ba59e; font: 8px var(--mono); letter-spacing: .1em; }
 .scenario-index { color: #828c86; }.scenario-index i { margin: 0 3px; color: var(--acid); font-style: normal; }
 .scenario-title-row { display: flex; align-items: center; justify-content: space-between; margin-top: 17px; }.scenario-type { color: #abb5ac; font: 8px var(--mono); letter-spacing: .13em; }.scenario-title-row h2 { margin: 5px 0 0; font: 500 18px var(--display); letter-spacing: -.04em; }.snapshot-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid rgba(221,239,221,.18); border-radius: 50%; color: var(--acid); font: 16px var(--sans); }
