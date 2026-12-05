@@ -627,3 +627,26 @@ test("a grandchild cannot claim a discarded origin its direct parent never inher
   await assert.rejects(history.importArtifact(await resign(artifact)), /parent's inherited path/);
   assert.equal(await history.exportArtifact(), valid);
 });
+
+test("a detached command cannot acquire ancestry its origin branch never inherited", async () => {
+  const history = new VisualEditHistory(buildings());
+  history.previewConstruction(SITE);
+  history.commitPreview();
+  history.fork("Old sibling");
+  history.switchBranch("branch-1");
+  history.reset();
+  history.previewConstruction(OTHER_SITE);
+  history.commitPreview();
+  const parentId = history.fork("Parent after replacement");
+  setHeight(history, FIRST, 24);
+  history.fork("Grandchild");
+  history.switchBranch(parentId);
+  history.undo();
+  setHeight(history, FIRST, 25);
+
+  const valid = await history.exportArtifact();
+  const artifact = JSON.parse(valid);
+  artifact.branches[3].commands[0] = artifact.branches[1].commands[0];
+  await assert.rejects(history.importArtifact(await resign(artifact)), /origin fork path/);
+  assert.equal(await history.exportArtifact(), valid);
+});

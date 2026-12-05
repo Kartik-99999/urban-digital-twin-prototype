@@ -258,6 +258,15 @@ function validateBranchReplay(branches, baseline, version) {
   ]));
   for (const [id, { path }] of knownCommands) {
     const { originId, sequence } = parseCommandId(id);
+    const origin = branchById.get(originId);
+    const originFork = knownCommands.get(origin.forkedFrom?.headCommandId);
+    if (originFork) {
+      const ownCommandPrefix = commandId(originId, "");
+      const firstOwnIndex = path.findIndex((command) => command.startsWith(ownCommandPrefix));
+      const inheritedPath = path.slice(0, firstOwnIndex);
+      assert(inheritedPath.every((command, index) => command === originFork.path[index]),
+        "Visual edit command is outside its origin fork path.");
+    }
     // Replacing an unapplied suffix permanently drops its old IDs from the
     // origin. Any earlier ID still there was applied before this command.
     assert(retainedOriginCommands.get(originId).every((retained) =>
