@@ -1,4 +1,5 @@
 import { VISUAL_EDIT_LIMITS, VisualEditHistory } from "./visual-edit-history.js";
+import { CONSTRUCTION_GEOMETRY_LIMITS, normalizeConstructionGeometry } from "./visual-construction-geometry.js";
 
 const LOCAL_EDIT_KEY = "urban-visual-edit-workspace-v1";
 
@@ -6,8 +7,9 @@ function heightLabel(heightM) {
   return `${Number(heightM.toFixed(3))} m`;
 }
 
-function buildingLabel(asset) {
-  const number = Number(asset.id.slice("synthetic-building-".length)) + 1;
+function buildingLabel(id) {
+  if (id.startsWith("proposed-building-")) return `Proposal ${id.slice("proposed-building-".length)}`;
+  const number = Number(id.slice("synthetic-building-".length)) + 1;
   return `Building ${number}`;
 }
 
@@ -22,19 +24,34 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
   let selectedId = null;
   let comparing = false;
   let busy = false;
+  let constructing = false;
+  let invalidPlacement = null;
+  let constructionError = "";
+  const constructionInputs = {
+    eastM: get("East"), northM: get("North"), widthM: get("Width"), lengthM: get("Length"),
+    rotationDeg: get("Rotation"), heightM: get("NewHeight"),
+  };
+  const constructionDefaults = { eastM: "", northM: "", widthM: 12, lengthM: 16, rotationDeg: 0, heightM: 18 };
+  const { minimumDimensionM, maximumDimensionM, minimumHeightM, maximumHeightM } = CONSTRUCTION_GEOMETRY_LIMITS;
+  for (const input of [constructionInputs.widthM, constructionInputs.lengthM]) {
+    input.min = minimumDimensionM;
+    input.max = maximumDimensionM;
+  }
+  constructionInputs.rotationDeg.min = 0;
+  constructionInputs.rotationDeg.max = 359.99;
+  constructionInputs.heightM.min = minimumHeightM;
+  constructionInputs.heightM.max = maximumHeightM;
 
   heightInput.min = String(VISUAL_EDIT_LIMITS.minimumHeightM);
   heightInput.max = String(VISUAL_EDIT_LIMITS.maximumHeightM);
   get("BranchName").maxLength = VISUAL_EDIT_LIMITS.maxBranchNameChars;
-  assetPicker.append(new Option("Choose or select on the map", ""));
-  for (const asset of snapshot.baseline) {
-    assetPicker.append(new Option(buildingLabel(asset), asset.id));
-  }
 
   function render({ keepInput = false, message = "" } = {}) {
     snapshot = history.snapshot();
-    const { branches, activeBranchId, committedHeights, preview, commands, cursor } = snapshot;
-    const asset = snapshot.baseline.find((item) => item.id === selectedId);
+    const { branches, activeBranchId, committedHeights, preview, commands, cursor, proposedBuildings, constructionPreview } = snapshot;
+    const buildings = comparing ? snapshot.baseline : [...snapshot.baseline, ...proposedBuildings];
+    const asset = buildings.find((item) => item.id === selectedId);
+    if (!asset && !comparing) selectedId = null;
     const heightM = asset ? (committedHeights[asset.id] ?? asset.heightM) : null;
     const proposedHeightM = preview?.assetId === selectedId ? preview.heightM : heightM;
     const branchLabels = branches.map(({ id, name }) => (
@@ -46,12 +63,28 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
       branchPicker.replaceChildren(...branches.map(({ id }, index) => new Option(branchLabels[index], id)));
     }
     branchPicker.value = activeBranchId;
-    assetPicker.value = selectedId ?? "";
+    if (assetPicker.options.length !== buildings.length + 1
+        || buildings.some((building, index) => assetPicker.options[index + 1].value !== building.id)) {
+      assetPicker.replaceChildren(new Option("Choose or select on the map", ""),
+        ...buildings.map(({ id }) => new Option(buildingLabel(id), id)));
+    }
+    assetPicker.value = asset?.id ?? "";
+    get("Construct").setAttribute("aria-pressed", String(constructing));
+    get("Construction").hidden = !constructing;
+    get("BuildingPicker").hidden = constructing;
+    get("Build").disabled = !constructionPreview;
+    const placementStatus = get("ConstructionStatus");
+    placementStatus.dataset.invalid = String(Boolean(constructionError));
+    placementStatus.textContent = constructionError || (constructionPreview
+      ? "Footprint checks passed. Ready to commit this visual proposal."
+      : "Choose the centre of the proposed footprint.");
+    get("Identity").hidden = constructing;
     get("Identity").textContent = asset
       ? `${asset.id} · ${activeBranchId} · ${asset.widthM} × ${asset.lengthM} m footprint`
       : activeBranchId;
-    get("Inspector").hidden = !asset;
+    get("Inspector").hidden = !asset || constructing;
     if (asset) {
+      get("OriginalLabel").textContent = asset.id.startsWith("proposed-building-") ? "Construction height" : "Original height";
       get("Original").textContent = heightLabel(asset.heightM);
       get("Committed").textContent = heightLabel(heightM);
       const delta = proposedHeightM - asset.heightM;
@@ -64,16 +97,18 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     get("Cancel").disabled = !preview && !invalidInput;
     get("Undo").disabled = !snapshot.canUndo;
     get("Redo").disabled = !snapshot.canRedo;
-    get("Reset").disabled = cursor === 0 && !preview;
-    get("Compare").disabled = cursor === 0 && !preview && !comparing;
+    get("Reset").disabled = cursor === 0 && !preview && !constructionPreview;
+    get("Compare").disabled = constructing || (cursor === 0 && !preview && !comparing);
     get("Compare").textContent = comparing ? "Show proposal" : "Show baseline";
     get("Compare").setAttribute("aria-pressed", String(comparing));
 
     if (!keepInput) {
       get("History").replaceChildren(...commands.map((command, index) => {
         const entry = document.createElement("li");
-        const target = snapshot.baseline.find((item) => item.id === command.assetId);
-        entry.textContent = `${buildingLabel(target)} · ${heightLabel(command.previousHeightM)} → ${heightLabel(command.proposedHeightM)}`;
+        const name = buildingLabel(command.assetId);
+        entry.textContent = command.type === "construct-building"
+          ? `${name} · constructed · ${command.geometry.widthM} × ${command.geometry.lengthM} m · ${heightLabel(command.geometry.heightM)}`
+          : `${name} · ${heightLabel(command.previousHeightM)} → ${heightLabel(command.proposedHeightM)}`;
         const id = document.createElement("code");
         id.textContent = ` · ${command.id}`;
         entry.append(id);
@@ -85,16 +120,51 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     status.textContent = message || (comparing ? "Showing the original city"
       : preview ? `Live preview · ${heightLabel(preview.heightM)}`
         : cursor ? `Proposal · ${cursor} committed ${cursor === 1 ? "edit" : "edits"}`
-          : "Choose a building to begin a height proposal.");
+          : constructing ? "" : "Select a building or start construction.");
     if (!panel.hidden) {
-      scene.setVisualBuildingEdit({ selectedId, heights: comparing ? {} : committedHeights,
-        preview: comparing ? null : preview });
+      scene.setVisualBuildingEdit({
+        selectedId: constructing ? null : asset?.id, heights: comparing ? {} : committedHeights,
+        preview: comparing ? null : preview, proposedBuildings: comparing ? [] : proposedBuildings,
+        constructionPreview: constructionPreview ? { ...constructionPreview, valid: true } : invalidPlacement,
+        placementActive: constructing && !busy,
+      });
     }
+  }
+
+  function finishConstruction() {
+    constructing = false;
+    invalidPlacement = null;
+    constructionError = "";
+  }
+
+  function validatePlacement() {
+    if (!constructing || busy) return;
+    history.cancelPreview();
+    invalidPlacement = null;
+    constructionError = "";
+    if (constructionInputs.eastM.value && constructionInputs.northM.value) {
+      const candidate = Object.fromEntries(Object.entries(constructionInputs).map(([key, input]) => [key, input.valueAsNumber]));
+      try {
+        invalidPlacement = { ...normalizeConstructionGeometry(candidate), valid: false };
+        history.previewConstruction(candidate);
+      } catch (error) {
+        constructionError = error.message;
+      }
+    }
+    render({ keepInput: true });
+  }
+
+  function placeConstruction(point) {
+    if (!constructing || busy) return;
+    constructionInputs.eastM.value = String(Math.round(point.eastM * 100) / 100);
+    constructionInputs.northM.value = String(Math.round(point.northM * 100) / 100);
+    validatePlacement();
   }
 
   function selectBuilding(id) {
     if (panel.hidden || busy) return;
-    selectedId = snapshot.baseline.some((asset) => asset.id === id) ? id : null;
+    if (constructing) return;
+    selectedId = [...snapshot.baseline, ...(comparing ? [] : snapshot.proposedBuildings)].some((asset) => asset.id === id) ? id : null;
     history.cancelPreview();
     render();
   }
@@ -103,6 +173,7 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     if (busy) return;
     try {
       action();
+      finishConstruction();
       comparing = false;
       render({ message });
     } catch (error) {
@@ -129,6 +200,7 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
       const text = await action();
       if (!text) throw new Error("No locally saved visual edits were found.");
       await history.importArtifact(text);
+      finishConstruction();
       comparing = false;
       render({ message });
     });
@@ -140,6 +212,32 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
       status.textContent = message;
     });
   }
+
+  function cancelConstruction() {
+    history.cancelPreview();
+    finishConstruction();
+    render({ message: "Construction preview cancelled." });
+    get("Construct").focus();
+  }
+
+  get("Construct").addEventListener("click", () => {
+    if (constructing) {
+      cancelConstruction();
+      return;
+    }
+    comparing = false;
+    history.cancelPreview();
+    constructing = true;
+    for (const [key, input] of Object.entries(constructionInputs)) input.value = constructionDefaults[key];
+    render();
+    constructionInputs.eastM.focus();
+  });
+  for (const input of Object.values(constructionInputs)) input.addEventListener("input", validatePlacement);
+  get("CancelBuild").addEventListener("click", cancelConstruction);
+  get("Build").addEventListener("click", () => {
+    act(() => { selectedId = history.commitPreview().assetId; }, "Construction committed to this branch.");
+    if (!constructing) assetPicker.focus();
+  });
 
   assetPicker.addEventListener("change", () => selectBuilding(assetPicker.value));
   branchPicker.addEventListener("change", () => act(() => history.switchBranch(branchPicker.value), "Branch opened."));
@@ -179,7 +277,7 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     () => localStorage.getItem(LOCAL_EDIT_KEY), "Saved visual edits restored.",
   ));
   get("Export").addEventListener("click", () => store(
-    (text) => downloadText("urban-visual-edits-v1.json", text), "Visual edit file exported.",
+    (text) => downloadText(`urban-visual-edits-v${JSON.parse(text).version}.json`, text), "Visual edit file exported.",
   ));
   get("Import").addEventListener("click", () => get("File").click());
   get("File").addEventListener("change", (event) => {
@@ -193,12 +291,14 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
 
   return {
     selectBuilding,
+    placeConstruction,
     setVisible(visible) {
       const wasVisible = !panel.hidden;
       panel.hidden = !visible;
       if (visible && !wasVisible) render();
       if (wasVisible && !visible) {
         history.cancelPreview();
+        finishConstruction();
         comparing = false;
       }
     },

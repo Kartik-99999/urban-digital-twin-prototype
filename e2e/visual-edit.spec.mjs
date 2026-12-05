@@ -154,6 +154,10 @@ test("Future keeps a pinned ANUGA probe and run identity on the original synthet
   await proposal(page).fill("52");
   await action(page, "Commit height").click();
   await expect.poll(async () => (await editStatus(page)).heightM).toBe(52);
+  await action(page, "Construct building").click();
+  await setConstructionCentre(page, 0, 0);
+  await action(page, "Commit construction").click();
+  await expect(assets(page)).toHaveValue(/^proposed-building-/);
   await expect(field).toBeHidden();
 
   await mode(page, "rainfall").click();
@@ -188,6 +192,147 @@ test("the 390 px canvas fallback supports keyboard editing and baseline comparis
   await action(page, "Fork branch").click();
   const duplicates = page.getByLabel("Branch", { exact: true }).locator("option");
   await expect(duplicates).toHaveText(["Option 1 · branch-1", "Option 1 · branch-2"]);
+  await expect(page.locator("#fallbackCanvas")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(errors).toEqual([]);
+});
+
+const constructionInput = (page, label) => editor(page).getByRole("spinbutton", { name: label, exact: true });
+const constructionStatus = (page) => editor(page).locator("#futureConstructionStatus");
+
+async function setConstructionCentre(page, east, north) {
+  await constructionInput(page, "East (m)").fill(String(east));
+  await constructionInput(page, "North (m)").fill(String(north));
+}
+
+test("Future constructs a rotated building and replays portable proposals", async ({ page }, info) => {
+  const errors = await openScene(page, "cesium");
+  await enterFuture(page);
+  await expect.poll(async () => (await editStatus(page)).ready).toBe(true);
+  await settledScreenshot(page, info, "11-original-construction-camera");
+  await action(page, "Construct building").click();
+  await expect(constructionInput(page, "East (m)")).toBeFocused();
+  await settledScreenshot(page, info, "12-construction-tool");
+  const point = await page.evaluate(() => window.__urbanTwinConstructionGround(0, 0));
+  expect(point).not.toBeNull();
+  await page.mouse.click(point.x, point.y);
+  const east = await constructionInput(page, "East (m)").inputValue();
+  expect(east).not.toBe("");
+  expect(Math.abs(Number(east))).toBeLessThan(1);
+  await setConstructionCentre(page, 0, 0);
+  await constructionInput(page, "Rotation (°)").fill("35");
+  await expect(constructionStatus(page)).toContainText("Footprint checks passed");
+  await expect(action(page, "Show baseline")).toBeDisabled();
+  await expect.poll(async () => (await editStatus(page)).constructionPreviewReady).toBe(true);
+  await settledScreenshot(page, info, "13-valid-construction");
+
+  await setConstructionCentre(page, -112, -111);
+  await expect(constructionStatus(page)).toContainText(/overlap.*synthetic-building-0/i);
+  await expect(action(page, "Commit construction")).toBeDisabled();
+  await settledScreenshot(page, info, "14-overlap-rejection");
+  await setConstructionCentre(page, 125, 0);
+  await expect(constructionStatus(page)).toContainText(/bound|study/i);
+  await expect(action(page, "Commit construction")).toBeDisabled();
+  await action(page, "Cancel construction").click();
+  await expect(action(page, "Construct building")).toBeFocused();
+  expect((await editStatus(page)).constructionPreview).toBeNull();
+  await expect(assets(page).locator("option")).toHaveCount(31);
+
+  await action(page, "Construct building").click();
+  await setConstructionCentre(page, 0, 0);
+  await constructionInput(page, "Width (m)").fill("14");
+  await constructionInput(page, "Length (m)").fill("20");
+  await constructionInput(page, "Rotation (°)").fill("35");
+  await constructionInput(page, "Height (m)").fill("24");
+  await action(page, "Commit construction").click();
+  const assetId = await assets(page).inputValue();
+  expect(assetId).toMatch(/^proposed-building-/);
+  await expect(page.locator("#futureIdentity")).toContainText("14 × 20 m footprint");
+  await expect.poll(async () => (await editStatus(page)).ready).toBe(true);
+  const committed = await editStatus(page);
+  expect(committed).toMatchObject({ kind: "proposed", constructionCount: 1, constructionPreview: null });
+  await assets(page).selectOption("");
+  await page.mouse.click(committed.roofPosition.x, committed.roofPosition.y);
+  await expect(assets(page)).toHaveValue(assetId);
+  await settledScreenshot(page, info, "15-construction-committed");
+
+  await action(page, "Undo").click();
+  await expect(assets(page).locator("option")).toHaveCount(31);
+  expect((await editStatus(page)).constructionCount).toBe(0);
+  await settledScreenshot(page, info, "16-construction-undo");
+  await action(page, "Redo").click();
+  await assets(page).selectOption(assetId);
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(24);
+  await settledScreenshot(page, info, "17-construction-redo");
+  await proposal(page).fill("30");
+  await action(page, "Commit height").click();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(30);
+  await action(page, "Show baseline").click();
+  await expect(assets(page).locator("option")).toHaveCount(31);
+  await settledScreenshot(page, info, "18-compared-original");
+  await action(page, "Show proposal").click();
+  await expect.poll(async () => (await editStatus(page)).heightM).toBe(30);
+  await settledScreenshot(page, info, "19-compared-proposal");
+
+  await editor(page).getByText("History, branches and files").click();
+  await page.getByLabel("New branch name").fill("Alternative footprint");
+  await action(page, "Fork branch").click();
+  await action(page, "Undo").click();
+  await action(page, "Undo").click();
+  await expect(assets(page).locator("option")).toHaveCount(31);
+  await settledScreenshot(page, info, "20-independent-branch");
+  await page.getByLabel("Branch", { exact: true }).selectOption({ label: "Option 1" });
+  await assets(page).selectOption(assetId);
+  await expect(page.locator("#futureCommitted")).toHaveText("30 m");
+  await action(page, "Save locally").click();
+  await expect(page.locator("#futureStatus")).toContainText("saved in this browser");
+  const [download] = await Promise.all([page.waitForEvent("download"), action(page, "Export edits").click()]);
+  expect(download.suggestedFilename()).toBe("urban-visual-edits-v2.json");
+  const artifactPath = info.outputPath("construction-workspace-v2.json");
+  await download.saveAs(artifactPath);
+
+  await page.reload();
+  await enterFuture(page);
+  await editor(page).getByText("History, branches and files").click();
+  await action(page, "Restore local").click();
+  await assets(page).selectOption(assetId);
+  await expect(page.locator("#futureCommitted")).toHaveText("30 m");
+  await action(page, "Reset to baseline").click();
+  await expect(assets(page).locator("option")).toHaveCount(31);
+  await page.locator("#futureFile").setInputFiles(artifactPath);
+  await expect(page.locator("#futureStatus")).toContainText("Imported visual edits replayed");
+  await assets(page).selectOption(assetId);
+  await expect(page.locator("#futureCommitted")).toHaveText("30 m");
+  await page.getByLabel("Branch", { exact: true }).selectOption({ label: "Alternative footprint" });
+  await expect(assets(page).locator("option")).toHaveCount(31);
+  await action(page, "Redo").click();
+  await assets(page).selectOption(assetId);
+  await expect(page.locator("#futureCommitted")).toHaveText("24 m");
+  expect(errors).toEqual([]);
+});
+
+test("the 390 px fallback constructs and compares a building through keyboard controls", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = await openScene(page, "fallback");
+  await enterFuture(page);
+  await action(page, "Construct building").click();
+  const ground = await page.evaluate(() => window.__urbanTwinConstructionGround(0, 0));
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, ground)).toBe("fallbackCanvas");
+  await page.mouse.click(ground.x, ground.y);
+  const east = await constructionInput(page, "East (m)").inputValue();
+  expect(east).not.toBe("");
+  expect(Math.abs(Number(east))).toBeLessThan(1);
+  await setConstructionCentre(page, 0, 0);
+  await constructionInput(page, "Rotation (°)").fill("45");
+  await expect(constructionStatus(page)).toContainText("Footprint checks passed");
+  await screenshot(page, info, "21-mobile-construction");
+  await action(page, "Commit construction").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#futureCommitted")).toHaveText("18 m");
+  await action(page, "Show baseline").click();
+  await expect(assets(page).locator("option")).toHaveCount(31);
+  await action(page, "Show proposal").click();
+  await expect(page.locator("#futureCommitted")).toHaveText("18 m");
   await expect(page.locator("#fallbackCanvas")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   expect(errors).toEqual([]);

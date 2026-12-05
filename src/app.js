@@ -2013,6 +2013,7 @@ scene = new MapScene({
   onPick: handleMapPick,
   onFieldInspect: renderFieldInspection,
   onEditableBuildingPick: (id) => futureEditor?.selectBuilding(id),
+  onConstructionGroundPick: (point) => futureEditor?.placeConstruction(point),
   onBuildingInspect: (record) => {
     if (record) buildingInspector.show(record.featureId);
   },
@@ -2056,6 +2057,7 @@ if (new URLSearchParams(location.search).get("renderMetrics") === "1") {
   window.__urbanTwinFlowTracers = () => Object.freeze(scene.flowTracerStatus());
   window.__urbanTwinStreetObstacles = () => Object.freeze(scene.getStreetObstacleSummary());
   window.__urbanTwinVisualBuildingEdit = (assetId) => Object.freeze(scene.getVisualBuildingEditStatus(assetId));
+  window.__urbanTwinConstructionGround = (eastM, northM) => scene.getVisualConstructionGroundPosition(eastM, northM);
 }
 $("#streetMode").disabled = !scene.streetNavigationAvailable;
 $("#streetShadows").hidden = !scene.streetNavigationAvailable;

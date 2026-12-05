@@ -1,4 +1,4 @@
-# Visual building edit workspace v1
+# Visual building edit workspaces
 
 Open **Future** (key **5**) to select a synthetic building on the map or
 from the keyboard-accessible list. Height changes preview immediately.
@@ -6,6 +6,33 @@ from the keyboard-accessible list. Height changes preview immediately.
 committed height. **Undo**, **Redo**, **Reset to baseline**, **Fork branch**
 and the branch picker operate on the independent proposal. **Show baseline**
 compares the original geometry at the same camera position.
+
+**Construct building** accepts a ground click in Cesium or canvas, or precise
+local coordinates. Set the width, length, counterclockwise rotation and height.
+The preview distinguishes accepted geometry from bounded invalid placement.
+Commit selects the new building for inspection and height editing. Cancel,
+undo, redo, branch switches and comparison update the displayed geometry
+directly. Construction geometry appears in Future. Street exploration uses
+the original presentation colliders.
+
+## Construction geometry
+
+The rectangular construction payload has exactly `eastM`, `northM`,
+`widthM`, `lengthM`, `rotationDeg` and `heightM`. Positions are offsets in
+metres from the pilot WGS 84 ENU anchor at 80.265° E, 13.075° N. The floor lies
+at local Up = 0. At 0°, width runs east and length runs north. Positive rotation
+is counterclockwise about Up. Metre fields use centimetres and rotation uses
+centidegrees from 0 to 359.99°. Height is 4–60 m and footprint dimensions are
+0.01–256 m. Every rotated corner must lie inside the ±128 m study square.
+
+Placement tests all candidate and occupied rectangle axes against baseline
+synthetic buildings and proposals already applied on the branch. Edge and
+corner contact are accepted, with a 1 µm numerical tolerance for both
+intersection and containment. Overlap errors identify the conflicting asset.
+The mapped geographical context and roads are reference layers outside these
+building-footprint checks. The checks establish geometric placement only.
+Municipal permission, regulatory compliance and structural safety are outside
+the scope of the editor.
 
 ## Immutable baseline and replay
 
@@ -28,7 +55,15 @@ branch-scoped command ID, asset ID, expected previous height, new height,
 `classification: "synthetic"` and `modelImpact: "visual-only"`. Replay
 checks the expected previous height. Imports also check command identity
 and inherited lineage, including ancestors' fork cutoffs and each branch's
-redo suffix. The renderer receives only a height map and optional preview.
+redo suffix. Construction records a schema-2 `construct-building` command with the
+same branch-scoped ID structure, a derived `proposed-building-<branch>-<sequence>`
+asset ID, the canonical geometry, `classification: "proposed"` and
+`modelImpact: "visual-only"`. Height changes on an existing proposal use
+schema 2 and the proposed classification. The renderer receives proposals,
+height overrides and the bounded draft separately from the original assets.
+Undo removes a construction from the applied prefix. Redo restores the same
+identifier and dimensions. Each command is checked against the state at its
+original position, including in redo tails.
 
 ## Local save and portable exchange
 
@@ -41,7 +76,14 @@ results are outside the exported workspace.
 
 The JSON object has exactly `format`, `version`, `baselineFingerprint`,
 `activeBranchId`, `branches`, and `fingerprint`. The format tag is
-`urban-digital-twin-visual-edits`, version **1**. The separate baseline
+`urban-digital-twin-visual-edits`. Version **1** keeps its exact height-only
+schema and remains importable and exportable. The format upgrades to version
+**2** when any branch contains a construction or proposed-building height
+command, including an unapplied command. Legacy commands retain their original
+IDs and schema 1 in mixed-version workspaces. Import validates each original
+artifact in its declared version and restores the same branch cursors and
+lineage. No conversion of legacy commands or baseline fingerprint is needed.
+The separate baseline
 digest includes the eligible synthetic asset registry, coordinate frame, anchor
 and study extent. A canonical SHA‑256 covers the remaining payload.
 The digest detects mismatches and corruption. It carries no author
@@ -50,8 +92,7 @@ authentication.
 Limits are eight branches, forty commands per branch, forty-eight
 characters per branch name, and 256 Ki characters per artifact.
 Unsupported versions or changed baseline digests are rejected atomically.
-Migration for a future schema must explicitly convert both lineage and
-replay semantics. Rainfall and drainage continue to use their existing
+Rainfall and drainage continue to use their existing
 version-1 scenario bundles and IndexedDB history.
 
 ## Scientific boundary
@@ -64,7 +105,11 @@ reference data and the sourced Copernicus relief are independent. The
 existing result contract and physics-only case keys remain the interface
 to Astra.
 
-Supporting a future physical intervention requires a versioned geometry
-adapter and explicit model approval. Compute a new physics identity for
-changed inputs, reject stale outputs and verify the new run before showing
-consequences for the proposal.
+A future physical intervention needs an approved, versioned adapter. Its inputs
+must identify the baseline, applied branch head, source classification and local
+footprints. Its outputs must declare the validated obstruction class, any justified
+permeability and land-cover changes, the CRS/datum and the solver mesh or grid
+transformation. Hash approved physical inputs, source versions and adapter version
+into the physics identity. Invalidate incompatible results, run the appropriate
+solver and follow the existing simulation result contract before displaying
+proposal consequences. The current visual workspace supplies no adapter output.

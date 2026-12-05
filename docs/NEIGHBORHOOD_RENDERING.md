@@ -76,7 +76,7 @@ using the existing material pass. The rain overlay and road finish also work
 with the canvas fallback. Standing water comes from the active simulation
 frame. [Buffered tracer measurements](../benchmarks/reports/buffered-tracer-m4.md)
 
-## Future building heights
+## Future building proposals
 
 Use **Future** to pick an eligible synthetic building by its facade or roof,
 or select it by name. An amber outline marks selection and a cyan outline
@@ -86,6 +86,12 @@ architectural batch and uses per-asset vertical transforms with a fixed
 footprint. Leaving Future releases its temporary WebGL resources. The
 canvas fallback draws the matching height with simplified building faces
 and supports native selection and numeric editing.
+
+Construction uses the synthetic ENU ground plane in both renderers. The
+3D draft shows a translucent volume and footprint outline. Committed
+proposals reuse the procedural building materials. On mobile canvas,
+the city sits above the Future panel so a ground click can place the draft
+while the editing controls are open.
 
 A Future proposal is visual-only. The editor pauses and hides the water
 timeline during editing. Returning to Water restores the original geometry

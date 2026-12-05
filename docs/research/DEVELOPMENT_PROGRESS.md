@@ -1255,3 +1255,32 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   rendering runs. The single-building warm preview reuses its existing
   replacement and retains steady comparison p95 below 19 ms on this fixture.
   [Measurements and commands](../../benchmarks/reports/visual-edit-m4.md)
+
+## 5 December 2026 — Reversible construction
+
+- The construction branch started at EDIT-1 `ae3f1f7`. PR #11 merged at
+  `341e0b0` with the identical tree. Follow-up PR #12 targets main.
+- Future supports rectangular construction in Cesium and the mobile canvas.
+  The tool checks all rotated corners and actual synthetic building overlaps,
+  previews accepted and rejected placements, and uses a command-derived
+  identity for selection, height editing, undo, redo and branch replay.
+- Independent QA reproduced forged histories that removed an occupied
+  footprint or substituted a discarded ancestor. Import now checks ordered
+  replay paths against retained command and fork evidence. Review also found
+  that comparison discarded a construction draft. Comparison is available
+  after commit or explicit cancellation. Legacy height-only export remains
+  byte-compatible. [Workspace contract](../VISUAL_EDIT_CONTRACT.md)
+- Specialists covered computational geometry, history/replay, Cesium,
+  independent QA and scientific boundary verification. Applied the installed
+  Cesium interaction, spatial math and primitives skills, the urban replay and
+  GPU skills, and the pinned Playwright runner. Created and validated the
+  local `urban-construction-geometry` skill. No external skill download was
+  needed. [Previously reviewed Cesium revision](https://github.com/CesiumGS/cesiumjs-skills/tree/5f4792c09c4496f214ba9679cac6d7b3b014dcdd/skills)
+- Building proposals stay in Future. A browser test checks the same original
+  ANUGA run, time and numerical cell probe after construction. The physics-case
+  regression checks original case keys and grid fingerprints. Demolition,
+  bookmarks and an approved scientific geometry adapter remain follow-up work.
+- Captured native Chromium construction and mobile canvas journeys. Three
+  Apple M4 repetitions measured 17.8–18.2 ms p95 with four proposals, with
+  complete proposal primitive cleanup on exit.
+  [M4 measurements](../../benchmarks/reports/construction-m4.md)

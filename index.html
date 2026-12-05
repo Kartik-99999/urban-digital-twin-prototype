@@ -123,12 +123,33 @@
           <fieldset id="futureWorkspace" aria-label="Visual editing controls">
             <label for="futureBranch">Branch</label>
             <select id="futureBranch"></select>
-            <label for="futureAsset">Synthetic building</label>
-            <select id="futureAsset"></select>
+            <div class="future-actions">
+              <button type="button" id="futureConstruct" aria-pressed="false" aria-controls="futureConstruction">Construct building</button>
+            </div>
+            <section id="futureConstruction" aria-label="Building construction" hidden>
+              <p class="future-scope">Click the ground or enter a centre in local metres. Geometry checks establish footprint placement only. Planning approval and structural safety are outside this tool.</p>
+              <div class="future-construction-fields">
+                <label>East (m)<input id="futureEast" type="number" step="0.01" inputmode="decimal" aria-describedby="futureConstructionStatus" /></label>
+                <label>North (m)<input id="futureNorth" type="number" step="0.01" inputmode="decimal" aria-describedby="futureConstructionStatus" /></label>
+                <label>Width (m)<input id="futureWidth" type="number" step="0.01" inputmode="decimal" aria-describedby="futureConstructionStatus" /></label>
+                <label>Length (m)<input id="futureLength" type="number" step="0.01" inputmode="decimal" aria-describedby="futureConstructionStatus" /></label>
+                <label>Rotation (°)<input id="futureRotation" type="number" step="0.01" inputmode="decimal" aria-describedby="futureConstructionStatus" /></label>
+                <label>Height (m)<input id="futureNewHeight" type="number" step="0.01" inputmode="decimal" aria-describedby="futureConstructionStatus" /></label>
+              </div>
+              <p id="futureConstructionStatus" class="future-status" role="status"></p>
+              <div class="future-actions">
+                <button type="button" id="futureBuild" class="future-primary">Commit construction</button>
+                <button type="button" id="futureCancelBuild">Cancel construction</button>
+              </div>
+            </section>
+            <div id="futureBuildingPicker">
+              <label for="futureAsset">Synthetic building</label>
+              <select id="futureAsset"></select>
+            </div>
             <p id="futureIdentity" class="future-identity"></p>
             <div id="futureInspector" hidden>
               <dl class="future-measurements">
-                <div><dt>Original height</dt><dd id="futureOriginal"></dd></div>
+                <div><dt id="futureOriginalLabel">Original height</dt><dd id="futureOriginal"></dd></div>
                 <div><dt>Committed height</dt><dd id="futureCommitted"></dd></div>
                 <div><dt>Change</dt><dd id="futureDelta"></dd></div>
               </dl>

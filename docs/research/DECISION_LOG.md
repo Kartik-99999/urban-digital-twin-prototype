@@ -78,6 +78,9 @@ Project name remains undecided. These entries are proposed baselines and open ga
 | D-066 | Accepted for EDIT-1 | Keep a separate visual-edit workspace keyed to immutable synthetic asset and ENU geometry fingerprints. Replay height commands with a branch cursor and explicit lineage. | Supports portable, deterministic comparison and leaves the existing version-1 hydrology bundles and physics identity usable. | Treat scientific geometry promotion as a separate adapter with fresh verified results. |
 | D-067 | Accepted for EDIT-1 | Use a Future-only pickable architectural batch and per-edited-asset transforms. | The original city and collision records stay untouched. The full batch is compiled on entry. Repeated changes reuse one replacement per touched asset until mode exit. | Add governed geometry and scoped presentation collision changes before construction or demolition. |
 
+| D-068 | Accepted for EDIT-2A | Validate rectangular ENU footprints against deterministic synthetic occupancy and replay construction in workspace v2. | Command-derived IDs survive undo and forks. V1 retains its strict height-only format. Cesium and canvas share the synthetic placement coordinates. | Add demolition and any proposal-specific street collision through their own presentation paths. |
+| D-069 | Accepted for visual-only proposals | Keep geometrical placement outside the hydraulic interface. | Baseline ANUGA inputs, run IDs and excavation geometry are independent of proposed footprints. | An approved physical adapter needs obstruction and surface classifications, mesh/grid provenance and fresh verified runs. |
+
 ## Decision rule
 
 Promote a proposed item to **Accepted** only after the user approves it or a low-risk implementation spike confirms the technical choice. Data-owner permissions and legal constraints are gates regardless of product preference. Record any reversal with the reason and affected datasets/scenarios.
