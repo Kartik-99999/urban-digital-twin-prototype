@@ -2112,7 +2112,9 @@ export class MapScene {
   fallbackProjectionMetrics(width, height) {
     const scale = Math.min(width / 575, height / 335) * 0.92 * this.zoomScale;
     const centerX = width * 0.49;
-    const centerY = height * 0.54;
+    // Future's mobile controls occupy the lower viewport. Keep the ground
+    // target above them for both construction picking and comparison.
+    const centerY = height * (width <= 700 && this.mode === "future" ? 0.37 : 0.54);
     return { scale, centerX, centerY };
   }
 

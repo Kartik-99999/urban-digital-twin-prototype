@@ -316,6 +316,12 @@ test("the 390 px fallback constructs and compares a building through keyboard co
   const errors = await openScene(page, "fallback");
   await enterFuture(page);
   await action(page, "Construct building").click();
+  const ground = await page.evaluate(() => window.__urbanTwinConstructionGround(0, 0));
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, ground)).toBe("fallbackCanvas");
+  await page.mouse.click(ground.x, ground.y);
+  const east = await constructionInput(page, "East (m)").inputValue();
+  expect(east).not.toBe("");
+  expect(Math.abs(Number(east))).toBeLessThan(1);
   await setConstructionCentre(page, 0, 0);
   await constructionInput(page, "Rotation (°)").fill("45");
   await expect(constructionStatus(page)).toContainText("Footprint checks passed");
