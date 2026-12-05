@@ -32,6 +32,7 @@ import {
   pickFutureBuilding,
   syntheticBuildingId,
   visualBuildingDimensions,
+  visualProposedBuildingDimensions,
   VisualBuildingEditRenderer,
 } from "./visual-edit-renderer.js";
 import {
@@ -234,6 +235,7 @@ export class MapScene {
     onFieldInspect = () => {},
     onBuildingInspect = () => {},
     onEditableBuildingPick = () => {},
+    onConstructionGroundPick = () => {},
     onStreetModeChange = () => {},
     onEnvironmentChange = () => {},
   }) {
@@ -245,7 +247,10 @@ export class MapScene {
     this.onFieldInspect = onFieldInspect;
     this.onBuildingInspect = onBuildingInspect;
     this.onEditableBuildingPick = onEditableBuildingPick;
-    this.visualBuildingEdit = { selectedId: null, heights: {}, preview: null };
+    this.onConstructionGroundPick = onConstructionGroundPick;
+    this.visualBuildingEdit = {
+      selectedId: null, heights: {}, preview: null, proposedBuildings: [], constructionPreview: null, placementActive: false,
+    };
     this.visualBuildingEditRenderer = null;
     this.buildingInspectionByEntity = new WeakMap();
     this.buildingInspection = null;
@@ -437,6 +442,7 @@ export class MapScene {
 
     const pilotModelMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(anchor);
     this.pilotModelMatrix = pilotModelMatrix;
+    this.pilotInverseModelMatrix = Cesium.Matrix4.inverseTransformation(pilotModelMatrix, new Cesium.Matrix4());
     this.addSyntheticRoads(pilotModelMatrix);
     this.addSyntheticBuildings(pilotModelMatrix);
     this.architecturePrimitive.shadows = Cesium.ShadowMode.CAST_ONLY;
@@ -944,7 +950,12 @@ export class MapScene {
     handler.setInputAction((movement) => {
       if (this.streetMode) return;
       if (!this.pickArmed && this.mode === "future") {
-        this.onEditableBuildingPick(this.visualBuildingEditRenderer?.pick(movement.position) ?? null);
+        if (this.visualBuildingEdit.placementActive) {
+          const position = this.pickConstructionGround(movement.position);
+          if (position) this.onConstructionGroundPick(position);
+        } else {
+          this.onEditableBuildingPick(this.visualBuildingEditRenderer?.pick(movement.position) ?? null);
+        }
         return;
       }
       if (!this.pickArmed && this.mode === "surface") {
@@ -1310,8 +1321,15 @@ export class MapScene {
     return this.syntheticMassingVisible;
   }
 
-  setVisualBuildingEdit({ selectedId = null, heights = {}, preview = null } = {}) {
-    this.visualBuildingEdit = { selectedId, heights, preview };
+  setVisualBuildingEdit({
+    selectedId = null,
+    heights = {},
+    preview = null,
+    proposedBuildings = [],
+    constructionPreview = null,
+    placementActive = false,
+  } = {}) {
+    this.visualBuildingEdit = { selectedId, heights, preview, proposedBuildings, constructionPreview, placementActive };
     if (this.mode !== "future") return;
     this.visualBuildingEditRenderer?.update(this.visualBuildingEdit);
     this.drawFallback();
@@ -1323,37 +1341,76 @@ export class MapScene {
   }
 
   getVisualBuildingEditStatus(assetId = this.visualBuildingEdit.selectedId) {
-    const { selectedId, preview } = this.visualBuildingEdit;
+    const { selectedId, preview, proposedBuildings, constructionPreview, placementActive } = this.visualBuildingEdit;
     const active = this.mode === "future";
     const renderer = this.visualBuildingEditRenderer;
     const building = this.buildings.find((_, index) => syntheticBuildingId(index) === assetId);
-    const dimensions = building ? visualBuildingDimensions(building, assetId, this.visualBuildingEdit) : null;
-    let roofPosition = null;
-    if (active && building && this.fallbackVisible) {
-      const rect = this.canvas.getBoundingClientRect();
-      const project = this.createFallbackProjection(this.fallbackProjectionMetrics(rect.width, rect.height));
-      const [x, y] = project(building.x, building.y, dimensions.heightM);
-      roofPosition = { x: rect.left + x, y: rect.top + y };
-    } else if (active && building && renderer?.batch.ready) {
-      const Cesium = window.Cesium;
-      const point = Cesium.Matrix4.multiplyByPoint(this.pilotModelMatrix,
-        new Cesium.Cartesian3(building.x, building.y, dimensions.heightM), new Cesium.Cartesian3());
-      const pixel = Cesium.SceneTransforms.worldToWindowCoordinates(this.viewer.scene, point);
-      const rect = this.viewer.canvas.getBoundingClientRect();
-      if (pixel) roofPosition = { x: rect.left + pixel.x, y: rect.top + pixel.y };
-    }
+    const proposal = proposedBuildings.find(({ id }) => id === assetId);
+    const dimensions = proposal
+      ? visualProposedBuildingDimensions(proposal, this.visualBuildingEdit)
+      : building ? visualBuildingDimensions(building, assetId, this.visualBuildingEdit) : null;
+    const ready = active && (this.fallbackVisible || Boolean(renderer?.batch.ready));
+    const roofPosition = ready && dimensions
+      ? this.visualEditClientPosition(proposal?.eastM ?? building.x, proposal?.northM ?? building.y, dimensions.heightM)
+      : null;
     const overlay = renderer?.replacements.get(assetId);
+    const construction = renderer?.constructions.get(assetId);
     return {
       active,
-      ready: active && (this.fallbackVisible || Boolean(renderer?.batch.ready && (!overlay?.show || overlay.ready))),
+      ready: ready && (!overlay?.show || overlay.ready) && (!proposal || this.fallbackVisible || Boolean(construction?.primitive.ready)),
       selectedId,
-      assetId: building ? assetId : null,
+      assetId: dimensions ? assetId : null,
+      kind: proposal ? "proposed" : building ? "synthetic" : null,
       ...dimensions,
       previewing: preview?.assetId === assetId,
       roofPosition,
       overlayCount: renderer?.overlayCount ?? 0,
+      constructionCount: active ? (renderer?.constructions.size ?? proposedBuildings.length) : 0,
+      constructionPreview: active && constructionPreview ? { ...constructionPreview } : null,
+      constructionPreviewReady: active && (this.fallbackVisible
+        ? Boolean(this.fallbackConstructionPreviewRendered)
+        : Boolean(renderer?.constructionGhost?.show && renderer.constructionGhost.ready)),
+      placementActive: active && placementActive,
       renderer: this.fallbackVisible ? "canvas" : "cesium",
     };
+  }
+
+  visualEditClientPosition(eastM, northM, upM) {
+    if (this.fallbackVisible) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const project = this.createFallbackProjection(this.fallbackProjectionMetrics(rect.width, rect.height));
+      const [x, y] = project(eastM, northM, upM);
+      return { x: rect.left + x, y: rect.top + y };
+    }
+    if (!this.viewer) return null;
+    const Cesium = window.Cesium;
+    const point = Cesium.Matrix4.multiplyByPoint(this.pilotModelMatrix,
+      new Cesium.Cartesian3(eastM, northM, upM), new Cesium.Cartesian3());
+    const pixel = Cesium.SceneTransforms.worldToWindowCoordinates(this.viewer.scene, point);
+    const rect = this.viewer.canvas.getBoundingClientRect();
+    return pixel ? { x: rect.left + pixel.x, y: rect.top + pixel.y } : null;
+  }
+
+  getVisualConstructionGroundPosition(eastM, northM) {
+    if (this.mode !== "future" || !Number.isFinite(eastM) || !Number.isFinite(northM)) return null;
+    return this.visualEditClientPosition(eastM, northM, 0);
+  }
+
+  pickConstructionGround(position) {
+    const Cesium = window.Cesium;
+    const ray = this.viewer.camera.getPickRay(position);
+    if (!ray) return null;
+    const origin = Cesium.Matrix4.multiplyByPoint(this.pilotInverseModelMatrix, ray.origin, new Cesium.Cartesian3());
+    const direction = Cesium.Matrix4.multiplyByPointAsVector(
+      this.pilotInverseModelMatrix, ray.direction, new Cesium.Cartesian3(),
+    );
+    // Match the rendered construction datum (pilot ENU up=0), including when
+    // another building under the pointer would intercept a depth-buffer pick.
+    if (direction.z >= -1e-8) return null;
+    const distance = -origin.z / direction.z;
+    if (!Number.isFinite(distance) || distance < 0) return null;
+    return { eastM: origin.x + distance * direction.x, northM: origin.y + distance * direction.y };
   }
 
   get sourcedSurfaceShown() {
@@ -2080,10 +2137,15 @@ export class MapScene {
   handleFallbackPick(event) {
     if (!this.fallbackVisible) return;
     if (!this.pickArmed && this.mode === "future") {
-      const rect = this.canvas.getBoundingClientRect();
-      const project = this.createFallbackProjection(this.fallbackProjectionMetrics(rect.width, rect.height));
-      this.onEditableBuildingPick(pickFutureBuilding(this.buildings, this.visualBuildingEdit, project,
-        event.clientX - rect.left, event.clientY - rect.top));
+      if (this.visualBuildingEdit.placementActive) {
+        const { x, y } = this.fallbackScreenToLocal(event.clientX, event.clientY);
+        this.onConstructionGroundPick({ eastM: x, northM: y });
+      } else {
+        const rect = this.canvas.getBoundingClientRect();
+        const project = this.createFallbackProjection(this.fallbackProjectionMetrics(rect.width, rect.height));
+        this.onEditableBuildingPick(pickFutureBuilding(this.buildings, this.visualBuildingEdit, project,
+          event.clientX - rect.left, event.clientY - rect.top));
+      }
       return;
     }
     const { x, y } = this.fallbackScreenToLocal(event.clientX, event.clientY);
@@ -2305,7 +2367,7 @@ export class MapScene {
     }
 
     if (this.mode === "future") {
-      paintFutureBuildings(context, this.buildings, this.visualBuildingEdit, project);
+      this.fallbackConstructionPreviewRendered = paintFutureBuildings(context, this.buildings, this.visualBuildingEdit, project);
     } else if (!this.syntheticMassingVisible) {
       // Generated massing hidden by the viewer; mapped footprints draw with the imported layers.
     } else if (this.mode === "surface" || this.mode === "rainfall") {
