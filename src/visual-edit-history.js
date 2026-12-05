@@ -233,8 +233,17 @@ function validateBranchReplay(branches, baseline, version) {
       commands,
     };
   });
+  const branchById = new Map(replayedBranches.map((branch) => [branch.id, branch]));
   for (const branch of replayedBranches) {
-    const head = knownCommands.get(branch.forkedFrom?.headCommandId);
+    const fork = branch.forkedFrom;
+    if (!fork?.headCommandId) continue;
+    const parent = branchById.get(fork.branchId);
+    const parentFork = knownCommands.get(parent.forkedFrom?.headCommandId);
+    if (parentFork && parseCommandId(fork.headCommandId).originId !== parent.id) {
+      assert(parentFork.path.includes(fork.headCommandId),
+        "Visual edit branch fork head is outside its parent's inherited path.");
+    }
+    const head = knownCommands.get(fork.headCommandId);
     if (!head) continue;
     const ownCommandPrefix = commandId(branch.id, "");
     const inherited = branch.commands.filter(({ id }) => !id.startsWith(ownCommandPrefix));

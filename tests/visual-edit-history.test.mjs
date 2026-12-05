@@ -606,3 +606,24 @@ test("a detached fork cannot omit an earlier construction still retained by its 
   await assert.rejects(history.importArtifact(await resign(artifact)), /retained origin prefix/);
   assert.equal(await history.exportArtifact(), valid);
 });
+
+test("a grandchild cannot claim a discarded origin its direct parent never inherited", async () => {
+  const history = new VisualEditHistory(buildings());
+  history.previewConstruction(SITE);
+  history.commitPreview();
+  history.fork("Old sibling");
+  history.switchBranch("branch-1");
+  history.reset();
+  history.previewConstruction(OTHER_SITE);
+  history.commitPreview();
+  history.fork("Parent after replacement");
+  history.fork("Grandchild");
+  const valid = await history.exportArtifact();
+  const artifact = JSON.parse(valid);
+  const sibling = artifact.branches[1];
+  const grandchild = artifact.branches[3];
+  grandchild.forkedFrom.headCommandId = sibling.commands[0].id;
+  grandchild.commands = sibling.commands;
+  await assert.rejects(history.importArtifact(await resign(artifact)), /parent's inherited path/);
+  assert.equal(await history.exportArtifact(), valid);
+});
