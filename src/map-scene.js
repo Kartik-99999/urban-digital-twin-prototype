@@ -1047,6 +1047,7 @@ export class MapScene {
     };
     if (this.viewer && !this.fallbackVisible) {
       const Cesium = window.Cesium;
+      const ellipsoidGround = this.viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider;
       const features = layer.geojson.features;
       const groupsByKey = new Map();
       const addToGroup = (feature, style, extruded, surfaceOnly) => {
@@ -1108,10 +1109,17 @@ export class MapScene {
             const topHeightM = reported ? reported.heightM : entity.properties.visual_top_height_m?.getValue(time);
             entity.polygon.height = baseHeightM;
             entity.polygon.extrudedHeight = topHeightM;
-            entity.polygon.heightReference = baseHeightM === 0
-              ? Cesium.HeightReference.CLAMP_TO_GROUND
-              : Cesium.HeightReference.RELATIVE_TO_GROUND;
-            entity.polygon.extrudedHeightReference = Cesium.HeightReference.RELATIVE_TO_GROUND;
+            if (ellipsoidGround) {
+              // The ellipsoid provider's ground height is exactly zero. A relative
+              // reference would sample the coarse globe mesh while tiles refine.
+              entity.polygon.heightReference = Cesium.HeightReference.NONE;
+              entity.polygon.extrudedHeightReference = Cesium.HeightReference.NONE;
+            } else {
+              entity.polygon.heightReference = baseHeightM === 0
+                ? Cesium.HeightReference.CLAMP_TO_GROUND
+                : Cesium.HeightReference.RELATIVE_TO_GROUND;
+              entity.polygon.extrudedHeightReference = Cesium.HeightReference.RELATIVE_TO_GROUND;
+            }
             entity.polygon.perPositionHeight = false;
             entity.polygon.material = Cesium.Color.fromCssColorString(group.style.color).withAlpha(group.style.fillAlpha);
             entity.polygon.outline = true;
