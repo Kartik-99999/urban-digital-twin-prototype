@@ -222,6 +222,7 @@ test("Future constructs a rotated building and replays portable proposals", asyn
   await setConstructionCentre(page, 0, 0);
   await constructionInput(page, "Rotation (°)").fill("35");
   await expect(constructionStatus(page)).toContainText("Footprint checks passed");
+  await expect(action(page, "Show baseline")).toBeDisabled();
   await expect.poll(async () => (await editStatus(page)).constructionPreviewReady).toBe(true);
   await settledScreenshot(page, info, "13-valid-construction");
 

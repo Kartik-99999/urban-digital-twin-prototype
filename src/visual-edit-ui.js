@@ -98,7 +98,7 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     get("Undo").disabled = !snapshot.canUndo;
     get("Redo").disabled = !snapshot.canRedo;
     get("Reset").disabled = cursor === 0 && !preview && !constructionPreview;
-    get("Compare").disabled = cursor === 0 && !preview && !constructionPreview && !comparing;
+    get("Compare").disabled = constructing || (cursor === 0 && !preview && !comparing);
     get("Compare").textContent = comparing ? "Show proposal" : "Show baseline";
     get("Compare").setAttribute("aria-pressed", String(comparing));
 
@@ -260,10 +260,6 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
   get("Redo").addEventListener("click", () => act(() => history.redo(), "Edit reapplied."));
   get("Reset").addEventListener("click", () => act(() => history.reset(), "Branch reset to the original geometry."));
   get("Compare").addEventListener("click", () => {
-    if (constructing) {
-      history.cancelPreview();
-      finishConstruction();
-    }
     comparing = !comparing;
     render();
   });
