@@ -1284,3 +1284,18 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   Apple M4 repetitions measured 17.8–18.2 ms p95 with four proposals, with
   complete proposal primitive cleanup on exit.
   [M4 measurements](../../benchmarks/reports/construction-m4.md)
+
+## 6 December 2026 — Mapped roof picking
+
+- Main `65cfcd1` hit the recurring first-roof timeout on hosted SwiftShader.
+  The cold fixture reproduced five first-click misses before the renderer fix.
+  Cesium, GPU and independent QA specialists traced and independently
+  confirmed a terrain height offset from coarse ellipsoid mesh triangles.
+  Ready roof draw commands were displaced while the globe refined. The
+  synthetic fixture's fixed camera and projected click location were stable.
+- Imported extrusions on the ellipsoid provider now use its exact zero
+  ground height as the display reference. True terrain providers keep
+  terrain-relative references. The browser test waits for geometry and a
+  normal camera frame before the roof clicks. It checks the separate
+  ground-classified footprint after globe tile readiness. Analytical
+  water and excavation picks remain covered. [Failed main run](https://github.com/Kartik-99999/urban-digital-twin-prototype/actions/runs/47487833299)

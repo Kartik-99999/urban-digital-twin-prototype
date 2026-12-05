@@ -81,6 +81,8 @@ Project name remains undecided. These entries are proposed baselines and open ga
 | D-068 | Accepted for EDIT-2A | Validate rectangular ENU footprints against deterministic synthetic occupancy and replay construction in workspace v2. | Command-derived IDs survive undo and forks. V1 retains its strict height-only format. Cesium and canvas share the synthetic placement coordinates. | Add demolition and any proposal-specific street collision through their own presentation paths. |
 | D-069 | Accepted for visual-only proposals | Keep geometrical placement outside the hydraulic interface. | Baseline ANUGA inputs, run IDs and excavation geometry are independent of proposed footprints. | An approved physical adapter needs obstruction and surface classifications, mesh/grid provenance and fresh verified runs. |
 
+| D-070 | Accepted for ellipsoid display | Anchor imported extrusion bases and roofs directly to the ellipsoid when the viewer uses `EllipsoidTerrainProvider`. | Cesium's level-zero triangle mesh returned an apparent ground height near −62 km at the fixture, displacing otherwise-ready roofs. Ground-classified footprints still follow the rendered globe. | A future elevation provider must declare a suitable vertical source and maintain terrain-relative placement. |
+
 ## Decision rule
 
 Promote a proposed item to **Accepted** only after the user approves it or a low-risk implementation spike confirms the technical choice. Data-owner permissions and legal constraints are gates regardless of product preference. Record any reversal with the reason and affected datasets/scenarios.

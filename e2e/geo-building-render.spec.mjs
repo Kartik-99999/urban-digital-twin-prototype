@@ -54,28 +54,51 @@ test("Cesium extrudes only reported heights and keeps analytical picks separate"
       sourceContentSha256: `sha256:${hex}`,
     });
     const reviewed = attestGeoJsonImportForSession(parsed, { authorized: true });
-    await scene.addGeoJsonLayer(reviewed, {
-      buildingProvenanceById: new Map([
-        ["fixture-multipart", { featureId: "fixture-multipart", baseHeightM: 3, heightM: 12 }],
-        ["fixture-unknown", { featureId: "fixture-unknown", levels: 6, heightM: null }],
-      ]),
-    });
+    const { viewer } = scene;
+    // Keep the fixture cold so the test exercises registration before rendering.
+    viewer.useDefaultRenderLoop = false;
+    try {
+      await scene.addGeoJsonLayer(reviewed, {
+        buildingProvenanceById: new Map([
+          ["fixture-multipart", { featureId: "fixture-multipart", baseHeightM: 3, heightM: 12 }],
+          ["fixture-unknown", { featureId: "fixture-unknown", levels: 6, heightM: null }],
+        ]),
+      });
+    } finally {
+      viewer.useDefaultRenderLoop = true;
+    }
+    const entities = scene.importedLayers.at(-1).dataSources.filter((source) => source.show)
+      .flatMap((source) => source.entities.values);
     window.geographicalFixture = { scene, events };
-    scene.viewer.camera.setView({
+    // zoomTo resolves when the displayed entities have bounding spheres.
+    // Present a regular frame at the final camera pose before reading pick IDs.
+    if (!await viewer.zoomTo(entities, new Cesium.HeadingPitchRange(0, -Math.PI / 2, 280))) {
+      throw new Error("Cesium did not visualize the building fixture.");
+    }
+    viewer.camera.setView({
       destination: Cesium.Cartesian3.fromDegrees(80.265, 13.075, 280),
       orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
     });
-    scene.viewer.scene.requestRender();
-    return scene.importedLayers.at(-1).dataSources.filter((source) => source.show)
-      .flatMap((source) => source.entities.values.map((entity) => ({
-        featureId: entity.properties.urban_pilot_feature_id.getValue(),
-        base: entity.polygon.height?.getValue() ?? null,
-        top: entity.polygon.extrudedHeight?.getValue() ?? null,
-      })));
+    await new Promise((resolve) => {
+      const remove = viewer.scene.postRender.addEventListener(() => {
+        remove();
+        resolve();
+      });
+      viewer.scene.requestRender();
+    });
+    return entities.map(({ polygon, properties }) => ({
+      featureId: properties.urban_pilot_feature_id.getValue(),
+      base: polygon.height?.getValue() ?? null,
+      top: polygon.extrudedHeight?.getValue() ?? null,
+      baseReference: polygon.heightReference?.getValue() ?? null,
+      topReference: polygon.extrudedHeightReference?.getValue() ?? null,
+    }));
   });
-  expect(geometry).toEqual([
-    { featureId: "fixture-multipart", base: 3, top: 12 },
-    { featureId: "fixture-multipart", base: 3, top: 12 },
+  const none = await page.evaluate(() => Cesium.HeightReference.NONE);
+  const roofGeometry = { featureId: "fixture-multipart", base: 3, top: 12, baseReference: none, topReference: none };
+  expect(geometry).toMatchObject([
+    roofGeometry,
+    roofGeometry,
     { featureId: "fixture-unknown", base: null, top: null },
   ]);
 
@@ -91,11 +114,22 @@ test("Cesium extrudes only reported heights and keeps analytical picks separate"
     return events;
   }, position);
 
-  await expect.poll(async () => (await pick(reportedRoof)).buildings.at(-1)).toBe("fixture-multipart");
-  const subsequentClick = await pick(reportedRoof);
-  expect(subsequentClick.buildings.slice(-2)).toEqual(["fixture-multipart", "fixture-multipart"]);
-  await expect.poll(async () => (await pick(flatFootprint)).buildings.at(-1)).toBe("fixture-unknown");
-  await expect.poll(async () => (await pick(secondRoof)).buildings.at(-1)).toBe("fixture-multipart");
+  expect((await pick(reportedRoof)).buildings).toEqual(["fixture-multipart"]);
+  expect((await pick(reportedRoof)).buildings).toEqual(["fixture-multipart", "fixture-multipart"]);
+  expect((await pick(secondRoof)).buildings).toEqual(["fixture-multipart", "fixture-multipart", "fixture-multipart"]);
+
+  // A clamped footprint classifies the globe mesh. Wait for the globe at
+  // this camera to finish loading its tiles before picking that surface.
+  await page.evaluate(() => new Promise((resolve) => {
+    const renderScene = window.geographicalFixture.scene.viewer.scene;
+    const remove = renderScene.postRender.addEventListener(() => {
+      if (!renderScene.globe.tilesLoaded) return;
+      remove();
+      resolve();
+    });
+    renderScene.requestRender();
+  }));
+  expect((await pick(flatFootprint)).buildings.at(-1)).toBe("fixture-unknown");
 
   const visibleInRainfall = await page.evaluate(async () => {
     const { scene } = window.geographicalFixture;
