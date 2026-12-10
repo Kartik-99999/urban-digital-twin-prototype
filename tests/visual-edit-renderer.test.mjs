@@ -91,3 +91,112 @@ test("clearing a construction draft releases the ghost and pending render hook",
   assert.equal(listenerRemoved, true);
   assert.equal(renderer.removeWaitForGhost, null);
 });
+
+test("canvas removes original and rotated proposed solids during demolition preview and commit", () => {
+  for (const [buildings, proposals, assetId, roof] of [
+    [[main], [], edit.selectedId, project(0, 0, main.heightM)],
+    [[], [proposed], proposed.id, project(proposed.eastM, proposed.northM, proposed.heightM)],
+  ]) {
+    const state = { ...edit, selectedId: assetId, proposedBuildings: proposals };
+    const preview = { ...state, demolitionPreview: { assetId } };
+    const committed = { ...state, removedBuildingIds: [assetId] };
+    const paint = (editState) => {
+      const paints = { fills: 0, strokes: [] };
+      const context = {
+        beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+        fill() { paints.fills++; },
+        stroke() { paints.strokes.push(this.strokeStyle); },
+      };
+      paintFutureBuildings(context, buildings, editState, project);
+      return paints;
+    };
+    const pick = (editState) => pickFutureBuilding(buildings, editState, project, ...roof);
+
+    assert.equal(pick(state), assetId);
+    assert.ok(paint(state).fills > 0);
+    assert.equal(pick(preview), null);
+    assert.equal(paint(preview).fills, 0);
+    assert.ok(paint(preview).strokes.length > 0);
+    assert.equal(pick(committed), null);
+    assert.deepEqual(paint(committed), { fills: 0, strokes: [] });
+    assert.equal(pick(state), assetId);
+    assert.ok(paint(state).fills > 0);
+  }
+});
+
+test("Cesium hides both original and height replacement, releases the replacement on commit and can restore it", () => {
+  const id = edit.selectedId;
+  const model = { id, building: main };
+  const attributes = { show: Uint8Array.of(0) };
+  const overlay = { show: true, ready: true };
+  const renderer = Object.create(VisualBuildingEditRenderer.prototype);
+  const state = { ...edit, heights: { [id]: 30 } };
+  const released = [];
+  Object.assign(renderer, {
+    Cesium: { ShowGeometryInstanceAttribute: { toValue: (show) => Uint8Array.of(Number(show)) } },
+    scene: { pick: () => ({ id }), requestRender() {} },
+    models: new Map([[id, model]]),
+    constructions: new Map(),
+    replacements: new Map([[id, overlay]]),
+    lastHeights: new Map([[id, 30]]),
+    batch: { ready: true, getGeometryInstanceAttributes: () => attributes },
+    collection: { remove(primitive) { released.push(primitive); } },
+    updateConstructions() {}, updateOutline() {}, updateDemolitionGhost() {},
+    applyHeight(buildingModel, heightM, baselineHeightM, existing) {
+      assert.equal(buildingModel, model);
+      assert.equal(heightM, 30);
+      assert.equal(baselineHeightM, main.heightM);
+      if (!existing) this.replacements.set(id, { show: true, ready: true });
+    },
+  });
+  renderer.update(state);
+  assert.equal(renderer.pick({}), id);
+  assert.equal(renderer.isBuildingRendered(id), true);
+  renderer.update({ ...state, demolitionPreview: { assetId: id } });
+  assert.equal(renderer.pick({}), null);
+  assert.equal(renderer.isBuildingRendered(id), false);
+  assert.equal(attributes.show[0], 0);
+  assert.equal(overlay.show, false);
+  assert.deepEqual(released, []);
+  renderer.update({ ...state, removedBuildingIds: [id] });
+  assert.equal(renderer.isBuildingRendered(id), false);
+  assert.deepEqual(released, [overlay]);
+  assert.equal(renderer.overlayCount, 0);
+  renderer.update(state);
+  assert.equal(renderer.pick({}), id);
+  assert.equal(renderer.isBuildingRendered(id), true);
+  assert.equal(renderer.overlayCount, 1);
+  renderer.update(edit);
+  assert.equal(attributes.show[0], 1);
+  assert.equal(renderer.isBuildingRendered(id), true);
+});
+
+test("Cesium cancels a proposal demolition without recreating the construction", () => {
+  const { id } = proposed;
+  const state = { ...edit, proposedBuildings: [proposed] };
+  const primitive = { show: true, ready: true };
+  const renderer = Object.create(VisualBuildingEditRenderer.prototype);
+  const released = [];
+  Object.assign(renderer, {
+    scene: { pick: () => ({ id }) },
+    models: new Map(),
+    constructions: new Map([[id, { primitive, signature: "37/-23/10/20/90/12" }]]),
+    collection: { remove(value) { released.push(value); } },
+    updateConstructionGhost() {},
+  });
+
+  for (const editState of [state, { ...state, demolitionPreview: { assetId: id } }, state]) {
+    renderer.edit = editState;
+    renderer.updateConstructions();
+    assert.equal(renderer.constructions.get(id).primitive, primitive);
+    assert.equal(primitive.show, !editState.demolitionPreview);
+    assert.equal(renderer.pick({}), editState.demolitionPreview ? null : id);
+  }
+  assert.deepEqual(released, []);
+
+  renderer.edit = { ...state, proposedBuildings: [], removedBuildingIds: [id] };
+  renderer.updateConstructions();
+  assert.equal(renderer.constructions.size, 0);
+  assert.equal(renderer.pick({}), null);
+  assert.deepEqual(released, [primitive]);
+});

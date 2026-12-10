@@ -183,27 +183,63 @@ test("measure construction preview, branch changes and proposal cleanup", async 
     click("Compare");
     await frames();
     const comparison = await intervals();
+    click("Compare");
+    const beforeDemolition = statistics();
+    const originalId = "synthetic-building-14";
+    const demolitionDrafts = await measure(16, (index) => {
+      if (index % 2) click("CancelDemolition");
+      else {
+        set("Asset", originalId, "change");
+        click("Demolish");
+      }
+    }, () => !status().demolitionPreview || status().demolitionPreviewReady);
+    const afterDrafts = statistics();
+    click("Demolish");
+    const demolitionCommit = await record(() => click("CommitDemolition"), () => !status(originalId).visible);
+    const demolitionUndoRedo = await measure(16, (index) => click(index % 2 ? "Redo" : "Undo"), () => status().ready);
+    const demolished = statistics();
+    click("Fork");
+    const restoredBranchId = control("Branch").value;
+    click("Undo");
+    const demolitionBranches = await measure(12, (index) =>
+      set("Branch", index % 2 ? "branch-1" : restoredBranchId, "change"), () => status().ready);
+    const afterDemolition = statistics();
+    const demolitionProposal = await intervals();
+    click("Compare");
+    await frames();
+    const demolitionComparison = await intervals();
     document.querySelector('[data-mode="surface"]').click();
     await frames();
     const released = statistics();
     const gl = scene.canvas.getContext("webgl2") || scene.canvas.getContext("webgl");
     const info = gl.getExtension("WEBGL_debug_renderer_info");
     return { toolEntry, firstPreview, footprint, rotation, commit, undoRedo, branches, proposal, comparison,
+      beforeDemolition, demolitionDrafts, afterDrafts, demolitionCommit, demolitionUndoRedo, demolished,
+      demolitionBranches, afterDemolition,
+      demolitionProposal, demolitionComparison,
       original, populated, released,
       renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
       viewport: [innerWidth, innerHeight], drawBuffer: [gl.drawingBufferWidth, gl.drawingBufferHeight], dpr: devicePixelRatio,
       cesium: window.Cesium.VERSION };
   });
 
-  const actions = Object.fromEntries(["footprint", "rotation", "undoRedo", "branches"].map((name) => [name, {
+  const actions = Object.fromEntries(["footprint", "rotation", "undoRedo", "branches", "demolitionDrafts",
+    "demolitionUndoRedo", "demolitionBranches"].map((name) => [name, {
     synchronous: summarize(result[name].map(({ synchronousMs }) => synchronousMs)),
     visible: summarize(result[name].map(({ visibleMs }) => visibleMs)),
   }]));
   expect(result.populated.status.constructionCount).toBe(4);
+  expect(result.afterDrafts.status.primitiveCount).toBe(result.beforeDemolition.status.primitiveCount);
+  expect(result.afterDrafts.status.demolitionPreview).toBeNull();
+  expect(result.afterDemolition.status.removedBuildingIds).toEqual(["synthetic-building-14"]);
+  expect(result.afterDemolition.status.primitiveCount).toBe(result.demolished.status.primitiveCount);
+  expect(result.released.status.primitiveCount).toBe(0);
   expect(result.released.status.constructionCount).toBe(0);
   expect(result.released.status.constructionPreviewReady).toBe(false);
   expect(result.released.primitives).toBe(result.original.primitives);
   expect(errors).toEqual([]);
   await saveJson(info, "construction-performance", { browser: browser.version(), ...result, actions,
-    proposalFrameIntervals: summarize(result.proposal), comparisonFrameIntervals: summarize(result.comparison) });
+    proposalFrameIntervals: summarize(result.proposal), comparisonFrameIntervals: summarize(result.comparison),
+    demolitionFrameIntervals: summarize(result.demolitionProposal),
+    demolitionComparisonFrameIntervals: summarize(result.demolitionComparison) });
 });
