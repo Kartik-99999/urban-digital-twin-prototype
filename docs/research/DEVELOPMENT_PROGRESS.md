@@ -1324,3 +1324,8 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   GPU harness measures repeat previews, commit, undo/redo and matched
   proposal/baseline frames at 1280 × 800. Native GPU timings are pending.
   No new flood simulation or physical promotion was performed.
+- The first PR browser job reached the existing 20-minute job limit after
+  starting all 30 journeys together. CI now distributes the same suite across
+  three runners and records its per-test output and per-shard artifacts.
+  Test timeouts and the cold mapped-roof regression retain their original
+  settings.
