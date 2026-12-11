@@ -146,3 +146,22 @@ producer identity, and the pinned grid and case fingerprints. Cache keys
 describe physical inputs. The digest checks integrity inside the local trust
 boundary. Building proposals and surveyed or factual geometry remain outside
 the service.
+
+## Verified drainage comparison
+
+The scenario report and summary export compare the original and proposed
+ANUGA runs when both result byte digests match, the server case keys match the
+selected browser manifests, and the browser and solver branch lineage agree.
+Comparison requires aligned forcing, producer version, grid reference,
+refinement, saved frame times and reporting threshold. The report explains
+an incompatibility without publishing numeric deltas.
+
+The comparison names each run and its source. Inlet details include location
+and nominal capacity in both configurations. It reports peak depth across the
+saved frames, final surface storage, final area at the declared depth
+threshold, final inlet capture and water-balance residual. In the retained
+150 mm by three hours pilot fixture, adding two virtual inlets decreased final
+surface storage by 168.566 m³ and final area at depths ≥ 5 cm by 128 m².
+Blocking the two central-crossing inlets increased those quantities by
+168.456 m³ and 128 m². Inlet capture is mesh-sensitive and the result
+contains no pipe hydraulics. Building proposals remain unevaluated in the app.

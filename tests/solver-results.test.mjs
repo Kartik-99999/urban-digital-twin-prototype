@@ -106,6 +106,7 @@ test("payload verification rejects altered bytes, wrong size, mismatched case an
   const { bytes, entry } = await entryFor(payload);
   const ok = await parseVerifiedSolverPayload(bytes, entry);
   assert.equal(ok.caseId, "fixture-case");
+  assert.throws(() => { ok.accounting.ledger[0].storageM3 = 0; }, TypeError);
   const tampered = bytes.slice();
   tampered[tampered.length - 5] = tampered[tampered.length - 5] === 49 ? 50 : 49;
   await assert.rejects(() => parseVerifiedSolverPayload(tampered, entry), /fingerprint/);

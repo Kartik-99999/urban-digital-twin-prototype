@@ -16,6 +16,9 @@ export const SOLVER_RUN_MANIFEST_VERSION = "urban-external-solver-run-1.0";
 export const MAX_SOLVER_RESULT_BYTES = 4_000_000;
 const REPORTING_THRESHOLD_M = 0.05;
 const FETCH_TIMEOUT_MS = 20_000;
+const checkedPayloadDigests = new WeakMap();
+const checkedRenderPayloads = new WeakMap();
+const checkedRunRecords = new WeakSet();
 
 function deepFreeze(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
@@ -95,6 +98,8 @@ export async function parseVerifiedSolverPayload(bytes, entry) {
   }
   if (payload.passed !== true) throw new Error(`Solver result ${entry.caseId} did not pass its own verification checks.`);
   validatePayloadShape(payload);
+  deepFreeze(payload);
+  checkedPayloadDigests.set(payload, digest);
   return payload;
 }
 
@@ -315,7 +320,9 @@ export async function createSolverRenderResult(payload, entry, { cells, source =
       source,
     },
   };
-  return freezeVerifiedSimulationResult(result);
+  const validated = freezeVerifiedSimulationResult(result);
+  if (checkedPayloadDigests.get(payload) === entry.sha256) checkedRenderPayloads.set(validated, payload);
+  return validated;
 }
 
 /**
@@ -366,6 +373,7 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
         resultSha256: renderResult.provenance.resultSha256,
         source: renderResult.provenance.source,
         matchedBrowserRunId: browserRecord.manifest.runId,
+        matchedBrowserParentRunId: browserRecord.manifest.parentRunId,
       },
     },
   };
@@ -411,6 +419,25 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
     },
   };
   return deepFreeze({ manifest, output, renderResult, solverChecks: payload.checks, lakeAtRest: payload.lakeAtRest });
+}
+
+export async function createMatchedSolverRunRecord(options, baseline = null) {
+  const { payload, renderResult, browserRecord } = options;
+  if ((baseline && !checkedRunRecords.has(baseline))
+      || browserRecord.manifest.parentRunId !== (baseline?.manifest.model.producer.matchedBrowserRunId ?? null)) {
+    throw new Error("The verified solver output belongs to a different browser baseline.");
+  }
+  if (checkedRenderPayloads.get(renderResult) !== payload
+      || await computeSolverCaseKey(browserRecord.manifest) !== payload.solverCaseKey) {
+    throw new Error("The verified solver output does not match the selected scenario inputs.");
+  }
+  const record = createSolverRunRecord({ ...options, parentRunId: baseline?.manifest.runId ?? null });
+  checkedRunRecords.add(record);
+  return record;
+}
+
+export function isVerifiedSolverRunRecord(record) {
+  return checkedRunRecords.has(record);
 }
 
 /** Side-by-side metrics for the same inputs; differences are reported, never reconciled. */
