@@ -15,6 +15,14 @@ undo, redo, branch switches and comparison update the displayed geometry
 directly. Construction geometry appears in Future. Street exploration uses
 the original presentation colliders.
 
+Select an active synthetic or proposed building and choose **Preview demolition**.
+The target solid disappears and a coral outline marks its former volume.
+**Cancel demolition** restores the applied proposal. **Commit demolition**
+removes the asset from both the map and the building picker on that branch.
+**Undo** restores its asset ID, footprint, rotation and then-committed height.
+**Redo** reapplies the removal. **Show baseline** displays the immutable
+original at the same camera position. Future cancels an open preview on exit.
+
 ## Construction geometry
 
 The rectangular construction payload has exactly `eastM`, `northM`,
@@ -25,8 +33,9 @@ is counterclockwise about Up. Metre fields use centimetres and rotation uses
 centidegrees from 0 to 359.99°. Height is 4–60 m and footprint dimensions are
 0.01–256 m. Every rotated corner must lie inside the ±128 m study square.
 
-Placement tests all candidate and occupied rectangle axes against baseline
-synthetic buildings and proposals already applied on the branch. Edge and
+Placement tests all candidate and occupied rectangle axes against active
+synthetic buildings and proposals at the current replay position. A committed
+demolition frees its footprint for replacement construction. Edge and
 corner contact are accepted, with a 1 µm numerical tolerance for both
 intersection and containment. Overlap errors identify the conflicting asset.
 The mapped geographical context and roads are reference layers outside these
@@ -65,6 +74,17 @@ Undo removes a construction from the applied prefix. Redo restores the same
 identifier and dimensions. Each command is checked against the state at its
 original position, including in redo tails.
 
+A schema-3 `demolish-building` command has exactly `id`, `schemaVersion`,
+`type`, `assetId`, `previousGeometry`, `classification` and `modelImpact`.
+The ID follows the existing branch sequence. Classification is `synthetic`
+for an original and `proposed` for a construction. Model impact is
+`visual-only`. `previousGeometry` has the six construction geometry fields.
+For an original, it records the baseline ENU footprint with 0° rotation and
+the height at that command position. For a proposal, it records the
+construction footprint and rotation with the height at that position. Replay
+requires an active target and exact geometry agreement before removal. Undo
+replays the earlier prefix, including any height edit applied before removal.
+
 ## Local save and portable exchange
 
 `Save locally` writes one explicit checkpoint to browser storage for this
@@ -79,8 +99,10 @@ The JSON object has exactly `format`, `version`, `baselineFingerprint`,
 `urban-digital-twin-visual-edits`. Version **1** keeps its exact height-only
 schema and remains importable and exportable. The format upgrades to version
 **2** when any branch contains a construction or proposed-building height
-command, including an unapplied command. Legacy commands retain their original
-IDs and schema 1 in mixed-version workspaces. Import validates each original
+command, including an unapplied command. It upgrades to version **3** when
+demolition appears anywhere in a retained branch history. Export uses the
+highest schema version actually present. Legacy commands retain their
+original IDs and schemas 1 or 2 in mixed workspaces. Import validates each
 artifact in its declared version and restores the same branch cursors and
 lineage. No conversion of legacy commands or baseline fingerprint is needed.
 The separate baseline
