@@ -121,6 +121,16 @@ test("payload verification rejects altered bytes, wrong size, mismatched case an
   await assert.rejects(() => parseVerifiedSolverPayload(failed.bytes, failed.entry), (error) => !(error instanceof SolverIntegrityError));
 });
 
+test("verification decodes the same bytes it fingerprinted", async () => {
+  const payload = await fixturePayload(await browserBaseline());
+  const { bytes, entry } = await entryFor(payload);
+  const result = parseVerifiedSolverPayload(bytes, entry);
+  const altered = new TextEncoder().encode(new TextDecoder().decode(bytes).replace('"storageM3":7738', '"storageM3":7739'));
+  assert.equal(altered.length, bytes.length);
+  bytes.set(altered);
+  assert.equal((await result).accounting.ledger[0].storageM3, 7738);
+});
+
 test("decoded solver result is a validated v2 render result with solver velocity", async () => {
   const record = await browserBaseline();
   const payload = await fixturePayload(record);

@@ -89,9 +89,11 @@ export async function fetchVerifiedSolverPayload(catalog, entry) {
 
 export async function parseVerifiedSolverPayload(bytes, entry) {
   if (bytes.byteLength !== entry.bytes) throw new SolverIntegrityError(`Solver result ${entry.caseId} has an unexpected size.`);
-  const digest = await sha256Bytes(bytes);
+  const view = ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes);
+  const captured = view.slice();
+  const digest = await sha256Bytes(captured);
   if (digest !== entry.sha256) throw new SolverIntegrityError(`Solver result ${entry.caseId} does not match its catalogue fingerprint.`);
-  const payload = JSON.parse(new TextDecoder().decode(bytes));
+  const payload = JSON.parse(new TextDecoder().decode(captured));
   if (payload.format !== SOLVER_RESULT_FORMAT || payload.version !== 1) throw new TypeError("Unsupported external solver result.");
   if (payload.caseId !== entry.caseId || payload.solverCaseKey !== entry.solverCaseKey) {
     throw new TypeError("Solver result does not describe its catalogue case.");
