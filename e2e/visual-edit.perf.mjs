@@ -109,7 +109,11 @@ test("measure Future entry, warm previews, undo, redo, and matched comparisons",
 
 test("measure construction preview, branch changes and proposal cleanup", async ({ page, browser }, info) => {
   const errors = await openScene(page, "cesium");
-  const result = await page.evaluate(async () => {
+  const softwareProbe = process.env.URBAN_TWIN_SOFTWARE_EDITOR_PROBE === "1";
+  if (softwareProbe) page.on("console", (message) => {
+    if (message.text().startsWith("Editor benchmark ")) console.log(message.text());
+  });
+  const result = await page.evaluate(async ({ samples, logStages }) => {
     const { scene } = window.__urbanTwinRenderMetrics;
     const status = window.__urbanTwinVisualBuildingEdit;
     const control = (name) => document.getElementById(`future${name}`);
@@ -141,10 +145,11 @@ test("measure construction preview, branch changes and proposal cleanup", async 
       for (let index = 0; index < count; index++) values.push(await record(() => operation(index), ready));
       return values;
     };
-    const intervals = async () => {
+    const intervals = async (label) => {
+      if (logStages) console.log(`Editor benchmark sampling ${label} over ${samples} frames.`);
       const values = [];
       let previous = await frames();
-      for (let index = 0; index < 120; index++) {
+      for (let index = 0; index < samples; index++) {
         const current = await frames();
         values.push(current - previous);
         previous = current;
@@ -179,10 +184,10 @@ test("measure construction preview, branch changes and proposal cleanup", async 
       await record(() => click("Build"), () => status().ready);
     }
     const populated = statistics();
-    const proposal = await intervals();
+    const proposal = await intervals("construction proposal");
     click("Compare");
     await frames();
-    const comparison = await intervals();
+    const comparison = await intervals("baseline before demolition");
     click("Compare");
     const beforeDemolition = statistics();
     const originalId = "synthetic-building-14";
@@ -204,10 +209,10 @@ test("measure construction preview, branch changes and proposal cleanup", async 
     const demolitionBranches = await measure(12, (index) =>
       set("Branch", index % 2 ? "branch-1" : restoredBranchId, "change"), () => status().ready);
     const afterDemolition = statistics();
-    const demolitionProposal = await intervals();
+    const demolitionProposal = await intervals("demolition proposal");
     click("Compare");
     await frames();
-    const demolitionComparison = await intervals();
+    const demolitionComparison = await intervals("baseline after demolition");
     document.querySelector('[data-mode="surface"]').click();
     await frames();
     const released = statistics();
@@ -221,7 +226,7 @@ test("measure construction preview, branch changes and proposal cleanup", async 
       renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
       viewport: [innerWidth, innerHeight], drawBuffer: [gl.drawingBufferWidth, gl.drawingBufferHeight], dpr: devicePixelRatio,
       cesium: window.Cesium.VERSION };
-  });
+  }, { samples: softwareProbe ? 32 : 120, logStages: softwareProbe });
 
   const actions = Object.fromEntries(["footprint", "rotation", "undoRedo", "branches", "demolitionDrafts",
     "demolitionUndoRedo", "demolitionBranches"].map((name) => [name, {
