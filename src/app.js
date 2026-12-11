@@ -27,7 +27,10 @@ import {
   findSolverEntry,
   SolverIntegrityError,
   loadSolverCatalog,
+  solverSourceLabel,
 } from "./solver-results.js";
+import { buildPilotSolverCase } from "./pilot-solver-cases.js";
+import { localSolverOrigin, solveLocalPilotCase } from "./local-solver-client.js";
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { createConsequenceGraph, describeConsequenceProducer } from "./consequence-engine.js";
 import { DEWATERING_ADVISORY_DEPTH_M, buildExcavationProfileDiagramData, screenExcavationWithContext } from "./excavation-screening.js";
@@ -50,6 +53,8 @@ import { PLAYBACK_SPEED_OPTIONS, playbackIntervalMs } from "./pilot-streetscape.
 
 const $ = (selector) => document.querySelector(selector);
 const grid = createSyntheticGrid();
+const urlOptions = new URLSearchParams(location.search);
+const localSolver = localSolverOrigin(urlOptions.get("solver"), location);
 const state = {
   mode: "surface",
   resultSet: null,
@@ -71,11 +76,12 @@ const state = {
   excavationAlternatives: Object.freeze([]),
   excavationAlternativeCount: 0,
   lastExcavation: null,
-  producerPreference: new URLSearchParams(location.search).get("producer") === "solver" ? "solver" : "screening",
+  producerPreference: urlOptions.get("producer") === "solver" ? "solver" : "screening",
   solver: { status: "idle", message: "", baseline: null, branch: null, entries: null },
 };
 
 let solverToken = 0;
+let solverRequest = null;
 let solverCatalogError = "";
 let solverCatalogPromise = null;
 const verifiedSolverResults = new Map();
@@ -565,40 +571,55 @@ function updateProducerControls() {
   if (badge) {
     badge.hidden = !state.resultSet;
     badge.dataset.producer = state.producer === "solver" ? "solver" : "screening";
-    const producer = state.solver.baseline?.manifest.model.producer;
+    const producer = state.solver[state.activeScenario]?.manifest.model.producer ?? state.solver.baseline?.manifest.model.producer;
     badge.textContent = state.producer === "solver" && producer
-      ? `${producer.solver} ${producer.solverVersion} · precomputed`
-      : (state.solver.status === "checking" ? "Checking solver cases…" : "Screening model");
+      ? `${producer.solver} ${producer.solverVersion} · ${solverSourceLabel(producer.source)}`
+      : (["checking", "solving"].includes(state.solver.status) ? "Checking solver cases…" : "Screening model");
   }
 }
 
 // Solver records belong to one result set; drop them before a new set renders.
 function invalidateSolverResults() {
   solverToken += 1;
+  solverRequest?.abort();
   state.solver = { status: "checking", message: "", baseline: null, branch: null, entries: null };
   state.producer = "screening";
   updateProducerControls();
   renderSolverSection();
 }
 
-/** Match one result set against the catalogue and verify any matched solver results. */
-async function matchSolverResults(set) {
+/** Obtain a verified result for every member before enabling solver comparison. */
+async function matchSolverResults(set, { signal, onProgress }) {
   const catalog = await solverCatalog();
-  if (!catalog) return { status: "unavailable", message: solverCatalogError || "Solver catalogue unavailable." };
+  signal.throwIfAborted();
+  if (!catalog && !localSolver) return { status: "unavailable", message: solverCatalogError || "Solver catalogue unavailable." };
   const [baselineEntry, branchEntry] = await Promise.all([
     findSolverEntry(catalog, set.baseline.manifest),
     set.branch ? findSolverEntry(catalog, set.branch.manifest) : null,
   ]);
-  if (!baselineEntry || (set.branch && !branchEntry)) {
+  if (!localSolver && (!baselineEntry || (set.branch && !branchEntry))) {
     const unmatched = !baselineEntry ? "baseline" : "branch";
     return {
       status: "no-match",
       message: `No precomputed solver case matches the ${unmatched} inputs. Catalogued cases: ${catalog.entries.map((entry) => entry.title).join("; ")}.`,
     };
   }
+  const load = async (record, entry, name) => {
+    if (entry) return { ...await loadVerifiedSolverResult(catalog, entry), entry };
+    try {
+      const input = await buildPilotSolverCase({ manifest: record.manifest, cells: grid });
+      onProgress(name, "submitting");
+      const local = await solveLocalPilotCase(localSolver, input, { signal, onStatus: (status) => onProgress(name, status) });
+      const renderResult = await createSolverRenderResult(local.payload, local.entry, { cells: grid, source: local.entry.source });
+      onProgress(name, "verified");
+      return { ...local, renderResult };
+    } catch (error) {
+      throw new Error(error instanceof Error ? error.message : "Local solver result could not be verified.", { cause: error });
+    }
+  };
   const [base, branchResult] = await Promise.all([
-    loadVerifiedSolverResult(catalog, baselineEntry),
-    branchEntry ? loadVerifiedSolverResult(catalog, branchEntry) : null,
+    load(set.baseline, baselineEntry, "Baseline"),
+    set.branch ? load(set.branch, branchEntry, "Branch") : null,
   ]);
   const baseline = createSolverRunRecord({ payload: base.payload, renderResult: base.renderResult, browserRecord: set.baseline });
   const branch = branchResult
@@ -611,17 +632,29 @@ async function matchSolverResults(set) {
     : null;
   return {
     status: "ready",
-    message: "Precomputed ANUGA results match every run in this scenario set.",
+    message: "Verified ANUGA results match every run in this scenario set.",
     baseline,
     branch,
-    entries: { baseline: baselineEntry, branch: branchEntry },
-    refinementReport: catalog.refinementReport,
+    entries: { baseline: base.entry, branch: branchResult?.entry ?? null },
+    refinementReport: catalog?.refinementReport,
   };
 }
 
 async function attachSolverResults() {
+  solverRequest?.abort();
+  const request = new AbortController();
+  solverRequest = request;
   const token = ++solverToken;
   const set = state.resultSet;
+  const progress = new Map();
+  const onProgress = (name, status) => {
+    if (token !== solverToken || request.signal.aborted || progress.get(name) === status) return;
+    progress.set(name, status);
+    state.solver = { ...state.solver, status: "solving",
+      message: `Local ANUGA · ${Array.from(progress, ([run, stage]) => `${run} ${stage}`).join(" · ")}` };
+    updateProducerControls();
+    renderSolverSection();
+  };
   state.solver = { status: "checking", message: "", baseline: null, branch: null, entries: null };
   state.producer = "screening";
   updateProducerControls();
@@ -631,7 +664,7 @@ async function attachSolverResults() {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const usedCachedCatalog = solverCatalogPromise !== null;
     try {
-      next = await matchSolverResults(set);
+      next = await matchSolverResults(set, { signal: request.signal, onProgress });
       break;
     } catch (error) {
       next = { status: "error", message: error instanceof Error ? error.message : "Solver result could not be verified." };
@@ -643,6 +676,8 @@ async function attachSolverResults() {
     }
   }
   if (token !== solverToken || state.resultSet !== set) return;
+  solverRequest = null;
+  request.abort();
   state.solver = { baseline: null, branch: null, entries: null, ...next };
   if (state.producerPreference === "solver" && solverAvailable()) {
     state.producer = "solver";
@@ -1392,7 +1427,7 @@ function renderSolverSection() {
   }
   const solver = state.solver.baseline.manifest.model.producer;
   const entry = state.solver.entries.baseline;
-  caption.textContent = `${solver.solver} ${solver.solverVersion} (${solver.flowAlgorithm}, ${solver.triangles.toLocaleString("en-IN")} triangles) solved these identical synthetic inputs outside the browser. Each result file matched its catalogued SHA-256 before use.`;
+  caption.textContent = `${solver.solver} ${solver.solverVersion} (${solver.flowAlgorithm}, ${solver.triangles.toLocaleString("en-IN")} triangles) solved these synthetic inputs. Each result file matched its reported SHA-256 before use.`;
   const checks = document.createElement("ul");
   checks.className = "solver-checks";
   for (const [label, run] of [["Baseline", state.solver.baseline], ["Branch", state.solver.branch]]) {
@@ -1400,7 +1435,8 @@ function renderSolverSection() {
     const passed = Object.values(run.solverChecks).filter(Boolean).length;
     const total = Object.keys(run.solverChecks).length;
     const item = document.createElement("li");
-    item.textContent = `${label}: ${passed}/${total} solver checks passed · volume residual ${run.output.metrics.massBalanceErrorM3.toExponential(1)} m³ · lake-at-rest ${run.lakeAtRest.passed ? "held" : "FAILED"} · ${run.manifest.model.producer.caseId}`;
+    const producer = run.manifest.model.producer;
+    item.textContent = `${label}: ${solverSourceLabel(producer.source)} · ${passed}/${total} solver checks passed · volume residual ${run.output.metrics.massBalanceErrorM3.toExponential(1)} m³ · lake-at-rest ${run.lakeAtRest.passed ? "held" : "FAILED"} · ${producer.caseId}`;
     checks.append(item);
   }
   container.append(checks);
@@ -1446,7 +1482,7 @@ function setReport(screeningBaseline, screeningBranch) {
   const solverView = records.kind === "solver";
   $("#reportEyebrow").textContent = solverView ? "ANUGA 2D SOLVER OUTPUT · SYNTHETIC INPUTS" : "SCREENING OUTPUT · SYNTHETIC INPUTS";
   $("#reportLimit").textContent = solverView
-    ? "These depths come from ANUGA's 2D shallow-water solver, run outside the browser on the same synthetic terrain, roughness, infiltration and inlet inputs. The solver's volume accounting and well-balancing were checked and its mesh sensitivity measured, but nothing here is calibrated or validated against a real storm. Inlets are capacity sinks with no pipe network. The results do not establish real flood depth, drainage performance, or safe access."
+    ? "ANUGA computed these depths from synthetic terrain, roughness, infiltration and inlets. The run passed volume accounting and lake-at-rest checks. The pilot refinement study found that inlet capture varies with mesh resolution. Inlets are capacity sinks with no pipe network. These results cannot establish real flood depth, drainage performance, or safe access."
     : "This output describes the synthetic screening model only. Calculated depths and flow paths change substantially when the model time step changes, so they cannot support flood or engineering decisions. The results do not establish real flood depth, drainage performance, or safe access. Terrain, infiltration, drains and utilities are illustrative.";
   renderSolverSection();
   renderConsequenceGraph(state.consequenceGraph, displayed.manifest.runId);
