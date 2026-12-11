@@ -118,3 +118,31 @@ digest recomputation and verified ring orientation, areas, probe placement,
 canonical physics keys and lineage-independent case identity. The adapter
 emits candidate inputs only. The analytic volume and areas in this document
 come from the declared geometry and forcing.
+
+## Run and compare the experiment
+
+Use the pinned Linux CPython 3.12 ANUGA environment and a scratch output
+directory. The repository workflow executes these cases and retains the
+candidate, individual reports, install log, and comparison JSON.
+
+```sh
+mkdir -p /tmp/anuga-obstruction-evidence
+evidence=/tmp/anuga-obstruction-evidence
+node scripts/prepare-anuga-obstruction-experiment.mjs \
+  --asset synthetic-building-14 --fixture > "$evidence/candidate.json"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for area in 4 1 0.25; do
+  python benchmarks/anuga/obstruction_experiment.py \
+    "$evidence/candidate.json" "$evidence/refinement-$area.json" --maximum-triangle-area "$area"
+done
+python benchmarks/anuga/obstruction_experiment.py \
+  "$evidence/candidate.json" "$evidence/repeated-coarse.json" --maximum-triangle-area 4
+python benchmarks/anuga/compare_obstruction_refinements.py "$evidence" > "$evidence/comparison.json"
+```
+
+The comparison verifies identical case fingerprints on the repeated coarse
+mesh. It reports storage on each full domain, inundation on common support
+and the newly opened area separately, and final fixed-probe deltas. Its
+mesh sensitivity table reports the change between successive refinements.
+A narrower difference over these three meshes alone cannot establish
+asymptotic convergence or physical validity.

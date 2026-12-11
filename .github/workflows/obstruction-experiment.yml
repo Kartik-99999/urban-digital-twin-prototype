@@ -1,0 +1,82 @@
+name: Synthetic obstruction experiment
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/obstruction-experiment.yml'
+      - 'benchmarks/anuga/obstruction_experiment.py'
+      - 'benchmarks/anuga/compare_obstruction_refinements.py'
+      - 'benchmarks/anuga/obstruction-adapter.mjs'
+      - 'benchmarks/locks/anuga-linux-x86_64-py312.txt'
+      - 'scripts/prepare-anuga-obstruction-experiment.mjs'
+      - 'src/geodesy.js'
+      - 'src/map-scene.js'
+      - 'src/model.js'
+      - 'src/scenario.js'
+      - 'src/visual-construction-geometry.js'
+      - 'src/visual-edit-history.js'
+      - 'tests/test_obstruction_experiment.py'
+      - 'tests/test_compare_obstruction_refinements.py'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  obstruction:
+    name: ANUGA paired obstruction cases at three refinements
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Install pinned ANUGA and prepare the original and demolition cases
+        run: |
+          evidence="$RUNNER_TEMP/obstruction"
+          mkdir -p "$evidence"
+          python -m venv "$RUNNER_TEMP/obstruction-env"
+          "$RUNNER_TEMP/obstruction-env/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt 2>&1 | tee "$evidence/install.log"
+          "$RUNNER_TEMP/obstruction-env/bin/python" -m pip check
+          "$RUNNER_TEMP/obstruction-env/bin/python" -m pip freeze --all > "$evidence/packages.txt"
+          node scripts/prepare-anuga-obstruction-experiment.mjs \
+            --asset synthetic-building-14 --fixture > "$evidence/candidate.json"
+          git rev-parse HEAD > "$evidence/commit.txt"
+      - name: Solve both cases and compare their matched frames
+        run: |
+          evidence="$RUNNER_TEMP/obstruction"
+          solver_python="$RUNNER_TEMP/obstruction-env/bin/python"
+          status=0
+          for area in 4 1 0.25; do
+            "$solver_python" benchmarks/anuga/obstruction_experiment.py \
+              "$evidence/candidate.json" "$evidence/refinement-$area.json" \
+              --maximum-triangle-area "$area" 2>&1 | tee "$evidence/refinement-$area.log" || status=1
+          done
+          "$solver_python" benchmarks/anuga/obstruction_experiment.py \
+            "$evidence/candidate.json" "$evidence/repeated-coarse.json" \
+            --maximum-triangle-area 4 2>&1 | tee "$evidence/repeated-coarse.log" || status=1
+          "$solver_python" benchmarks/anuga/compare_obstruction_refinements.py "$evidence" \
+            | tee "$evidence/comparison.json" || status=1
+          exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scientific-synthetic-obstruction
+          path: ${{ runner.temp }}/obstruction/
+          if-no-files-found: error
+          retention-days: 14
