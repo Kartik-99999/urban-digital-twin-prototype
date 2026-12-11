@@ -82,6 +82,7 @@ Project name remains undecided. These entries are proposed baselines and open ga
 | D-069 | Accepted for visual-only proposals | Keep geometrical placement outside the hydraulic interface. | Baseline ANUGA inputs, run IDs and excavation geometry are independent of proposed footprints. | An approved physical adapter needs obstruction and surface classifications, mesh/grid provenance and fresh verified runs. |
 
 | D-070 | Accepted for ellipsoid display | Anchor imported extrusion bases and roofs directly to the ellipsoid when the viewer uses `EllipsoidTerrainProvider`. | Cesium's level-zero triangle mesh returned an apparent ground height near −62 km at the fixture, displacing otherwise-ready roofs. Ground-classified footprints still follow the rendered globe. | A future elevation provider must declare a suitable vertical source and maintain terrain-relative placement. |
+| D-071 | Accepted for EDIT-2B | Record demolition in workspace v3 with the target's exact prior geometry and derive active occupancy by replay. | Replacement construction can use released footprints. The same replay rules apply to undo, redo, inherited histories and imports. Workspaces containing only earlier commands keep their original format. | Any hydraulic obstruction adapter needs separate input identities and scientific verification. |
 
 ## Decision rule
 

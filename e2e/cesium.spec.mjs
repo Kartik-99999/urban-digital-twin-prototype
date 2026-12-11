@@ -16,7 +16,7 @@ function pilotSurfaceState(page) {
   });
 }
 
-test("Cesium loads the neighborhood and supports street navigation and lighting", async ({ page, browser }, info) => {
+test("Cesium loads the neighborhood and displays the three aerial modes", async ({ page }, info) => {
   const errors = await openScene(page, "cesium");
   await expect.poll(() => page.evaluate(() => {
     const scene = window.__urbanTwinRenderMetrics.scene;
@@ -39,6 +39,12 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
     ]);
     if (mode === "underground") await screenshot(page, info, "underground");
   }
+  await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("street navigation keeps the camera near ground and supports day and night lighting", async ({ page }, info) => {
+  const errors = await openScene(page, "cesium");
   await page.locator("#streetMode").click();
   await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "true");
   const cameraPosition = () => page.evaluate(() => {
@@ -63,6 +69,29 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
   await expect(page.locator("#lightingToggle")).toHaveAttribute("aria-pressed", "true");
   await screenshot(page, info, "street-night");
   await page.locator("#lightingToggle").click();
+  expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
+  expect(await collisionDetection()).toBe(true);
+  // Reset exits street mode without restoring collision at a low rendered pose.
+  await page.locator("#streetMode").click();
+  await expect.poll(() => page.evaluate(
+    () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
+  await page.evaluate(() => document.querySelector("#resetView").click());
+  await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
+  expect(await collisionDetection()).toBe(true);
+  expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeGreaterThan(100);
+  await page.locator("#lightingToggle").click();
+  await expect(page.locator("#lightingToggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("record forced street frame intervals on the active Chromium renderer", async ({ page, browser }, info) => {
+  const errors = await openScene(page, "cesium");
+  await page.locator("#streetMode").click();
+  await expect.poll(() => page.evaluate(
+    () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
   const measurements = await page.evaluate(async () => {
     const metrics = window.__urbanTwinRenderMetrics;
     const scene = metrics.scene;
@@ -101,21 +130,6 @@ test("Cesium loads the neighborhood and supports street navigation and lighting"
   });
   await saveJson(info, "street-performance", { browser: browser.version(), ...measurements });
   expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
-  expect(await collisionDetection()).toBe(true);
-  // The non-animated exit (reset view; also renderer fallback) must restore collision
-  // detection and end at an aerial pose. Street mode hides the control, so invoke its handler
-  // directly. The reset replaces the view in the same tick, so no transient clamp is observable here.
-  await page.locator("#streetMode").click();
-  await expect.poll(() => page.evaluate(
-    () => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeLessThan(3);
-  await page.evaluate(() => document.querySelector("#resetView").click());
-  await expect(page.locator("#streetMode")).toHaveAttribute("aria-pressed", "false");
-  expect(await collisionDetection()).toBe(true);
-  expect(await page.evaluate(() => window.__urbanTwinRenderMetrics.scene.camera.positionCartographic.height)).toBeGreaterThan(100);
-  await page.locator("#lightingToggle").click();
-  await expect(page.locator("#lightingToggle")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -144,9 +158,7 @@ test("resetting from street mode never renders the street-level eye with collisi
   expect(errors).toEqual([]);
 });
 
-test("display the reviewed Chennai road extract and render a calculated water frame", async ({ page }, info) => {
-  const errors = await openScene(page, "cesium");
-  await expect(page.locator("#compareButton")).toBeHidden();
+async function addReviewedPilotGeography(page) {
   await page.locator("#importGeoJsonButton").click();
   await page.locator("#reviewPilotStreets").click();
   await expect(page.locator("#geoJsonReviewSummary")).toContainText("Open Database License");
@@ -165,6 +177,12 @@ test("display the reviewed Chennai road extract and render a calculated water fr
   await expect(page.locator("#geoJsonStatus")).toContainText("Added 51 visual features");
   await page.locator("#cancelGeoJson").click();
   await expect(page.locator("#importedAttribution")).toContainText("OpenStreetMap");
+}
+
+test("display the reviewed Chennai roads and preserve mapped footprint provenance", async ({ page }, info) => {
+  const errors = await openScene(page, "cesium");
+  await expect(page.locator("#compareButton")).toBeHidden();
+  await addReviewedPilotGeography(page);
   await screenshot(page, info, "reviewed-streets");
   await page.locator("#massingToggle").click();
   await expect(page.locator("#massingToggle")).toHaveAttribute("aria-pressed", "true");
@@ -186,7 +204,13 @@ test("display the reviewed Chennai road extract and render a calculated water fr
   await expect(buildingInspector).toBeHidden();
   await page.locator("#massingToggle").click();
   expect((await page.evaluate(() => window.__urbanTwinStreetObstacles())).syntheticBuildingCount).toBeGreaterThan(0);
+  await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
 
+test("render a calculated water frame alongside reviewed geography", async ({ page }, info) => {
+  const errors = await openScene(page, "cesium");
+  await addReviewedPilotGeography(page);
   await page.locator("#rainButton").click();
   await page.locator("#runRain").click();
   await expect(page.locator("#reportDialog")).toBeVisible();

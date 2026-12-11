@@ -46,14 +46,22 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
   heightInput.max = String(VISUAL_EDIT_LIMITS.maximumHeightM);
   get("BranchName").maxLength = VISUAL_EDIT_LIMITS.maxBranchNameChars;
 
+  function visibleBuildings() {
+    if (comparing) return snapshot.baseline;
+    const removed = new Set(snapshot.removedBuildingIds);
+    return [...snapshot.baseline.filter(({ id }) => !removed.has(id)), ...snapshot.proposedBuildings];
+  }
+
   function render({ keepInput = false, message = "" } = {}) {
     snapshot = history.snapshot();
-    const { branches, activeBranchId, committedHeights, preview, commands, cursor, proposedBuildings, constructionPreview } = snapshot;
-    const buildings = comparing ? snapshot.baseline : [...snapshot.baseline, ...proposedBuildings];
+    const { branches, activeBranchId, committedHeights, preview, commands, cursor,
+      proposedBuildings, constructionPreview, demolitionPreview, removedBuildingIds } = snapshot;
+    const buildings = visibleBuildings();
+    const demolishing = Boolean(demolitionPreview);
     const asset = buildings.find((item) => item.id === selectedId);
     if (!asset && !comparing) selectedId = null;
-    const heightM = asset ? (committedHeights[asset.id] ?? asset.heightM) : null;
-    const proposedHeightM = preview?.assetId === selectedId ? preview.heightM : heightM;
+    const heightM = asset ? (comparing ? asset.heightM : committedHeights[asset.id] ?? asset.heightM) : null;
+    const proposedHeightM = preview && !comparing && preview.assetId === selectedId ? preview.heightM : heightM;
     const branchLabels = branches.map(({ id, name }) => (
       branches.some((branch) => branch.id !== id && branch.name === name) ? `${name} · ${id}` : name
     ));
@@ -69,7 +77,9 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
         ...buildings.map(({ id }) => new Option(buildingLabel(id), id)));
     }
     assetPicker.value = asset?.id ?? "";
+    assetPicker.disabled = demolishing;
     get("Construct").setAttribute("aria-pressed", String(constructing));
+    get("Construct").disabled = demolishing;
     get("Construction").hidden = !constructing;
     get("BuildingPicker").hidden = constructing;
     get("Build").disabled = !constructionPreview;
@@ -82,7 +92,7 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     get("Identity").textContent = asset
       ? `${asset.id} · ${activeBranchId} · ${asset.widthM} × ${asset.lengthM} m footprint`
       : activeBranchId;
-    get("Inspector").hidden = !asset || constructing;
+    get("Inspector").hidden = !asset || constructing || demolishing;
     if (asset) {
       get("OriginalLabel").textContent = asset.id.startsWith("proposed-building-") ? "Construction height" : "Original height";
       get("Original").textContent = heightLabel(asset.heightM);
@@ -93,12 +103,18 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     }
     const invalidInput = keepInput && Boolean(message);
     heightInput.setAttribute("aria-invalid", String(invalidInput));
-    get("Commit").disabled = !preview;
-    get("Cancel").disabled = !preview && !invalidInput;
+    heightInput.disabled = comparing && removedBuildingIds.includes(selectedId);
+    get("Commit").disabled = !preview || comparing;
+    get("Cancel").disabled = (!preview && !invalidInput) || comparing;
+    get("Demolish").disabled = comparing;
+    get("Demolition").hidden = !demolishing;
+    get("DemolitionTarget").textContent = demolishing
+      ? `Previewing removal of ${buildingLabel(demolitionPreview.assetId)} from this proposal.`
+      : "";
     get("Undo").disabled = !snapshot.canUndo;
     get("Redo").disabled = !snapshot.canRedo;
-    get("Reset").disabled = cursor === 0 && !preview && !constructionPreview;
-    get("Compare").disabled = constructing || (cursor === 0 && !preview && !comparing);
+    get("Reset").disabled = cursor === 0 && !preview && !constructionPreview && !demolishing;
+    get("Compare").disabled = constructing || demolishing || (cursor === 0 && !preview && !comparing);
     get("Compare").textContent = comparing ? "Show proposal" : "Show baseline";
     get("Compare").setAttribute("aria-pressed", String(comparing));
 
@@ -106,9 +122,13 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
       get("History").replaceChildren(...commands.map((command, index) => {
         const entry = document.createElement("li");
         const name = buildingLabel(command.assetId);
-        entry.textContent = command.type === "construct-building"
-          ? `${name} · constructed · ${command.geometry.widthM} × ${command.geometry.lengthM} m · ${heightLabel(command.geometry.heightM)}`
-          : `${name} · ${heightLabel(command.previousHeightM)} → ${heightLabel(command.proposedHeightM)}`;
+        if (command.type === "construct-building") {
+          entry.textContent = `${name} · constructed · ${command.geometry.widthM} × ${command.geometry.lengthM} m · ${heightLabel(command.geometry.heightM)}`;
+        } else if (command.type === "demolish-building") {
+          entry.textContent = `${name} · demolished`;
+        } else {
+          entry.textContent = `${name} · ${heightLabel(command.previousHeightM)} → ${heightLabel(command.proposedHeightM)}`;
+        }
         const id = document.createElement("code");
         id.textContent = ` · ${command.id}`;
         entry.append(id);
@@ -121,14 +141,14 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
       : preview ? `Live preview · ${heightLabel(preview.heightM)}`
         : cursor ? `Proposal · ${cursor} committed ${cursor === 1 ? "edit" : "edits"}`
           : constructing ? "" : "Select a building or start construction.");
-    if (!panel.hidden) {
-      scene.setVisualBuildingEdit({
-        selectedId: constructing ? null : asset?.id, heights: comparing ? {} : committedHeights,
-        preview: comparing ? null : preview, proposedBuildings: comparing ? [] : proposedBuildings,
-        constructionPreview: constructionPreview ? { ...constructionPreview, valid: true } : invalidPlacement,
-        placementActive: constructing && !busy,
-      });
-    }
+    scene.setVisualBuildingEdit({
+      selectedId: constructing ? null : asset?.id, heights: comparing ? {} : committedHeights,
+      preview: comparing ? null : preview, proposedBuildings: comparing ? [] : proposedBuildings,
+      removedBuildingIds: comparing ? [] : removedBuildingIds,
+      demolitionPreview: comparing ? null : demolitionPreview,
+      constructionPreview: constructionPreview ? { ...constructionPreview, valid: true } : invalidPlacement,
+      placementActive: constructing && !busy,
+    });
   }
 
   function finishConstruction() {
@@ -162,9 +182,8 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
   }
 
   function selectBuilding(id) {
-    if (panel.hidden || busy) return;
-    if (constructing) return;
-    selectedId = [...snapshot.baseline, ...(comparing ? [] : snapshot.proposedBuildings)].some((asset) => asset.id === id) ? id : null;
+    if (panel.hidden || busy || constructing || snapshot.demolitionPreview) return;
+    selectedId = visibleBuildings().some((asset) => asset.id === id) ? id : null;
     history.cancelPreview();
     render();
   }
@@ -238,6 +257,21 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
     act(() => { selectedId = history.commitPreview().assetId; }, "Construction committed to this branch.");
     if (!constructing) assetPicker.focus();
   });
+  get("Demolish").addEventListener("click", () => {
+    if (busy || comparing || !selectedId) return;
+    act(() => history.previewDemolition(selectedId));
+    if (snapshot.demolitionPreview) get("CommitDemolition").focus();
+  });
+  get("CommitDemolition").addEventListener("click", () => {
+    if (busy || !snapshot.demolitionPreview) return;
+    const name = buildingLabel(snapshot.demolitionPreview.assetId);
+    act(() => history.commitPreview(), `${name} removed from this branch.`);
+    if (!snapshot.demolitionPreview) assetPicker.focus();
+  });
+  get("CancelDemolition").addEventListener("click", () => {
+    act(() => history.cancelPreview(), "Demolition preview cancelled.");
+    get("Demolish").focus();
+  });
 
   assetPicker.addEventListener("change", () => selectBuilding(assetPicker.value));
   branchPicker.addEventListener("change", () => act(() => history.switchBranch(branchPicker.value), "Branch opened."));
@@ -300,6 +334,7 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
         history.cancelPreview();
         finishConstruction();
         comparing = false;
+        render();
       }
     },
   };
