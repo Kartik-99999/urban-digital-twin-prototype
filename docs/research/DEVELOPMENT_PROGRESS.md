@@ -1336,3 +1336,7 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   The opt-in editor benchmark also runs on hosted SwiftShader to check
   primitive cleanup after repeated edits and branch changes. Software frame
   intervals are reported separately from the native Apple GPU target.
+- The run with 120 samples per view first hit the 240 s hosted test limit.
+  The hosted software probe uses 32 matched frames
+  for each of the four views and retains every edit and resource cleanup
+  assertion. The default native benchmark still samples 120 frames per view.

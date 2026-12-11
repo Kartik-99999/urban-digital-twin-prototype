@@ -34,7 +34,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx --no-install playwright install --with-deps chromium
       - run: |
-          npx --no-install playwright test -c playwright.gpu.config.mjs --project=swiftshader \
+          URBAN_TWIN_SOFTWARE_EDITOR_PROBE=1 npx --no-install playwright test -c playwright.gpu.config.mjs --project=swiftshader \
             visual-edit.perf.mjs --grep 'measure construction preview' --reporter=list
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
