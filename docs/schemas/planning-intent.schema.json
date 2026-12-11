@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urban-planning-intent:1.0",
+  "title": "Draft synthetic drainage comparison intent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "type", "rainfall", "alternatives"],
+  "properties": {
+    "version": { "const": 1 },
+    "type": { "const": "compareSyntheticDrainage" },
+    "rainfall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["totalMm", "durationMinutes", "pattern"],
+      "properties": {
+        "totalMm": { "type": "number", "minimum": 0, "maximum": 500 },
+        "durationMinutes": { "type": "integer", "minimum": 15, "maximum": 720, "multipleOf": 5 },
+        "pattern": { "enum": ["uniform", "earlyBurst", "midEventPeak", "lateBurst"] }
+      },
+      "if": { "properties": { "pattern": { "enum": ["earlyBurst", "midEventPeak", "lateBurst"] } } },
+      "then": { "properties": { "durationMinutes": { "type": "integer", "multipleOf": 30 } } }
+    },
+    "alternatives": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "eastM", "northM", "capacityM3s"],
+            "properties": {
+              "type": { "const": "addSyntheticInlet" },
+              "eastM": { "type": "number", "minimum": -124, "maximum": 124 },
+              "northM": { "type": "number", "minimum": -124, "maximum": 124 },
+              "capacityM3s": { "type": "number", "minimum": 0.001, "maximum": 0.08 }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "group", "blockedFraction"],
+            "properties": {
+              "type": { "const": "derateSyntheticInletGroup" },
+              "group": { "enum": ["southern-corridor", "central-crossing", "all-synthetic"] },
+              "blockedFraction": { "enum": [0.5, 1] }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

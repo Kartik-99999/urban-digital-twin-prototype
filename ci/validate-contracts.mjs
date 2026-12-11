@@ -61,3 +61,27 @@ for (const alternative of [null, branch]) {
   }));
 }
 console.log("Validated emitted scenario bundles, embedded run manifests and both evidence graphs for baseline and branch.");
+
+const intentContract = "planning-intent.schema.json";
+const intent = {
+  version: 1,
+  type: "compareSyntheticDrainage",
+  rainfall: { totalMm: 150, durationMinutes: 180, pattern: "uniform" },
+  alternatives: [
+    { type: "addSyntheticInlet", eastM: -36, northM: -52, capacityM3s: 0.012 },
+    { type: "derateSyntheticInletGroup", group: "central-crossing", blockedFraction: 0.5 },
+  ],
+};
+check(intentContract, intent);
+const validateIntent = validator.getSchema(contracts.get(intentContract));
+for (const invalid of [
+  { ...intent, solver: "/tmp/worker.py" },
+  { ...intent, rainfall: { ...intent.rainfall, pattern: "earlyBurst", durationMinutes: 35 } },
+  { ...intent, alternatives: [{ ...intent.alternatives[0], storageM3: 0 }] },
+  { ...intent, alternatives: [{ ...intent.alternatives[0], eastM: 1000 }] },
+  { ...intent, alternatives: [{ ...intent.alternatives[1], group: "municipal-record" }] },
+  { ...intent, alternatives: intent.alternatives.concat(intent.alternatives) },
+]) {
+  if (validateIntent(invalid)) throw new Error("Planning intent admitted an unsupported or unbounded request.");
+}
+console.log("Validated the draft planning intent and rejected six unsupported cases.");
