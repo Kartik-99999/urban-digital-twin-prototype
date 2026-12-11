@@ -445,7 +445,8 @@ test("mobile canvas demolishes original and rotated proposal buildings and repla
   expect((await rendered(central)).visible).toBe(false);
   await assertCanvasTarget();
   await page.mouse.click(roof.x, roof.y);
-  await expect(assets(page)).toHaveValue("");
+  // The oblique projection places this roof in front of building 13.
+  await expect(assets(page)).toHaveValue("synthetic-building-13");
   await action(page, "Undo").click();
   await action(page, "Undo").click();
 
