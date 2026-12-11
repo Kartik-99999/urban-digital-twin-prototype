@@ -158,8 +158,16 @@
               <div class="future-actions">
                 <button id="futureCommit" class="future-primary" type="button">Commit height</button>
                 <button id="futureCancel" type="button">Cancel preview</button>
+                <button id="futureDemolish" type="button" aria-controls="futureDemolition">Preview demolition</button>
               </div>
             </div>
+            <section id="futureDemolition" aria-label="Building demolition" hidden>
+              <p id="futureDemolitionTarget" class="future-scope"></p>
+              <div class="future-actions">
+                <button id="futureCommitDemolition" class="future-danger" type="button" aria-describedby="futureDemolitionTarget">Commit demolition</button>
+                <button id="futureCancelDemolition" type="button">Cancel demolition</button>
+              </div>
+            </section>
             <div class="future-actions future-history-actions">
               <button id="futureUndo" type="button">Undo</button>
               <button id="futureRedo" type="button">Redo</button>

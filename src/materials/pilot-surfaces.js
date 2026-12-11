@@ -235,12 +235,12 @@ export function createPilotSurfacePrimitive(Cesium, faces, modelMatrix, id) {
 export function createEditablePilotSurfaces(Cesium, buildings, modelMatrix) {
   // Store ECEF vertices so replacements can be scaled around the pilot ENU frame
   // with a primitive transform even if the viewer is configured for 3D only.
-  const geometryInstances = buildings.map(({ id, faces }) => (
+  const geometryInstances = buildings.map(({ id, faces, show = true }) => (
     Cesium.GeometryPipeline.transformToWorldCoordinates(new Cesium.GeometryInstance({
       id,
       geometry: createPilotSurfaceGeometry(Cesium, faces),
       modelMatrix,
-      attributes: { show: new Cesium.ShowGeometryInstanceAttribute(true) },
+      attributes: { show: new Cesium.ShowGeometryInstanceAttribute(show) },
     }))
   ));
   return new Cesium.Primitive({

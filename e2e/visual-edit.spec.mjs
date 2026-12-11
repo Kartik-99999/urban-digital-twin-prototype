@@ -154,6 +154,8 @@ test("Future keeps a pinned ANUGA probe and run identity on the original synthet
   await proposal(page).fill("52");
   await action(page, "Commit height").click();
   await expect.poll(async () => (await editStatus(page)).heightM).toBe(52);
+  await action(page, "Preview demolition").click();
+  await action(page, "Commit demolition").click();
   await action(page, "Construct building").click();
   await setConstructionCentre(page, 0, 0);
   await action(page, "Commit construction").click();
@@ -333,6 +335,187 @@ test("the 390 px fallback constructs and compares a building through keyboard co
   await expect(assets(page).locator("option")).toHaveCount(31);
   await action(page, "Show proposal").click();
   await expect(page.locator("#futureCommitted")).toHaveText("18 m");
+  await expect(page.locator("#fallbackCanvas")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(errors).toEqual([]);
+});
+
+test("Future previews, removes and restores an original building in WebGL", async ({ page }, info) => {
+  const errors = await openScene(page, "cesium");
+  await enterFuture(page);
+  const assetId = await pickFromScene(page);
+  const original = await editStatus(page);
+  const option = assets(page).locator(`option[value="${assetId}"]`);
+  const pickId = (point = original.roofPosition) => page.evaluate(({ x, y }) => {
+    const { scene } = window.__urbanTwinRenderMetrics;
+    const bounds = scene.canvas.getBoundingClientRect();
+    return scene.pick(new Cesium.Cartesian2(x - bounds.left, y - bounds.top))?.id ?? null;
+  }, point);
+
+  await action(page, "Preview demolition").click();
+  await expect(action(page, "Commit demolition")).toBeFocused();
+  await expect(action(page, "Show baseline")).toBeDisabled();
+  await expect.poll(async () => (await editStatus(page)).demolitionPreviewReady).toBe(true);
+  expect(await pickId()).not.toBe(assetId);
+  await settledScreenshot(page, info, "demolition-preview");
+  await action(page, "Cancel demolition").click();
+  await expect(action(page, "Preview demolition")).toBeFocused();
+  await expect.poll(pickId).toBe(assetId);
+  await expect(option).toHaveCount(1);
+
+  await action(page, "Preview demolition").click();
+  await mode(page, "surface").click();
+  await enterFuture(page);
+  await expect(action(page, "Commit demolition")).toBeHidden();
+  await expect.poll(pickId).toBe(assetId);
+
+  await action(page, "Preview demolition").click();
+  await action(page, "Commit demolition").click();
+  await expect(option).toHaveCount(0);
+  await expect(assets(page)).toHaveValue("");
+  expect(await pickId()).not.toBe(assetId);
+  await page.mouse.click(original.roofPosition.x, original.roofPosition.y);
+  expect(await assets(page).inputValue()).not.toBe(assetId);
+  await settledScreenshot(page, info, "demolition-committed");
+
+  await action(page, "Undo").click();
+  await expect.poll(pickId).toBe(assetId);
+  await page.mouse.click(original.roofPosition.x, original.roofPosition.y);
+  await expect(assets(page)).toHaveValue(assetId);
+  expect((await editStatus(page)).heightM).toBe(original.heightM);
+  await action(page, "Redo").click();
+  await expect(option).toHaveCount(0);
+
+  await action(page, "Show baseline").click();
+  await expect.poll(pickId).toBe(assetId);
+  await page.mouse.click(original.roofPosition.x, original.roofPosition.y);
+  await expect(action(page, "Preview demolition")).toBeDisabled();
+  await settledScreenshot(page, info, "demolition-original-comparison");
+  await action(page, "Show proposal").click();
+  await expect(option).toHaveCount(0);
+  expect(await pickId()).not.toBe(assetId);
+
+  await action(page, "Construct building").click();
+  await setConstructionCentre(page, 0, 0);
+  await constructionInput(page, "Rotation (°)").fill("35");
+  await action(page, "Commit construction").click();
+  const proposedId = await assets(page).inputValue();
+  await expect.poll(async () => (await editStatus(page)).visible).toBe(true);
+  const proposed = await editStatus(page);
+  await expect.poll(() => pickId(proposed.roofPosition)).toBe(proposedId);
+  await action(page, "Preview demolition").click();
+  await action(page, "Commit demolition").click();
+  expect(await pickId(proposed.roofPosition)).not.toBe(proposedId);
+  expect((await editStatus(page)).constructionCount).toBe(0);
+  await action(page, "Undo").click();
+  await expect.poll(() => pickId(proposed.roofPosition)).toBe(proposedId);
+  expect(errors).toEqual([]);
+});
+
+test("mobile canvas demolishes original and rotated proposal buildings and replays workspace v3", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = await openScene(page, "fallback");
+  await enterFuture(page);
+  const original = "synthetic-building-0";
+  const rendered = (id) => page.evaluate(assetId => window.__urbanTwinVisualBuildingEdit(assetId), id);
+  await assets(page).selectOption(original);
+  await action(page, "Preview demolition").click();
+  await action(page, "Cancel demolition").click();
+  await expect(assets(page)).toHaveValue(original);
+  await action(page, "Preview demolition").click();
+  await page.keyboard.press("Enter");
+  const originalOption = assets(page).locator(`option[value="${original}"]`);
+  await expect(originalOption).toHaveCount(0);
+  expect((await rendered(original)).visible).toBe(false);
+
+  await action(page, "Construct building").click();
+  await setConstructionCentre(page, 0, 0);
+  await action(page, "Commit construction").click();
+  const central = await assets(page).inputValue();
+  const roof = (await rendered(central)).roofPosition;
+  const assertCanvasTarget = async () => {
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, roof)).toBe("fallbackCanvas");
+  };
+  await assets(page).selectOption("");
+  await assertCanvasTarget();
+  await page.mouse.click(roof.x, roof.y);
+  await expect(assets(page)).toHaveValue(central);
+  await action(page, "Preview demolition").click();
+  await action(page, "Commit demolition").click();
+  expect((await rendered(central)).visible).toBe(false);
+  await assertCanvasTarget();
+  await page.mouse.click(roof.x, roof.y);
+  // The oblique projection places this roof in front of building 13.
+  await expect(assets(page)).toHaveValue("synthetic-building-13");
+  await action(page, "Undo").click();
+  await action(page, "Undo").click();
+
+  await action(page, "Construct building").click();
+  await setConstructionCentre(page, -112, -111);
+  await constructionInput(page, "Width (m)").fill("8");
+  await constructionInput(page, "Length (m)").fill("12");
+  await constructionInput(page, "Rotation (°)").fill("35");
+  await action(page, "Commit construction").click();
+  const replacement = await assets(page).inputValue();
+  expect(replacement).toMatch(/^proposed-building-/);
+  const replacementOption = assets(page).locator(`option[value="${replacement}"]`);
+  await proposal(page).fill("31");
+  await action(page, "Commit height").click();
+  await action(page, "Preview demolition").click();
+  await screenshot(page, info, "mobile-proposal-demolition-preview");
+  await action(page, "Commit demolition").click();
+  await expect(replacementOption).toHaveCount(0);
+  await expect(proposal(page)).toBeHidden();
+  expect((await rendered(replacement)).visible).toBe(false);
+
+  await editor(page).getByText("History, branches and files", { exact: true }).click();
+  await page.getByLabel("New branch name").fill("Restore replacement");
+  await action(page, "Fork branch").click();
+  await action(page, "Undo").click();
+  await assets(page).selectOption(replacement);
+  await expect(page.locator("#futureCommitted")).toHaveText("31 m");
+  await expect(page.locator("#futureIdentity")).toContainText("8 × 12 m footprint");
+  expect(await rendered(replacement)).toMatchObject({ visible: true, rotationDeg: 35, heightM: 31 });
+  await action(page, "Undo").click();
+  await expect(page.locator("#futureCommitted")).toHaveText("18 m");
+  await action(page, "Undo").click();
+  await expect(replacementOption).toHaveCount(0);
+  await action(page, "Redo").click();
+  await action(page, "Redo").click();
+  await assets(page).selectOption(replacement);
+  await expect(page.locator("#futureCommitted")).toHaveText("31 m");
+  await expect(action(page, "Redo")).toBeEnabled();
+
+  const branches = page.getByLabel("Branch", { exact: true });
+  await branches.selectOption({ label: "Option 1" });
+  await expect(replacementOption).toHaveCount(0);
+  await action(page, "Show baseline").click();
+  await expect(originalOption).toHaveCount(1);
+  await action(page, "Show proposal").click();
+  await expect(originalOption).toHaveCount(0);
+  await action(page, "Save locally").click();
+  await expect(page.locator("#futureStatus")).toContainText("saved in this browser");
+  const [download] = await Promise.all([page.waitForEvent("download"), action(page, "Export edits").click()]);
+  expect(download.suggestedFilename()).toBe("urban-visual-edits-v3.json");
+  const artifact = info.outputPath(download.suggestedFilename());
+  await download.saveAs(artifact);
+
+  await page.reload();
+  await enterFuture(page);
+  await expect(originalOption).toHaveCount(1);
+  await editor(page).getByText("History, branches and files", { exact: true }).click();
+  await action(page, "Restore local").click();
+  await expect(originalOption).toHaveCount(0);
+  await action(page, "Reset to baseline").click();
+  await expect(originalOption).toHaveCount(1);
+  await page.locator("#futureFile").setInputFiles(artifact);
+  await expect(page.locator("#futureStatus")).toContainText("Imported visual edits replayed");
+  await expect(replacementOption).toHaveCount(0);
+  await branches.selectOption({ label: "Restore replacement" });
+  await assets(page).selectOption(replacement);
+  await expect(page.locator("#futureCommitted")).toHaveText("31 m");
+  await action(page, "Redo").click();
+  await expect(replacementOption).toHaveCount(0);
   await expect(page.locator("#fallbackCanvas")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   expect(errors).toEqual([]);

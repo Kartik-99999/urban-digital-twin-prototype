@@ -28,6 +28,7 @@ import { createSurfacePrimitive, paintSurfaceContext, positionSurfaceMarker } fr
 import { FlowTracers, resampleTrailInto } from "./flow-tracers.js";
 import { BufferedFlowTracers, supportsBufferedFlowTracers } from "./buffered-flow-tracers.js";
 import {
+  isVisualBuildingHidden,
   paintFutureBuildings,
   pickFutureBuilding,
   syntheticBuildingId,
@@ -250,6 +251,7 @@ export class MapScene {
     this.onConstructionGroundPick = onConstructionGroundPick;
     this.visualBuildingEdit = {
       selectedId: null, heights: {}, preview: null, proposedBuildings: [], constructionPreview: null, placementActive: false,
+      removedBuildingIds: [], demolitionPreview: null,
     };
     this.visualBuildingEditRenderer = null;
     this.buildingInspectionByEntity = new WeakMap();
@@ -1336,8 +1338,12 @@ export class MapScene {
     proposedBuildings = [],
     constructionPreview = null,
     placementActive = false,
+    removedBuildingIds = [],
+    demolitionPreview = null,
   } = {}) {
-    this.visualBuildingEdit = { selectedId, heights, preview, proposedBuildings, constructionPreview, placementActive };
+    this.visualBuildingEdit = {
+      selectedId, heights, preview, proposedBuildings, constructionPreview, placementActive, removedBuildingIds, demolitionPreview,
+    };
     if (this.mode !== "future") return;
     this.visualBuildingEditRenderer?.update(this.visualBuildingEdit);
     this.drawFallback();
@@ -1349,16 +1355,21 @@ export class MapScene {
   }
 
   getVisualBuildingEditStatus(assetId = this.visualBuildingEdit.selectedId) {
-    const { selectedId, preview, proposedBuildings, constructionPreview, placementActive } = this.visualBuildingEdit;
+    const edit = this.visualBuildingEdit;
+    const { selectedId, preview, proposedBuildings, constructionPreview, placementActive, removedBuildingIds, demolitionPreview } = edit;
     const active = this.mode === "future";
     const renderer = this.visualBuildingEditRenderer;
-    const building = this.buildings.find((_, index) => syntheticBuildingId(index) === assetId);
-    const proposal = proposedBuildings.find(({ id }) => id === assetId);
+    const removed = removedBuildingIds.includes(assetId);
+    const building = removed ? null : this.buildings.find((_, index) => syntheticBuildingId(index) === assetId);
+    const proposal = removed ? null : proposedBuildings.find(({ id }) => id === assetId);
     const dimensions = proposal
       ? visualProposedBuildingDimensions(proposal, this.visualBuildingEdit)
       : building ? visualBuildingDimensions(building, assetId, this.visualBuildingEdit) : null;
     const ready = active && (this.fallbackVisible || Boolean(renderer?.batch.ready));
-    const roofPosition = ready && dimensions
+    const visible = Boolean(ready && dimensions && (this.fallbackVisible
+      ? !isVisualBuildingHidden(edit, assetId)
+      : renderer.isBuildingRendered(assetId)));
+    const roofPosition = visible
       ? this.visualEditClientPosition(proposal?.eastM ?? building.x, proposal?.northM ?? building.y, dimensions.heightM)
       : null;
     const overlay = renderer?.replacements.get(assetId);
@@ -1370,14 +1381,21 @@ export class MapScene {
       assetId: dimensions ? assetId : null,
       kind: proposal ? "proposed" : building ? "synthetic" : null,
       ...dimensions,
+      visible,
       previewing: preview?.assetId === assetId,
       roofPosition,
       overlayCount: renderer?.overlayCount ?? 0,
+      primitiveCount: renderer?.collection.length ?? 0,
       constructionCount: active ? (renderer?.constructions.size ?? proposedBuildings.length) : 0,
       constructionPreview: active && constructionPreview ? { ...constructionPreview } : null,
       constructionPreviewReady: active && (this.fallbackVisible
         ? Boolean(this.fallbackConstructionPreviewRendered)
         : Boolean(renderer?.constructionGhost?.show && renderer.constructionGhost.ready)),
+      removedBuildingIds: active ? [...removedBuildingIds] : [],
+      demolitionPreview: active && demolitionPreview ? { ...demolitionPreview } : null,
+      demolitionPreviewReady: active && Boolean(demolitionPreview) && (this.fallbackVisible
+        ? !removedBuildingIds.includes(demolitionPreview.assetId)
+        : Boolean(renderer?.demolitionGhost?.ready)),
       placementActive: active && placementActive,
       renderer: this.fallbackVisible ? "canvas" : "cesium",
     };

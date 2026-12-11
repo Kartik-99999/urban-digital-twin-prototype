@@ -447,7 +447,7 @@ body.is-map-picking :is(.scenario-panel,.location-lockup,.mode-rail,.bottom-dock
 .mode-future::after { content: ""; position: absolute; width: 10px; top: 7px; left: 3px; border-top: 1px solid currentColor; transform: rotate(-12deg); }
 .future-panel { max-height: calc(100% - 192px); overflow-y: auto; display: grid; gap: 9px; }
 .future-construction-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
-#futureConstruction { margin-top: 8px; }
+#futureConstruction, #futureDemolition { margin-top: 8px; }
 #futureConstructionStatus[data-invalid="true"] { color: #ffc6ac; }
 .future-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .future-heading h2 { margin: 0; font-size: 20px; }
@@ -472,6 +472,7 @@ body.is-map-picking :is(.scenario-panel,.location-lockup,.mode-rail,.bottom-dock
   border: 1px solid #4d6857; border-radius: 4px; font: 11px var(--sans); cursor: pointer;
 }
 .future-actions .future-primary { color: #0d1b14; background: var(--acid); border-color: var(--acid); font-weight: 600; }
+.future-actions .future-danger { color: #22100c; background: #ffc6ac; border-color: #ffc6ac; font-weight: 600; }
 .future-actions button[aria-pressed="true"] { color: var(--cyan); border-color: var(--cyan); }
 .future-actions button:disabled { opacity: .45; cursor: default; }
 .future-details { margin-top: 8px; border-top: 1px solid rgba(220,237,221,.18); padding-top: 8px; font-size: 11px; }
