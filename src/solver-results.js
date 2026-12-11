@@ -13,9 +13,12 @@ export const SOLVER_RESULT_FORMAT = "urban-external-solver-result";
 export const DEFAULT_SOLVER_CATALOG_URL = "./data/solver-results/anuga-pilot/catalog.json";
 export const SOLVER_MODEL_ID = "anuga-2d-shallow-water";
 export const SOLVER_RUN_MANIFEST_VERSION = "urban-external-solver-run-1.0";
+export const MAX_SOLVER_RESULT_BYTES = 4_000_000;
 const REPORTING_THRESHOLD_M = 0.05;
-const MAX_RESULT_BYTES = 4_000_000;
 const FETCH_TIMEOUT_MS = 20_000;
+const checkedPayloadDigests = new WeakMap();
+const checkedRenderPayloads = new WeakMap();
+const checkedRunRecords = new WeakSet();
 
 function deepFreeze(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
@@ -36,7 +39,7 @@ export function validateSolverCatalog(catalog) {
   for (const entry of catalog.entries) {
     if (typeof entry.caseId !== "string" || !/^sha256:[0-9a-f]{64}$/.test(entry.solverCaseKey || "")
         || !/^sha256:[0-9a-f]{64}$/.test(entry.sha256 || "") || typeof entry.file !== "string"
-        || !/^[a-z0-9-]+\.json$/.test(entry.file) || !Number.isInteger(entry.bytes) || entry.bytes > MAX_RESULT_BYTES) {
+        || !/^[a-z0-9-]+\.json$/.test(entry.file) || !Number.isInteger(entry.bytes) || entry.bytes > MAX_SOLVER_RESULT_BYTES) {
       throw new TypeError("External solver catalogue entry is malformed.");
     }
     if (typeof entry.title !== "string" || !entry.title.trim()) throw new TypeError("External solver catalogue entry needs a title.");
@@ -86,15 +89,19 @@ export async function fetchVerifiedSolverPayload(catalog, entry) {
 
 export async function parseVerifiedSolverPayload(bytes, entry) {
   if (bytes.byteLength !== entry.bytes) throw new SolverIntegrityError(`Solver result ${entry.caseId} has an unexpected size.`);
-  const digest = await sha256Bytes(bytes);
+  const view = ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes);
+  const captured = view.slice();
+  const digest = await sha256Bytes(captured);
   if (digest !== entry.sha256) throw new SolverIntegrityError(`Solver result ${entry.caseId} does not match its catalogue fingerprint.`);
-  const payload = JSON.parse(new TextDecoder().decode(bytes));
+  const payload = JSON.parse(new TextDecoder().decode(captured));
   if (payload.format !== SOLVER_RESULT_FORMAT || payload.version !== 1) throw new TypeError("Unsupported external solver result.");
   if (payload.caseId !== entry.caseId || payload.solverCaseKey !== entry.solverCaseKey) {
     throw new TypeError("Solver result does not describe its catalogue case.");
   }
   if (payload.passed !== true) throw new Error(`Solver result ${entry.caseId} did not pass its own verification checks.`);
   validatePayloadShape(payload);
+  deepFreeze(payload);
+  checkedPayloadDigests.set(payload, digest);
   return payload;
 }
 
@@ -108,6 +115,12 @@ function positiveScale(encoding, key) {
 
 /** Bytes that differ from their catalogue entry: the signature of a redeploy under a stale catalogue. */
 export class SolverIntegrityError extends Error {}
+
+export function solverSourceLabel(source) {
+  if (source === "on-demand") return "computed on demand";
+  if (source === "on-demand-cache") return "verified on-demand cache";
+  return "precomputed";
+}
 
 // The named checks benchmarks/anuga/pilot_surface.py emits; each must be present and true.
 export const REQUIRED_SOLVER_CHECKS = Object.freeze([
@@ -173,7 +186,7 @@ function decode(values, scale, expected, label) {
  * Decode a verified payload into a frozen urban-simulation-result v2 object.
  * The browser's own synthetic grid must match the solver input fingerprint.
  */
-export async function createSolverRenderResult(payload, entry, { cells }) {
+export async function createSolverRenderResult(payload, entry, { cells, source = "precomputed" }) {
   const fingerprint = await computeGridFingerprint(cells);
   if (fingerprint !== payload.gridFingerprint) {
     throw new Error("The current synthetic grid differs from the grid this solver result was computed on.");
@@ -305,10 +318,13 @@ export async function createSolverRenderResult(payload, entry, { cells }) {
       solverCaseKey: payload.solverCaseKey,
       gridFingerprint: payload.gridFingerprint,
       solver,
-      precomputed: true,
+      precomputed: source === "precomputed",
+      source,
     },
   };
-  return freezeVerifiedSimulationResult(result);
+  const validated = freezeVerifiedSimulationResult(result);
+  if (checkedPayloadDigests.get(payload) === entry.sha256) checkedRenderPayloads.set(validated, payload);
+  return validated;
 }
 
 /**
@@ -357,7 +373,9 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
         triangles: solver.triangles,
         caseId: payload.caseId,
         resultSha256: renderResult.provenance.resultSha256,
+        source: renderResult.provenance.source,
         matchedBrowserRunId: browserRecord.manifest.runId,
+        matchedBrowserParentRunId: browserRecord.manifest.parentRunId,
       },
     },
   };
@@ -393,7 +411,7 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
     },
     metrics,
     model: {
-      name: `${solver.solver} ${solver.solverVersion} 2D shallow-water surface solver (precomputed)`,
+      name: `${solver.solver} ${solver.solverVersion} 2D shallow-water surface solver (${solverSourceLabel(renderResult.provenance.source)})`,
       resolutionM: STUDY.cellSizeM,
       boundaryCondition: "Closed (reflective) synthetic domain",
       rainfallDistribution: "Uniform over space; same six-interval hyetograph as the browser run",
@@ -403,6 +421,25 @@ export function createSolverRunRecord({ payload, renderResult, browserRecord, pa
     },
   };
   return deepFreeze({ manifest, output, renderResult, solverChecks: payload.checks, lakeAtRest: payload.lakeAtRest });
+}
+
+export async function createMatchedSolverRunRecord(options, baseline = null) {
+  const { payload, renderResult, browserRecord } = options;
+  if ((baseline && !checkedRunRecords.has(baseline))
+      || browserRecord.manifest.parentRunId !== (baseline?.manifest.model.producer.matchedBrowserRunId ?? null)) {
+    throw new Error("The verified solver output belongs to a different browser baseline.");
+  }
+  if (checkedRenderPayloads.get(renderResult) !== payload
+      || await computeSolverCaseKey(browserRecord.manifest) !== payload.solverCaseKey) {
+    throw new Error("The verified solver output does not match the selected scenario inputs.");
+  }
+  const record = createSolverRunRecord({ ...options, parentRunId: baseline?.manifest.runId ?? null });
+  checkedRunRecords.add(record);
+  return record;
+}
+
+export function isVerifiedSolverRunRecord(record) {
+  return checkedRunRecords.has(record);
 }
 
 /** Side-by-side metrics for the same inputs; differences are reported, never reconciled. */

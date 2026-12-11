@@ -5,6 +5,7 @@ import { constructionFootprint } from "./visual-construction-geometry.js";
 const SELECTED_COLOR = "#ffd08a";
 const PREVIEW_COLOR = "#79f0da";
 const INVALID_PREVIEW_COLOR = "#ff927f";
+const DEMOLITION_COLOR = "#ff9b7d";
 const PROPOSED_COLOR = "#91d2c5";
 const TEMPLATE = Object.freeze({ x: 0, y: 0, widthM: 18, lengthM: 16, heightM: 12 });
 const CONSTRUCTION_PREVIEW_ID = "preview-building-footprint";
@@ -13,6 +14,10 @@ const EMPTY_EDIT = Object.freeze({ selectedId: null, heights: Object.freeze({}),
 
 export function syntheticBuildingId(index) {
   return `synthetic-building-${index}`;
+}
+
+export function isVisualBuildingHidden(edit, id) {
+  return Boolean(id && (edit.demolitionPreview?.assetId === id || edit.removedBuildingIds?.includes(id)));
 }
 
 export function visualBuildingDimensions(building, id, edit = EMPTY_EDIT) {
@@ -36,6 +41,21 @@ function corners(building) {
 
 function proposedFootprint({ eastM, northM, widthM, lengthM, rotationDeg, heightM }) {
   return constructionFootprint({ eastM, northM, widthM, lengthM, rotationDeg, heightM });
+}
+
+function demolitionVolume(buildings, edit) {
+  const id = edit.demolitionPreview?.assetId;
+  if (!id || edit.removedBuildingIds?.includes(id)) return null;
+  const proposed = edit.proposedBuildings?.find((building) => building.id === id);
+  if (proposed) {
+    return { ground: proposedFootprint(proposed), heightM: visualProposedBuildingDimensions(proposed, edit).heightM };
+  }
+  const original = buildings.find((_, index) => syntheticBuildingId(index) === id);
+  return original ? { ground: corners(original), heightM: visualBuildingDimensions(original, id, edit).heightM } : null;
+}
+
+function volumeEdges(base, top) {
+  return [[...top, top[0]], [...base, base[0]], ...base.map((from, index) => [from, top[index]])];
 }
 
 function drawableConstructionPreview(candidate) {
@@ -82,6 +102,7 @@ export class VisualBuildingEditRenderer {
   constructor(Cesium, scene, modelMatrix, buildings, architecture, edit) {
     this.Cesium = Cesium;
     this.scene = scene;
+    this.buildings = buildings;
     this.modelMatrix = modelMatrix;
     this.inverseModelMatrix = Cesium.Matrix4.inverseTransformation(modelMatrix, new Cesium.Matrix4());
     this.scale = new Cesium.Cartesian3(1, 1, 1);
@@ -92,10 +113,11 @@ export class VisualBuildingEditRenderer {
       return [id, { id, building, faces: architecture[index].faces }];
     }));
     this.collection = scene.primitives.add(new Cesium.PrimitiveCollection());
-    this.batch = this.collection.add(createEditablePilotSurfaces(Cesium, [...this.models.values()], modelMatrix));
+    const batchModels = [...this.models.values()].map((model) => ({ ...model, show: !isVisualBuildingHidden(edit, model.id) }));
+    this.batch = this.collection.add(createEditablePilotSurfaces(Cesium, batchModels, modelMatrix));
     this.replacements = new Map();
     this.constructions = new Map();
-    this.lastHeights = new Map();
+    this.lastHeights = new Map(batchModels.map(({ id, building, show }) => [id, show ? building.heightM : null]));
     this.edit = edit;
     this.lastOutline = null;
     this.removeWaitForBatch = scene.postRender.addEventListener(() => {
@@ -115,16 +137,24 @@ export class VisualBuildingEditRenderer {
     const { Cesium, edit } = this;
     for (const [id, model] of this.models) {
       const { heightM, baselineHeightM } = visualBuildingDimensions(model.building, id, edit);
-      if (heightM === (this.lastHeights.get(id) ?? baselineHeightM)) continue;
-      this.lastHeights.set(id, heightM);
-      const changed = heightM !== baselineHeightM;
-      this.batch.getGeometryInstanceAttributes(id).show = Cesium.ShowGeometryInstanceAttribute.toValue(!changed);
-      const replacement = this.replacements.get(id);
-      if (replacement) replacement.show = changed;
-      if (changed) this.applyHeight(model, heightM, baselineHeightM, replacement);
+      const visibleHeight = isVisualBuildingHidden(edit, id) ? null : heightM;
+      let replacement = this.replacements.get(id);
+      if (replacement && edit.removedBuildingIds?.includes(id)) {
+        this.collection.remove(replacement);
+        this.replacements.delete(id);
+        replacement = null;
+      }
+      if (visibleHeight === this.lastHeights.get(id)) continue;
+      this.lastHeights.set(id, visibleHeight);
+      const useReplacement = visibleHeight !== null && visibleHeight !== baselineHeightM;
+      const attributes = this.batch.getGeometryInstanceAttributes(id);
+      attributes.show = Cesium.ShowGeometryInstanceAttribute.toValue(visibleHeight === baselineHeightM, attributes.show);
+      if (replacement) replacement.show = useReplacement;
+      if (useReplacement) this.applyHeight(model, heightM, baselineHeightM, replacement);
     }
     this.updateConstructions();
     this.updateOutline();
+    this.updateDemolitionGhost();
     this.scene.requestRender();
   }
 
@@ -148,12 +178,17 @@ export class VisualBuildingEditRenderer {
     const active = new Set();
     for (const building of proposedBuildings) {
       const { id } = building;
+      if (edit.removedBuildingIds?.includes(id)) continue;
       active.add(id);
+      const showing = !isVisualBuildingHidden(edit, id);
       const heightM = visualProposedBuildingDimensions(building, edit).heightM;
       const signature = [building.eastM, building.northM, building.widthM, building.lengthM,
         building.rotationDeg, heightM].join("/");
       let entry = this.constructions.get(id);
-      if (entry?.signature === signature) continue;
+      if (entry?.signature === signature) {
+        entry.primitive.show = showing;
+        continue;
+      }
       const footprint = proposedFootprint(building);
       if (!entry) {
         this.constructionFaces ??= createNeighborhoodArchitecture([TEMPLATE])[0].faces;
@@ -166,6 +201,7 @@ export class VisualBuildingEditRenderer {
       entry.footprint = footprint;
       entry.signature = signature;
       this.applyConstructionTransform(entry.primitive, footprint, heightM);
+      entry.primitive.show = showing;
     }
     for (const [id, { primitive }] of this.constructions) {
       if (active.has(id)) continue;
@@ -173,6 +209,33 @@ export class VisualBuildingEditRenderer {
       this.constructions.delete(id);
     }
     this.updateConstructionGhost();
+  }
+
+  updateDemolitionGhost() {
+    const { Cesium } = this;
+    const volume = demolitionVolume(this.buildings, this.edit);
+    const signature = volume ? [volume.heightM, ...volume.ground.flat()].join("/") : null;
+    if (signature === this.demolitionSignature) return;
+    this.demolitionSignature = signature;
+    if (this.demolitionGhost) this.collection.remove(this.demolitionGhost);
+    this.demolitionGhost = null;
+    if (!volume) return;
+    const cornersAt = (up) => volume.ground.map(([east, north]) => Cesium.Matrix4.multiplyByPoint(
+      this.modelMatrix, new Cesium.Cartesian3(east, north, up), new Cesium.Cartesian3(),
+    ));
+    const color = Cesium.Color.fromCssColorString(DEMOLITION_COLOR);
+    const geometryInstances = volumeEdges(cornersAt(0.1), cornersAt(volume.heightM + 0.15)).map((positions) => (
+      new Cesium.GeometryInstance({
+        geometry: new Cesium.PolylineGeometry({
+          positions, width: 2, arcType: Cesium.ArcType.NONE, vertexFormat: Cesium.PolylineColorAppearance.VERTEX_FORMAT,
+        }),
+        attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
+      })
+    ));
+    this.demolitionGhost = this.collection.add(new Cesium.Primitive({
+      geometryInstances, appearance: new Cesium.PolylineColorAppearance({ translucent: false }),
+      asynchronous: false, allowPicking: false,
+    }));
   }
 
   updateConstructionGhost() {
@@ -228,9 +291,9 @@ export class VisualBuildingEditRenderer {
 
   updateOutline() {
     const { Cesium, edit } = this;
-    const model = this.models.get(edit.selectedId);
-    const proposal = edit.proposedBuildings?.find(({ id }) => id === edit.selectedId);
-    let id = edit.selectedId;
+    let id = isVisualBuildingHidden(edit, edit.selectedId) ? null : edit.selectedId;
+    const model = this.models.get(id);
+    const proposal = edit.proposedBuildings?.find((building) => building.id === id);
     let color = SELECTED_COLOR;
     let ground;
     let heightM;
@@ -261,7 +324,7 @@ export class VisualBuildingEditRenderer {
     );
     const bottom = ground.map((corner) => point(corner, 0.1));
     const top = ground.map((corner) => point(corner, heightM + 0.15));
-    const paths = [[...top, top[0]], [...bottom, bottom[0]], ...bottom.map((from, index) => [from, top[index]])];
+    const paths = volumeEdges(bottom, top);
     const lineColor = Cesium.Color.fromCssColorString(color);
     if (!this.outline) {
       this.outline = this.collection.add(new Cesium.PolylineCollection());
@@ -283,7 +346,15 @@ export class VisualBuildingEditRenderer {
 
   pick(position) {
     const { id } = this.scene.pick(position) ?? {};
+    if (isVisualBuildingHidden(this.edit, id)) return null;
     return this.models.has(id) || this.constructions.has(id) ? id : null;
+  }
+
+  isBuildingRendered(id) {
+    if (!this.batch.ready || isVisualBuildingHidden(this.edit, id)) return false;
+    const edited = this.replacements.get(id) ?? this.constructions.get(id)?.primitive;
+    if (edited?.show) return edited.ready;
+    return Boolean(this.models.has(id) && this.batch.getGeometryInstanceAttributes(id).show[0]);
   }
 
   get overlayCount() {
@@ -298,13 +369,16 @@ export class VisualBuildingEditRenderer {
 }
 
 function projectedBuildings(buildings, edit, project) {
-  const models = buildings.map((building, index) => {
+  const models = [];
+  for (const [index, building] of buildings.entries()) {
     const id = syntheticBuildingId(index);
+    if (isVisualBuildingHidden(edit, id)) continue;
     const { heightM } = visualBuildingDimensions(building, id, edit);
-    return { id, heightM, ground: corners(building), depth: building.x + building.y, color: building.color };
-  });
+    models.push({ id, heightM, ground: corners(building), depth: building.x + building.y, color: building.color });
+  }
   for (const building of edit.proposedBuildings ?? []) {
     const { id, eastM, northM } = building;
+    if (isVisualBuildingHidden(edit, id)) continue;
     const { heightM } = visualProposedBuildingDimensions(building, edit);
     models.push({ id, heightM, ground: proposedFootprint(building), depth: eastM + northM,
       color: "#4f786d", proposed: true });
@@ -349,6 +423,16 @@ export function paintFutureBuildings(context, buildings, edit, project) {
     context.fillStyle = color;
     context.fill();
     context.stroke();
+  }
+  const demolition = demolitionVolume(buildings, edit);
+  if (demolition) {
+    const atHeight = (up) => demolition.ground.map(([east, north]) => project(east, north, up));
+    context.strokeStyle = DEMOLITION_COLOR;
+    context.lineWidth = 1.8;
+    for (const edge of volumeEdges(atHeight(0), atHeight(demolition.heightM))) {
+      path(edge);
+      context.stroke();
+    }
   }
   const preview = drawableConstructionPreview(edit.constructionPreview);
   if (!preview) return false;

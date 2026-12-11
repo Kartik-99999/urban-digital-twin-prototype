@@ -158,8 +158,16 @@
               <div class="future-actions">
                 <button id="futureCommit" class="future-primary" type="button">Commit height</button>
                 <button id="futureCancel" type="button">Cancel preview</button>
+                <button id="futureDemolish" type="button" aria-controls="futureDemolition">Preview demolition</button>
               </div>
             </div>
+            <section id="futureDemolition" aria-label="Building demolition" hidden>
+              <p id="futureDemolitionTarget" class="future-scope"></p>
+              <div class="future-actions">
+                <button id="futureCommitDemolition" class="future-danger" type="button" aria-describedby="futureDemolitionTarget">Commit demolition</button>
+                <button id="futureCancelDemolition" type="button">Cancel demolition</button>
+              </div>
+            </section>
             <div class="future-actions future-history-actions">
               <button id="futureUndo" type="button">Undo</button>
               <button id="futureRedo" type="button">Redo</button>
@@ -422,6 +430,7 @@
         <div class="mass-balance"><span>VOLUME ACCOUNTING · NOT MODEL VALIDATION</span><b id="reportBalance">—</b></div>
         <div class="run-manifest"><span>RUN</span><code id="reportRunId">—</code><span>PARENT</span><code id="reportParentId">—</code></div>
         <section class="report-solver" id="reportSolver" aria-live="polite" aria-label="External 2D solver comparison"></section>
+        <section class="solver-comparison" id="reportDrainageComparison" aria-label="Verified drainage comparison" hidden></section>
         <section class="report-evidence" id="reportEvidence" aria-live="polite" aria-label="Evidence-linked hydrology trace"></section>
         <section class="report-consequences" id="reportConsequences" aria-live="polite" aria-label="Conditional road-corridor consequence screening"></section>
         <p class="report-limit" id="reportLimit">This output describes the synthetic screening model only. Calculated depths and flow paths change substantially when the model time step changes, so they cannot support flood or engineering decisions. The results do not establish real flood depth, drainage performance, or safe access. Terrain, infiltration, drains and utilities are illustrative.</p>

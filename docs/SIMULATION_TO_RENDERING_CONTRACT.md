@@ -1,6 +1,6 @@
 # Simulation-to-rendering data contract
 
-**Status:** implemented for the synthetic raster model and for precomputed ANUGA surface results aggregated to the same raster (see *External solver producer* below). Mesh fields, network fields, live solver execution and physical coupling in the browser remain unimplemented.
+**Status:** implemented for the synthetic raster and verified ANUGA surface payloads on the same raster. A local, opt-in solver service uses this contract. Browser mesh and network fields and physical coupling remain separate work.
 
 ## Boundary and authority
 
@@ -115,3 +115,53 @@ In the browser, `src/solver-results.js`:
 4. decodes it into `urban-simulation-result` v2 with `producerKind: "external-solver"`, `fields.velocity.available: true`, derived stage from the shared bed, and quality metadata stating that inputs are synthetic and uncalibrated; the result is validated once, frozen and registered as a verified snapshot.
 
 A solver run record (`manifestVersion: urban-external-solver-run-1.0`, distinct from `urban-run-manifest-1.0` because its run ID and lineage point at the solver result) reuses the browser run's inputs verbatim and takes every output metric from the solver ledger or decoded frames. Its volume residual uses the screening model's sign convention (sources − losses − storage). Flow tracers (`src/flow-tracers.js`) read only these velocity fields; they interpolate between wet cell centres, never extrapolate, and are a declared 100× time-lapse of one frame.
+
+## Local on-demand producer
+
+From the repository root, start the service with the pinned ANUGA
+interpreter and an empty or existing private cache outside the repository.
+
+```sh
+python -m services.solver.server --origin http://127.0.0.1:4173 --cache-dir /tmp/urban-anuga-cache
+python3 -m http.server 4173 --bind 127.0.0.1
+```
+
+Open `http://127.0.0.1:4173/?solver=http://127.0.0.1:8787&producer=solver`.
+Catalogued cases keep their precomputed results. For unmatched inputs the
+local page submits an `urban-pilot-solver-case` and displays its queued or
+running status. A completed job supplies a case key, byte count and SHA-256
+for the raw result. The browser verifies bytes, identity, grid, result checks
+and frame timing through the same pipeline as the catalogue. Each run labels
+its source as precomputed, computed on demand, or verified on-demand cache.
+Unavailable, unsuccessful and superseded jobs leave the screening view active.
+
+The worker binds to 127.0.0.1. It requires an exact local app Origin and its
+explicit request header. It accepts the deterministic synthetic grid and
+supported synthetic drainage and rainfall inputs, with a 500 mm rainfall
+cap, 12 hour event limit, and five-minute output. Nonuniform events must
+align all six forcing intervals to output times. One bounded subprocess
+uses ANUGA 4.2.0 and refinement 2. Before caching a result the service checks
+the per-frame water ledger, forcing, quantized field storage and peak,
+producer identity, and the pinned grid and case fingerprints. Cache keys
+describe physical inputs. The digest checks integrity inside the local trust
+boundary. Building proposals and surveyed or factual geometry remain outside
+the service.
+
+## Verified drainage comparison
+
+The scenario report and summary export compare the original and proposed
+ANUGA runs when both result byte digests match, the server case keys match the
+selected browser manifests, and the browser and solver branch lineage agree.
+Comparison requires aligned forcing, producer version, grid reference,
+refinement, saved frame times and reporting threshold. The report explains
+an incompatibility without publishing numeric deltas.
+
+The comparison names each run and its source. Inlet details include location
+and nominal capacity in both configurations. It reports peak depth across the
+saved frames, final surface storage, final area at the declared depth
+threshold, final inlet capture and water-balance residual. In the retained
+150 mm by three hours pilot fixture, adding two virtual inlets decreased final
+surface storage by 168.566 m³ and final area at depths ≥ 5 cm by 128 m².
+Blocking the two central-crossing inlets increased those quantities by
+168.456 m³ and 128 m². Inlet capture is mesh-sensitive and the result
+contains no pipe hydraulics. Building proposals remain unevaluated in the app.

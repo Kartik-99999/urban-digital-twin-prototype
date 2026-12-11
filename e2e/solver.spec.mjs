@@ -53,6 +53,16 @@ test("a blocked-inlet storm matches precomputed ANUGA results and switches every
   // ANUGA capture does not converge under mesh refinement; the comparison must not present it as settled.
   await expect(solver.locator("tr[data-metric=drainedVolumeM3] td").last()).toContainText("not mesh-converged");
   await expect(solver.locator(".solver-hint").first()).toContainText("refinement study");
+  const drainage = page.locator("#reportDrainageComparison");
+  await expect(drainage).toBeVisible();
+  await expect(drainage).toContainText("Verified ANUGA 4.2.0");
+  await expect(drainage).toContainText("T+00:00 to T+03:00");
+  await expect(drainage).toContainText(/Original · .*precomputed · solver-[0-9a-f]+/);
+  await expect(drainage).toContainText(/Proposal · .*precomputed · solver-[0-9a-f]+/);
+  await expect(drainage.locator("tr[data-metric=affectedAreaM2]")).toContainText("≥ 5 cm");
+  await expect(drainage.locator("tr[data-metric=drainedVolumeM3] td").last()).toHaveText(/^−/);
+  await expect(drainage).toContainText("Building proposal impacts remain unevaluated");
+  await drainage.screenshot({ path: info.outputPath("verified-drainage-comparison.png") });
   await expect(page.locator("#reportEyebrow")).toHaveText(/SCREENING OUTPUT/);
   await screenshot(page, info, "solver-report-screening");
 
@@ -152,6 +162,7 @@ test("inputs without a precomputed case stay on the screening model and say so",
   const errors = await openScene(page, "fallback");
   await runStorm(page, { totalMm: "120" });
   await expect(page.locator("#reportSolver")).toHaveAttribute("data-status", "no-match");
+  await expect(page.locator("#reportDrainageComparison")).toBeHidden();
   await expect(page.locator("#reportSolver")).toContainText("No precomputed solver case matches the baseline inputs");
   await expect(page.locator("#reportSolver .solver-hint")).toContainText("only for the catalogued cases listed above");
   await page.locator("#reportClose").click();
@@ -275,5 +286,76 @@ test("a result file that fails its fingerprint is refused and the screening mode
   await expect(page.locator("#reportEyebrow")).toHaveText(/SCREENING OUTPUT/);
   await page.locator("#reportClose").click();
   await expect(page.locator("#producerButton")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+const liveOrigin = "http://127.0.0.1:8787";
+
+for (const corrupted of [false, true]) {
+  test(`the browser ${corrupted ? "refuses changed" : "renders verified"} local solver response bytes`, async ({ page }, info) => {
+    const errors = await openScene(page, "fallback", { solverOrigin: liveOrigin });
+    const pinned = JSON.parse(await readFile(new URL("../data/solver-results/anuga-pilot/baseline-150mm-3h-uniform.json", import.meta.url)));
+    const caseId = `live-${pinned.solverCaseKey.slice(7)}`;
+    const bytes = Buffer.from(JSON.stringify({ ...pinned, caseId }));
+    const result = Buffer.from(bytes);
+    if (corrupted) result[result.length - 5] ^= 1;
+    const status = { solverCaseKey: pinned.solverCaseKey };
+    let polls = 0;
+    let submits = 0;
+    await page.route("**/anuga-pilot/catalog.json", route => route.fulfill({ json: { ...catalog, entries: [] } }));
+    await page.route(`${liveOrigin}/cases**`, async route => {
+      const headers = { "Access-Control-Allow-Origin": "http://127.0.0.1:4179",
+        "Access-Control-Allow-Headers": "Content-Type, X-Urban-Twin-Solver", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
+      const request = route.request();
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      expect(request.headers()["x-urban-twin-solver"]).toBe("1");
+      if (request.method() === "POST") {
+        submits++;
+        expect(request.postDataJSON()).toMatchObject({ solverCaseKey: pinned.solverCaseKey, caseId, rainfall: { totalMm: 150 } });
+        return route.fulfill({ status: 202, headers, json: { ...status, status: "queued" } });
+      }
+      if (request.url().endsWith("/result")) return route.fulfill({ headers, body: result });
+      if (polls++ === 0) return route.fulfill({ status: 202, headers, json: { ...status, status: "running" } });
+      return route.fulfill({ headers, json: { ...status, caseId, status: "complete", source: "computed",
+        bytes: bytes.length, sha256: "sha256:" + createHash("sha256").update(bytes).digest("hex") } });
+    });
+    await runStorm(page);
+    const report = page.locator("#reportSolver");
+    await expect(report).toContainText("Baseline queued");
+    await expect(report).toContainText("Baseline running");
+    await expect(report).toHaveAttribute("data-status", corrupted ? "error" : "ready");
+    if (corrupted) {
+      await expect(report).toContainText("fingerprint");
+      await expect(page.locator("#reportEyebrow")).toHaveText(/SCREENING OUTPUT/);
+      await page.locator("#reportClose").click();
+      await expect(page.locator("#producerButton")).toBeHidden();
+    } else {
+      await expect(report).toContainText("computed on demand");
+      await expect(report).toContainText("8/8 solver checks passed");
+      await page.locator("#reportClose").click();
+      await expect(page.locator("#producerBadge")).toContainText("computed on demand");
+      await screenshot(page, info, "local-solver-protocol-fixture");
+    }
+    expect(submits).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("a genuine local 120 mm ANUGA result renders from the verified service cache", async ({ page }, info) => {
+  test.skip(process.env.URBAN_TWIN_LIVE_SOLVER_TEST !== "1", "Requires the pinned ANUGA service and completed 120 mm run");
+  const errors = await openScene(page, "fallback", { solverOrigin: liveOrigin });
+  await runStorm(page, { totalMm: "120" });
+  const report = page.locator("#reportSolver");
+  await expect(report).toHaveAttribute("data-status", "ready");
+  await expect(report).toContainText("verified on-demand cache");
+  await expect(report).toContainText("8/8 solver checks passed");
+  await expect(page.locator("#reportBalance")).toContainText("CLOSED");
+  await screenshot(page, info, "genuine-120mm-anuga-report");
+  await page.locator("#reportClose").click();
+  await expect(page.locator("#timelineTitle")).toHaveText(/^ANUGA 2D · peak/);
+  await page.locator("#timeSlider").press("End");
+  await probeCanvasCentre(page);
+  await expect(page.locator("#fieldInspectReadout")).toContainText("external-2d-solver-output-on-synthetic-inputs");
+  await screenshot(page, info, "genuine-120mm-anuga-field");
   expect(errors).toEqual([]);
 });

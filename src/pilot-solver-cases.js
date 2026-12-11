@@ -10,6 +10,7 @@ import {
   computeGridFingerprint,
   computeSolverCaseKey,
   gridArrays,
+  solverCaseKeyMaterial,
 } from "./solver-cases.js";
 
 const EVENT = Object.freeze({ rainfallMm: 150, durationHours: 3, rainfallPattern: "uniform" });
@@ -46,10 +47,61 @@ function hyetograph(rainfallMm, durationHours, weights) {
   }));
 }
 
+export async function buildPilotSolverCase({ manifest, cells, caseId, title, parentCaseId = null, orderedDrains }) {
+  const { rainfall, grid, drainage, outputIntervalSeconds } = solverCaseKeyMaterial(manifest);
+  const { total_mm: totalMm, duration_hours: durationHours, hyetograph_interval_weights: weights } = rainfall;
+  const durationSeconds = durationHours * 3600;
+  const solverCaseKey = await computeSolverCaseKey(manifest);
+  const drains = orderedDrains ?? drainage.inlets.map(({ id, kind, local_position_m, capacity_m3_per_s }) => ({
+    id, kind, x: local_position_m.east, y: local_position_m.north, capacityM3s: capacity_m3_per_s,
+  }));
+  return {
+    format: SOLVER_CASE_FORMAT,
+    version: SOLVER_CASE_VERSION,
+    caseId: caseId ?? `live-${solverCaseKey.slice(7)}`,
+    title: title ?? manifest.scenarioName,
+    parentCaseId,
+    scenarioChanges: manifest.scenarioDefinition.changes,
+    solverCaseKey,
+    keyInputs: { rainfall, grid, drainage, outputIntervalSeconds },
+    provenance: {
+      status: "synthetic",
+      generator: "src/pilot-solver-cases.js using the browser model's createSyntheticGrid, createSyntheticDrains and buildDrainagePlan",
+      note: "Terrain, land cover, roughness, infiltration and inlet positions are synthetic. No survey, municipal record or observed storm is used.",
+    },
+    grid: {
+      rows: STUDY.rows,
+      columns: STUDY.cols,
+      cellSizeM: STUDY.cellSizeM,
+      originEastM: -STUDY.extentM / 2,
+      originNorthM: -STUDY.extentM / 2,
+      rowOrder: "south-to-north",
+      verticalDatum: "unknown-relative-synthetic",
+      gridFingerprint: await computeGridFingerprint(cells),
+      ...gridArrays(cells),
+    },
+    rainfall: {
+      totalMm,
+      durationSeconds,
+      spatialDistribution: "uniform",
+      intervals: hyetograph(totalMm, durationHours, weights),
+    },
+    inlets: drains.map((drain) => ({
+      id: drain.id,
+      kind: drain.kind,
+      eastM: drain.x,
+      northM: drain.y,
+      cellIndex: worldToCell(drain.x, drain.y),
+      capacityM3s: drain.capacityM3s,
+      representation: "capacity sink over the containing 8 m cell; no pipe network",
+    })),
+    boundary: "closed (reflective) on all four edges, matching the browser model",
+    output: { intervalSeconds: outputIntervalSeconds, finalTimeSeconds: durationSeconds },
+  };
+}
+
 export async function buildPilotSolverCases() {
   const cells = createSyntheticGrid();
-  const arrays = gridArrays(cells);
-  const gridFingerprint = await computeGridFingerprint(cells);
   const weights = RAINFALL_PATTERNS[EVENT.rainfallPattern].weights;
   const baseDrains = createSyntheticDrains(false);
   const cases = [];
@@ -68,54 +120,14 @@ export async function buildPilotSolverCases() {
       changes: plan ? plan.changes : [],
       timeStepMinutes: 5,
     });
-    cases.push({
-      format: SOLVER_CASE_FORMAT,
-      version: SOLVER_CASE_VERSION,
+    cases.push(await buildPilotSolverCase({
+      manifest,
+      cells,
       caseId: definition.caseId,
       title: definition.title,
       parentCaseId: definition.parentCaseId,
-      scenarioChanges: plan ? plan.changes : [],
-      solverCaseKey: await computeSolverCaseKey(manifest),
-      keyInputs: {
-        rainfall: manifest.inputs.rainfall,
-        grid: manifest.inputs.grid,
-        drainage: manifest.inputs.drainage,
-        outputIntervalSeconds: manifest.model.time_step_minutes * 60,
-      },
-      provenance: {
-        status: "synthetic",
-        generator: "src/pilot-solver-cases.js using the browser model's createSyntheticGrid, createSyntheticDrains and buildDrainagePlan",
-        note: "Terrain, land cover, roughness, infiltration and inlet positions are synthetic. No survey, municipal record or observed storm is used.",
-      },
-      grid: {
-        rows: STUDY.rows,
-        columns: STUDY.cols,
-        cellSizeM: STUDY.cellSizeM,
-        originEastM: -STUDY.extentM / 2,
-        originNorthM: -STUDY.extentM / 2,
-        rowOrder: "south-to-north",
-        verticalDatum: "unknown-relative-synthetic",
-        gridFingerprint,
-        ...arrays,
-      },
-      rainfall: {
-        totalMm: EVENT.rainfallMm,
-        durationSeconds: EVENT.durationHours * 3600,
-        spatialDistribution: "uniform",
-        intervals: hyetograph(EVENT.rainfallMm, EVENT.durationHours, weights),
-      },
-      inlets: drains.map((drain) => ({
-        id: drain.id,
-        kind: drain.kind,
-        eastM: drain.x,
-        northM: drain.y,
-        cellIndex: worldToCell(drain.x, drain.y),
-        capacityM3s: drain.capacityM3s,
-        representation: "capacity sink over the containing 8 m cell; no pipe network",
-      })),
-      boundary: "closed (reflective) on all four edges, matching the browser model",
-      output: { intervalSeconds: manifest.model.time_step_minutes * 60, finalTimeSeconds: EVENT.durationHours * 3600 },
-    });
+      orderedDrains: drains,
+    }));
   }
   return cases;
 }
