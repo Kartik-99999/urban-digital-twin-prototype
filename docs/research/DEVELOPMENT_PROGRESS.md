@@ -1329,3 +1329,10 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   three runners and records its per-test output and per-shard artifacts.
   Test timeouts and the cold mapped-roof regression retain their original
   settings.
+- A later hosted run and its rerun both hit the 150 s per-test limit in the
+  older combined aerial, street and geography journeys. The focused tests
+  now exercise the same checks in separate browser sessions. The cold
+  mapped-roof test, camera behavior and test timeout settings are unchanged.
+  The opt-in editor benchmark also runs on hosted SwiftShader to check
+  primitive cleanup after repeated edits and branch changes. Software frame
+  intervals are reported separately from the native Apple GPU target.

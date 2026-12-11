@@ -1,0 +1,56 @@
+name: Editor rendering verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/editor-rendering-verification.yml'
+      - 'e2e/playwright.gpu.config.mjs'
+      - 'e2e/visual-edit.perf.mjs'
+      - 'src/map-scene.js'
+      - 'src/visual-edit-history.js'
+      - 'src/visual-edit-renderer.js'
+      - 'src/visual-edit-ui.js'
+
+permissions:
+  contents: read
+
+jobs:
+  edit-lifecycle:
+    name: Measure edits, comparison and cleanup under SwiftShader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: |
+          npx --no-install playwright test -c playwright.gpu.config.mjs --project=swiftshader \
+            visual-edit.perf.mjs --grep 'measure construction preview' --reporter=list
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const report = JSON.parse(readFileSync(process.argv[1]));
+            const { renderer, viewport, drawBuffer, dpr, actions, proposalFrameIntervals,
+              comparisonFrameIntervals, demolitionFrameIntervals, demolitionComparisonFrameIntervals } = report;
+            const primitiveCounts = Object.fromEntries(["original", "beforeDemolition", "afterDrafts",
+              "demolished", "afterDemolition", "released"].map(name => [name,
+              { scene: report[name].primitives, editing: report[name].status.primitiveCount }]));
+            console.log(JSON.stringify({ renderer, viewport, drawBuffer, dpr, primitiveCounts, actions,
+              proposalFrameIntervals, comparisonFrameIntervals, demolitionFrameIntervals, demolitionComparisonFrameIntervals }, null, 2));
+          ' test-results/*/construction-performance.json
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: visual-edit-swiftshader
+          path: e2e/test-results/
+          if-no-files-found: warn
+          retention-days: 14
