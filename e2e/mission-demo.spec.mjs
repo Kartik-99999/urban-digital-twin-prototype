@@ -144,6 +144,7 @@ test("describe, approve, compare and export a real planning experiment", async (
   expect(evidence.status).toBe("verified");
   expect(evidence.approved.cases).toHaveLength(3);
   expect(evidence.outcomes.every(({ result }) => /^sha256:[0-9a-f]{64}$/.test(result?.resultSha256))).toBe(true);
+  expect(evidence.outcomes.map(({ result }) => result.producer.source)).toEqual(["on-demand-cache", "on-demand-cache", "on-demand"]);
   expect(evidence.pareto.nondominated.length).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });

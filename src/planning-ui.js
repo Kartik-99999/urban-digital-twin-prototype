@@ -59,6 +59,15 @@ function comparisonTable(comparison) {
   return table;
 }
 
+function explainStorage(comparison) {
+  const storage = comparison.rows.find(({ key }) => key === "storedVolumeM3");
+  if (!storage || !Number.isFinite(storage.delta)) return null;
+  const when = "At T+" + comparison.period.endSeconds + " s, ";
+  if (storage.delta === 0) return when + "both cases held the same final surface-water storage.";
+  return when + "this case held " + formatMetric(Math.abs(storage.delta), storage.unit)
+    + (storage.delta < 0 ? " less" : " more") + " surface water than the verified baseline.";
+}
+
 function showProvenance(card, record) {
   const { manifest, renderResult } = record;
   const producer = manifest.model.producer;
@@ -165,7 +174,11 @@ export function initializePlanningUI(dialog, { controller, preview, restore, dow
         returnToResults.focus();
       });
       card.append(view);
-      if (row.comparison?.status === "ready") card.append(comparisonTable(row.comparison));
+      if (row.comparison?.status === "ready") {
+        const explanation = explainStorage(row.comparison);
+        if (explanation) card.append(element("p", explanation));
+        card.append(comparisonTable(row.comparison));
+      }
       if (row.comparison?.status === "incompatible") card.append(element("p", row.comparison.reason));
       showProvenance(card, row.record);
       outcomes.append(card);
