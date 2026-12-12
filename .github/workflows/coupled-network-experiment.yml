@@ -1,0 +1,67 @@
+name: Isolated ANUGA and SWMM network experiment
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/coupled-network-experiment.yml'
+      - 'benchmarks/coupling/**'
+      - 'src/coupling-ledger.js'
+      - 'tests/coupled-network-verifier.test.mjs'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  coupling:
+    name: Measure surface exchange, pipe flow, surcharge and overflow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Record inputs and install the existing pinned coupling environment
+        run: |
+          evidence="$RUNNER_TEMP/coupled-network"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/commit.txt"
+          sha256sum docs/research/COUPLED_NETWORK_EXPERIMENT.md benchmarks/coupling/requirements.txt \
+            benchmarks/coupling/network.inp.template benchmarks/coupling/network_exchange.py \
+            benchmarks/coupling/check-network-exchange.mjs > "$evidence/source-inputs.sha256"
+          python -m venv "$RUNNER_TEMP/coupled-network-env"
+          solver_python="$RUNNER_TEMP/coupled-network-env/bin/python"
+          "$solver_python" -m pip --isolated install --index-url https://pypi.org/simple \
+            -r benchmarks/coupling/requirements.txt 2>&1 | tee "$evidence/install.log"
+          "$solver_python" -m pip check
+          "$solver_python" -m pip freeze --all > "$evidence/packages.txt"
+      - name: Re-run the closed storage fixture and the small pipe network
+        run: |
+          evidence="$RUNNER_TEMP/coupled-network"
+          solver_python="$RUNNER_TEMP/coupled-network-env/bin/python"
+          node --test tests/coupled-network-verifier.test.mjs > "$evidence/verifier-tests.log"
+          "$solver_python" benchmarks/coupling/storage_exchange.py "$evidence/storage" 2>&1 | tee "$evidence/storage.log"
+          node benchmarks/coupling/check-storage-exchange.mjs "$evidence/storage"
+          "$solver_python" benchmarks/coupling/network_exchange.py "$evidence/network" 2>&1 | tee "$evidence/network.log"
+          node benchmarks/coupling/check-network-exchange.mjs "$evidence/network"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scientific-synthetic-coupled-network
+          path: ${{ runner.temp }}/coupled-network/
+          if-no-files-found: error
+          retention-days: 14

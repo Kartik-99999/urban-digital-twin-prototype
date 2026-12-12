@@ -1,0 +1,33 @@
+[TITLE]
+Isolated synthetic drainage network for surface exchange verification
+[OPTIONS]
+FLOW_UNITS CMS
+FLOW_ROUTING DYNWAVE
+START_DATE 01/01/2020
+END_DATE 01/01/2020
+END_TIME 00:02:00
+ROUTING_STEP {routing_step}
+VARIABLE_STEP 0
+{routing_options}
+REPORT_STEP 00:00:01
+LINK_OFFSETS DEPTH
+ALLOW_PONDING NO
+[STORAGE]
+;;name invert maxDepth initialDepth shape coeff exponent constant
+INLET -0.30 0.80 {initial_chamber_depth} FUNCTIONAL 0 0 16
+[JUNCTIONS]
+;;name invert maxDepth initialDepth surchargeDepth pondedArea
+J -0.45 0.22 0 0.05 0
+[OUTFALLS]
+;;name invert type gated
+OUT -0.60 FREE YES
+[CONDUITS]
+;;name from to length roughness inOffset outOffset initialFlow maxFlow
+FEED INLET J 6 0.02 0 0 0 0
+OUTLET J OUT 8 0.02 0 0 0 0.004
+[XSECTIONS]
+FEED CIRCULAR 0.12 0 0 0 1
+OUTLET CIRCULAR 0.10 0 0 0 1
+[REPORT]
+NODES ALL
+LINKS ALL
