@@ -23,7 +23,7 @@ function surchargeLedger() {
   return {
     engineVersion: "5.2.4", fixture: {
       surface_depth_m: 0.05, chamber_depth_m: 0.65, external_inflow_m3s: 0.055,
-      stride_seconds: 1, routing_step_seconds: 0.05, blocked: false,
+      stride_seconds: 1, routing_step_seconds: 0.05, blocked: false, routing_profile: "standard",
     },
     nativeRoutingContinuityErrorPercent: 0, nativeReportWarnings: [],
     samples,
@@ -64,4 +64,47 @@ test("wrong stride, settings, nonfinite states, and misaligned clocks are refuse
   changed.fixture.external_inflow_m3s = 0.05;
   assert.throws(() => verifyNetworkExchange("surcharge-1s", changed), /settings, clocks or sample data/);
   assert.throws(() => verifyNetworkExchange("constructor", surchargeLedger()), /Unknown network fixture/);
+});
+
+function dryLedger() {
+  const run = surchargeLedger();
+  run.fixture.surface_depth_m = 0;
+  run.fixture.chamber_depth_m = 0;
+  run.fixture.external_inflow_m3s = 0;
+  run.fixture.routing_profile = "standard";
+  for (const sample of run.samples) {
+    for (const key of Object.keys(sample)) if (!key.endsWith("TimeS")) sample[key] = 0;
+    // The failed hosted attempt measured this native conduit regularization
+    // volume in its physically dry state, with zero exchange and zero flux.
+    sample.networkStorageM3 = 0.000005000034337690168;
+    sample.linkStorageM3 = sample.networkStorageM3;
+  }
+  return run;
+}
+
+test("dry control independently recognizes the native pipe volume floor and no physical exchange", () => {
+  const correct = dryLedger();
+  const result = verifyNetworkExchange("dry-1s", correct);
+  assert.equal(result.passed, true, JSON.stringify(result.checks));
+  assert.ok(Math.abs(result.expectedDryConduitStorageM3 - 0.000005000034337690168) <= 1e-8);
+
+  const inflated = dryLedger();
+  for (const row of inflated.samples) {
+    row.networkStorageM3 += 1e-6;
+    row.linkStorageM3 += 1e-6;
+  }
+  assert.equal(verifyNetworkExchange("dry-1s", inflated).checks.observedCase, false);
+
+  const wetNode = dryLedger();
+  for (const row of wetNode.samples) {
+    row.junctionStorageM3 = row.linkStorageM3;
+    row.linkStorageM3 = 0;
+  }
+  assert.equal(verifyNetworkExchange("dry-1s", wetNode).checks.observedCase, false);
+});
+
+test("native routing gate still rejects the measured 3.29 percent closure error", () => {
+  const run = dryLedger();
+  run.nativeRoutingContinuityErrorPercent = 3.29;
+  assert.equal(verifyNetworkExchange("dry-1s", run).checks.nativeRouting, false);
 });

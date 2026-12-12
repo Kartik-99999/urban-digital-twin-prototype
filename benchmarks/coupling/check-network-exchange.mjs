@@ -13,13 +13,14 @@ const sensitivityTolerance = 0.12;
 const sourceCommit = "df786253eccdc678e888e333cb9447fadd7b529c";
 const versions = { anuga: "4.2.0", pyswmm: "2.2.0", "swmm-toolkit": "0.17.0" };
 const specs = {
-  "dry-1s": [0, 0, 0, 1, 0.05, false],
-  "capture-1s": [0.20, 0.08, 0, 1, 0.05, false],
-  "capture-2s": [0.20, 0.08, 0, 2, 0.05, false],
-  "blocked-1s": [0.20, 0.08, 0, 1, 0.05, true],
-  "surcharge-1s": [0.05, 0.65, 0.055, 1, 0.05, false],
-  "surcharge-2s": [0.05, 0.65, 0.055, 2, 0.05, false],
-  "surcharge-finer-routing": [0.05, 0.65, 0.055, 1, 0.025, false],
+  "dry-1s": [0, 0, 0, 1, 0.05, false, "standard"],
+  "capture-1s": [0.20, 0.08, 0, 1, 0.025, false, "small-junction"],
+  "capture-2s": [0.20, 0.08, 0, 2, 0.025, false, "small-junction"],
+  "capture-finer-routing": [0.20, 0.08, 0, 1, 0.0125, false, "small-junction"],
+  "blocked-1s": [0.20, 0.08, 0, 1, 0.025, true, "small-junction"],
+  "surcharge-1s": [0.05, 0.65, 0.055, 1, 0.05, false, "standard"],
+  "surcharge-2s": [0.05, 0.65, 0.055, 2, 0.05, false, "standard"],
+  "surcharge-finer-routing": [0.05, 0.65, 0.055, 1, 0.025, false, "standard"],
 };
 const stateMetrics = [
   "surfaceStorageM3", "networkStorageM3", "chamberStorageM3", "junctionStorageM3", "linkStorageM3",
@@ -30,14 +31,33 @@ const stateMetrics = [
 ];
 const signature = bytes => "sha256:" + createHash("sha256").update(bytes).digest("hex");
 
+function dryConduitVolume(diameterM, lengthM) {
+  // SWMM 5.2 initializes the dry conduit depth to FUDGE = 0.0001 ft.
+  // Interpolate the first three entries of the engine's circular area table.
+  const depthFractionInFirstInterval = 0.0001 * 0.3048 / diameterM / 0.02;
+  const normalizedArea = 0.00471 * depthFractionInFirstInterval
+    + depthFractionInFirstInterval * (depthFractionInFirstInterval - 1) * (0.0134 / 2 - 0.00471);
+  return Math.PI * diameterM ** 2 / 4 * lengthM * normalizedArea;
+}
+
+const expectedDryConduitStorageM3 = dryConduitVolume(0.12, 6) + dryConduitVolume(0.10, 8);
+
+function dryControl(samples, exchangeAndOutfall) {
+  return samples.every(s => Math.max(Math.abs(s.surfaceStorageM3), Math.abs(s.chamberStorageM3),
+    Math.abs(s.junctionStorageM3), Math.abs(s.linkStorageM3 - expectedDryConduitStorageM3),
+    Math.abs(s.feedFlowM3s), Math.abs(s.outletFlowM3s), Math.abs(s.outfallFlowM3s)) <= handoffTolerance)
+    && Math.max(...exchangeAndOutfall.map(Math.abs)) <= handoffTolerance;
+}
+
 export function verifyNetworkExchange(id, run) {
   if (!Object.hasOwn(specs, id)) throw new Error("Unknown network fixture");
-  const [surface, depth, external, stride, routing, blocked] = specs[id];
+  const [surface, depth, external, stride, routing, blocked, profile] = specs[id];
   const fixture = run.fixture || {};
   const { samples } = run;
   if (run.engineVersion !== "5.2.4" || fixture.stride_seconds !== stride ||
       fixture.routing_step_seconds !== routing || fixture.surface_depth_m !== surface ||
       fixture.chamber_depth_m !== depth || fixture.external_inflow_m3s !== external || fixture.blocked !== blocked ||
+      fixture.routing_profile !== profile ||
       !Array.isArray(samples) || samples.length !== duration / stride + 1 ||
       samples.some((s, i) => s.surfaceTimeS !== i * stride || s.networkTimeS !== i * stride ||
         stateMetrics.some(key => !Number.isFinite(s[key])))) {
@@ -92,8 +112,7 @@ export function verifyNetworkExchange(id, run) {
   const { surfaceToNetworkM3, networkToSurfaceM3 } = ledger.totals;
   const instantForward = highestRequestedCaptureM3s >= capacity - handoffTolerance;
   const observedCase = id.startsWith("dry")
-    ? Math.max(end.surfaceStorageM3, end.networkStorageM3, outfall, overflow,
-      surfaceToNetworkM3, networkToSurfaceM3) <= handoffTolerance
+    ? dryControl(samples, [outfall, overflow, surfaceToNetworkM3, networkToSurfaceM3])
     : id.startsWith("blocked")
       ? Math.max(surfaceToNetworkM3, networkToSurfaceM3) <= handoffTolerance && outfall > 0.001
       : id.startsWith("capture")
@@ -126,7 +145,11 @@ export function verifyNetworkExchange(id, run) {
     networkToSurfaceM3,
     netNetworkGainAtInletM3: surfaceToNetworkM3 - networkToSurfaceM3,
     finalSurfaceStorageM3: end.surfaceStorageM3,
+    initialNetworkStorageM3: start.networkStorageM3,
     finalNetworkStorageM3: end.networkStorageM3,
+    initialLinkStorageM3: start.linkStorageM3,
+    finalLinkStorageM3: end.linkStorageM3,
+    ...(id.startsWith("dry") ? { expectedDryConduitStorageM3 } : {}),
     outfallM3: outfall,
     uncoupledJunctionOverflowM3: overflow,
     externalNetworkInflowM3: externalIn,
@@ -154,7 +177,7 @@ function compareScenario(runs, fromId, toId) {
 async function main(directory) {
   const bytes = await readFile(join(directory, "samples.json"));
   const raw = JSON.parse(bytes);
-  if (raw.fixtureVersion !== "surface-pipe-junction-outfall/1" || raw.upstreamCommit !== sourceCommit ||
+  if (raw.fixtureVersion !== "surface-pipe-junction-outfall/2" || raw.upstreamCommit !== sourceCommit ||
       raw.durationSeconds !== duration || raw.captureCapacityM3s !== capacity ||
       Object.entries(versions).some(([name, pinned]) => raw.packages?.[name] !== pinned) ||
       Object.keys(raw.cases).sort().join(",") !== Object.keys(specs).sort().join(",")) {
@@ -167,6 +190,7 @@ async function main(directory) {
     cases[id] = verifyNetworkExchange(id, raw.cases[id]);
   }
   const sensitivity = [compareScenario(cases, "capture-2s", "capture-1s"),
+    compareScenario(cases, "capture-1s", "capture-finer-routing"),
     compareScenario(cases, "surcharge-2s", "surcharge-1s"),
     compareScenario(cases, "surcharge-1s", "surcharge-finer-routing")];
   const report = {

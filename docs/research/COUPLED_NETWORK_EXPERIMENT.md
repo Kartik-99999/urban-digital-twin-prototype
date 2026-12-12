@@ -29,10 +29,25 @@ exchange path and is not added twice.
 | Case | Surface initial depth | Chamber initial depth | External junction inflow | Exchange stride | SWMM routing step |
 | --- | --- | --- | --- | --- | --- |
 | Dry | 0 m | 0 m | 0 m³/s | 1 s | 0.05 s |
-| Capture | 0.20 m | 0.08 m | 0 m³/s | 1 and 2 s | 0.05 s |
-| Blocked | 0.20 m | 0.08 m | 0 m³/s | 1 s | 0.05 s |
+| Capture | 0.20 m | 0.08 m | 0 m³/s | 1 and 2 s | 0.025 s |
+| Capture routing control | 0.20 m | 0.08 m | 0 m³/s | 1 s | 0.0125 s |
+| Blocked | 0.20 m | 0.08 m | 0 m³/s | 1 s | 0.025 s |
 | Surcharge and overflow | 0.05 m | 0.65 m | 0.055 m³/s | 1 and 2 s | 0.05 s |
 | Surcharge routing control | 0.05 m | 0.65 m | 0.055 m³/s | 1 s | 0.025 s |
+
+Version 2 uses SWMM's small-junction numerical profile for capture and its
+matched blocked control. The profile sets MIN_SURFAREA to 0.05 m²,
+HEAD_TOLERANCE to 0.00005 m, and MAX_TRIALS to 30. The native default area
+floor, 12.566 ft² or about 1.167 m², contributes to SWMM's head update when
+the computed junction surface area is small. That numerical area is absent
+from the native storage balance. The revised profile reduces this influence
+and tightens each head solve with a smaller routing step. The added
+0.0125 s control distinguishes routing-step sensitivity from the coupling
+stride. Aperture, bed, flow cap, pipe geometry and physical initial and
+boundary conditions are the same as in version 1. Dry and stress controls
+retain their existing numerical settings.
+[SWMM nodal head update](https://github.com/pyswmm/Stormwater-Management-Model/blob/ebbce382c46876e701a3c47cb73684fdbe005e21/src/solver/dynwave.c)
+[SWMM native storage balance](https://github.com/pyswmm/Stormwater-Management-Model/blob/ebbce382c46876e701a3c47cb73684fdbe005e21/src/solver/massbal.c)
 
 Each run lasts 40 s from synchronized solver time zero. The supplemental
 junction forcing represents a declared boundary input with no external pipe
@@ -47,8 +62,13 @@ than a pilot drainage producer.
   and require an active capture-limit interval in both open capture runs.
 - Audit each handoff as equal and opposite within 1e-8 m³. Capture cannot
   exceed the prior available surface water or the inlet cap.
-- The dry case retains zero storages and transfers within 1e-8 m³. The
-  blocked case retains zero interface transfer while its pipe drains.
+- The dry case retains zero surface and nodal storage, transfer, outfall,
+  and overflow within 1e-8 m³. Verify its separate native link-volume floor
+  within the same tolerance at every sample. Independently compute that
+  floor from SWMM's initial depth of 0.0001 ft and quadratic interpolation
+  of the first three entries of its circular area table for the two
+  documented pipes. The native floor remains in the network ledger.
+  The blocked case retains zero interface transfer while its pipe drains.
 - The stress case must show head-driven reverse exchange, positive native
   inspection-junction surcharge duration and measurable overflow. Record
   outfall discharge and both pipe flow series.
@@ -79,3 +99,25 @@ the sampled states and the checked summary to the named directory.
 
     python benchmarks/coupling/network_exchange.py /tmp/coupled-network
     node benchmarks/coupling/check-network-exchange.mjs /tmp/coupled-network
+
+
+## Version 1 retained failure
+
+The first pinned Linux execution completed both solvers for the seven
+prespecified version-1 cases. The verification job failed. The dry control
+recorded 5.0000343e-6 m³ of native network storage, zero exchange, zero
+surface storage, zero external losses and zero water-balance residual. The
+independently derived link regularization volume is 4.9994776e-6 m³, within
+5.57e-10 m³ of that observation.
+[SWMM dry conduit depth](https://github.com/pyswmm/Stormwater-Management-Model/blob/ebbce382c46876e701a3c47cb73684fdbe005e21/src/solver/flowrout.c)
+[SWMM circular-section table](https://github.com/pyswmm/Stormwater-Management-Model/blob/ebbce382c46876e701a3c47cb73684fdbe005e21/src/solver/xsect.dat)
+
+The two capture strides independently reported 3.29% native pipe-routing
+continuity error and a −0.0532905 m³ network residual with handoff error at
+most 1.7e-16 m³. Switching exchange stride left all measured capture-volume
+metrics equal within roundoff. This localizes the detected failure to the
+routing calculation within the tested settings. The revised profile tests
+the effect of the minimum-area contribution and head-solve resolution.
+It does not attribute the entire measured deficit to one setting without
+fresh solver evidence. The published acceptance tolerances still apply.
+[Version 1 failed job and retained evidence](https://github.com/Kartik-99999/urban-digital-twin-prototype/actions/runs/48967682299/artifacts/16613762760)

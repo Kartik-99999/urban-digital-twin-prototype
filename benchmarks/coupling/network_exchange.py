@@ -18,6 +18,10 @@ CAPTURE_M3S = 0.008
 FORCING_M3S = 0.055
 PINNED_UPSTREAM = "df786253eccdc678e888e333cb9447fadd7b529c"
 PINNED_PACKAGES = {"anuga": "4.2.0", "pyswmm": "2.2.0", "swmm-toolkit": "0.17.0"}
+ROUTING_OPTIONS = {
+    "standard": "",
+    "small-junction": "MIN_SURFAREA 0.05\nHEAD_TOLERANCE 0.00005\nMAX_TRIALS 30",
+}
 
 
 @dataclass(frozen=True)
@@ -28,13 +32,15 @@ class Fixture:
     stride_seconds: int
     routing_step_seconds: float = 0.05
     blocked: bool = False
+    routing_profile: str = "standard"
 
 
 FIXTURES = {
     "dry-1s": Fixture(0, 0, 0, 1),
-    "capture-1s": Fixture(0.20, 0.08, 0, 1),
-    "capture-2s": Fixture(0.20, 0.08, 0, 2),
-    "blocked-1s": Fixture(0.20, 0.08, 0, 1, blocked=True),
+    "capture-1s": Fixture(0.20, 0.08, 0, 1, 0.025, routing_profile="small-junction"),
+    "capture-2s": Fixture(0.20, 0.08, 0, 2, 0.025, routing_profile="small-junction"),
+    "capture-finer-routing": Fixture(0.20, 0.08, 0, 1, 0.0125, routing_profile="small-junction"),
+    "blocked-1s": Fixture(0.20, 0.08, 0, 1, 0.025, blocked=True, routing_profile="small-junction"),
     "surcharge-1s": Fixture(0.05, 0.65, FORCING_M3S, 1),
     "surcharge-2s": Fixture(0.05, 0.65, FORCING_M3S, 2),
     "surcharge-finer-routing": Fixture(0.05, 0.65, FORCING_M3S, 1, routing_step_seconds=0.025),
@@ -81,6 +87,7 @@ def run_case(directory, fixture):
     path = directory / "network.inp"
     path.write_text(TEMPLATE.read_text(encoding="utf-8").format(
         initial_chamber_depth=fixture.chamber_depth_m, routing_step=fixture.routing_step_seconds,
+        routing_options=ROUTING_OPTIONS[fixture.routing_profile],
     ), encoding="utf-8")
 
     domain = anuga.rectangular_cross_domain(4, 4, len1=4.0, len2=4.0)
@@ -116,7 +123,8 @@ def run_case(directory, fixture):
                 requested += float(step.Q_in[0]) * fixture.stride_seconds
 
     report = path.with_suffix(".rpt").read_text(encoding="utf-8")
-    continuity = re.search(r"Continuity Error \(%\)\s*\.+\s*([-\d.]+)", report)
+    continuity = re.search(r"Flow Routing Continuity.*?Continuity Error \(%\)\s*\.+\s*([-\d.]+)",
+                           report, re.DOTALL)
     if not continuity:
         raise ValueError("Missing SWMM routing continuity report")
     return {
@@ -139,7 +147,7 @@ def main():
         raise ValueError("The network experiment requires the reviewed coupling runtime")
 
     document = {
-        "fixtureVersion": "surface-pipe-junction-outfall/1",
+        "fixtureVersion": "surface-pipe-junction-outfall/2",
         "upstreamCommit": upstream,
         "python": platform.python_version(), "platform": platform.platform(), "packages": pkg,
         "durationSeconds": DURATION_SECONDS, "captureCapacityM3s": CAPTURE_M3S,
