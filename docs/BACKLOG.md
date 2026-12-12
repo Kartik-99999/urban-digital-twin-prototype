@@ -45,5 +45,5 @@ All ten were closed on `engineering/review-fixes-and-handover`; see `docs/HANDOV
 | EDIT-3 | GEO-3 | Road, land-use, permeability, vegetation and terrain edits feeding the solver inputs. | Each edit changes the case key; ANUGA re-solves on demand. | — |
 | CAS-1 | CPL-1 | Extend the consequence graph to transport (SUMO), water supply (EPANET) and power, with evidence links. | No risk scores; each link cites a model output. | — |
 | DOC-1 | — | Tables, legends and symbol extraction from authorized drawings; CAD/GeoTIFF import. | Human review gate; nothing enters calculations unreviewed. | Authorized documents. |
-| UX-1 | — | Scenario camera bookmarks. | Saved in bundles; Playwright journey. | — |
+| UX-1 | — | Camera bookmarks with five context types, browser storage and a [portable presentation contract](PRESENTATION_BOOKMARKS.md). | Node contract and solver integrity checks pass. Playwright covers 3D restore, verified frame identity and 390 px JSON exchange. | Local browser execution denied by the sandbox. |
 | OPS-1 | — | Public static demo hosting. | Verified URL; no sensitive content. | Owner approval. |

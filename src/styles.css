@@ -224,6 +224,21 @@ body.is-sourced-terrain .bottom-dock { display: none; }
 #aboutDialog { width: min(477px, calc(100vw - 32px)); max-width: none; }.about-card { width: auto; }.about-note { margin-top: 16px; padding: 11px 12px; border-left: 1px solid rgba(201,240,108,.56); background: rgba(231,244,231,.035); }.about-note b { color: #dce7db; font-size: 10px; }.about-note p { margin: 5px 0 0; color: #a6b1a8; font-size: 10px; line-height: 1.55; }
 .history-modal { width: min(540px, calc(100vw - 32px)); max-width: none; }.history-status { margin: 8px 0 10px; color: #8e9b92; font: 8px var(--mono); }.history-list { display: grid; gap: 7px; max-height: min(48vh, 380px); overflow: auto; }.history-empty { padding: 22px 14px; border: 1px dashed rgba(226,240,225,.18); color: #98a59b; font-size: 10px; line-height: 1.5; text-align: center; }
 .history-item { display: grid; grid-template-columns: minmax(0,1fr) auto auto auto; align-items: center; gap: 6px; padding: 10px; border: 1px solid rgba(226,240,225,.14); border-radius: 3px; background: rgba(226,240,225,.035); }.history-copy { min-width: 0; }.history-copy b, .history-copy small, .history-copy code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.history-copy b { color: #e0e8df; font-size: 10px; font-weight: 500; }.history-copy small { margin-top: 4px; color: #99a69c; font-size: 8px; }.history-copy code { margin-top: 4px; color: #79cfc5; font: 7px var(--mono); }.history-load, .history-delete, .history-export { padding: 7px 8px; border: 1px solid rgba(226,240,225,.18); border-radius: 3px; cursor: pointer; font: 8px var(--mono); }.history-load { color: #141a12; background: var(--acid); border-color: var(--acid); }.history-export { color: #9ce3d8; background: rgba(120,219,208,.045); border-color: rgba(120,219,208,.28); }.history-delete { color: #f0a797; background: rgba(255,137,110,.045); border-color: rgba(255,137,110,.28); }.history-load:hover { background: #d9ff86; }.history-export:hover { background: rgba(120,219,208,.12); }.history-delete:hover { background: rgba(255,137,110,.13); }
+.bookmark-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 9px; min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
+.bookmark-fields label { display: grid; gap: 5px; color: #b9c6bb; font-size: 11px; }
+.bookmark-fields :is(input, select) { min-width: 0; min-height: 34px; padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; color: #e5ebe3; background: #17211e; font: 12px var(--sans); }
+.bookmark-fields label[hidden] { display: none; }
+.bookmark-fields button { justify-self: start; align-self: end; }
+.bookmark-status { min-height: 1.5em; margin: 12px 0; color: #b9c6bb; font-size: 11px; line-height: 1.5; }
+.bookmark-list { max-height: min(35dvh, 270px); margin: 0; padding: 0; list-style: none; }
+.bookmark-list .history-item { grid-template-columns: minmax(0, 1fr) auto auto; }
+.bookmark-list .history-copy :is(b, small) { white-space: normal; overflow-wrap: anywhere; }
+.bookmark-list .history-copy b { font-size: 12px; }
+.bookmark-list .history-copy small { font-size: 10px; }
+.bookmark-file-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#bookmarkDialog :is(.history-load, .history-export, .history-delete) { min-height: 32px; font-size: 10px; }
+#bookmarkDialog button:disabled { cursor: default; opacity: .45; }
+body.is-street-mode .scene-controls #openBookmarks { display: none; }
 .geojson-file-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; padding: 10px; border: 1px solid var(--line); background: rgba(226,240,225,.025); color: #b2beb4; font-size: 10px; }
 .geojson-file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .geojson-metadata-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }

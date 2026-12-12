@@ -84,6 +84,8 @@ Project name remains undecided. These entries are proposed baselines and open ga
 | D-070 | Accepted for ellipsoid display | Anchor imported extrusion bases and roofs directly to the ellipsoid when the viewer uses `EllipsoidTerrainProvider`. | Cesium's level-zero triangle mesh returned an apparent ground height near −62 km at the fixture, displacing otherwise-ready roofs. Ground-classified footprints still follow the rendered globe. | A future elevation provider must declare a suitable vertical source and maintain terrain-relative placement. |
 | D-071 | Accepted for EDIT-2B | Record demolition in workspace v3 with the target's exact prior geometry and derive active occupancy by replay. | Replacement construction can use released footprints. The same replay rules apply to undo, redo, inherited histories and imports. Workspaces containing only earlier commands keep their original format. | Any hydraulic obstruction adapter needs separate input identities and scientific verification. |
 
+| D-072 | Accepted for UX-1 | Keep saved camera poses in a versioned presentation collection with workspace and verified result references. | Camera bookmarks can restore an existing solver frame without altering the run or its case definition. A JSON collection travels independently of the workspace and result bytes. [Presentation contract](../PRESENTATION_BOOKMARKS.md) | Revisit when presentation recall requires additional renderers or layer settings. |
+
 ## Decision rule
 
 Promote a proposed item to **Accepted** only after the user approves it or a low-risk implementation spike confirms the technical choice. Data-owner permissions and legal constraints are gates regardless of product preference. Record any reversal with the reason and affected datasets/scenarios.

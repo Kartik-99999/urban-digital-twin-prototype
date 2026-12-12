@@ -326,6 +326,14 @@ export function initializeVisualEditUI(panel, { scene, downloadText }) {
   return {
     selectBuilding,
     placeConstruction,
+    async captureProposalBookmarkReference() {
+      const current = snapshot;
+      if (panel.hidden || busy || comparing || constructing || current.cursor === 0
+          || current.preview || current.constructionPreview || current.demolitionPreview) return null;
+      const { fingerprint, activeBranchId } = JSON.parse(await history.exportArtifact());
+      if (panel.hidden || busy || comparing || constructing || snapshot !== current) return null;
+      return { workspaceSha256: fingerprint, branchId: activeBranchId };
+    },
     setVisible(visible) {
       const wasVisible = !panel.hidden;
       panel.hidden = !visible;

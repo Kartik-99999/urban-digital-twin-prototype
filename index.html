@@ -65,6 +65,7 @@
           <button id="zoomOut" aria-label="Zoom out">−</button>
           <span></span>
           <button id="resetView" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 8A6.5 6.5 0 1 1 3 11M3.5 3.5V8H8" /></svg></button>
+          <button id="openBookmarks" type="button" aria-label="Camera bookmarks" title="Camera bookmarks"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14l-5-3.5L5 17z" /></svg></button>
           <span></span>
           <button id="streetMode" class="street-nav-button" aria-label="Enter street-level exploration" aria-pressed="false" title="Street-level exploration · W A S D">1P</button>
         </div>
@@ -221,6 +222,33 @@
         <canvas id="fallbackCanvas" hidden></canvas>
       </section>
     </main>
+
+    <dialog class="modal history-modal" id="bookmarkDialog" aria-labelledby="bookmarkHeading">
+      <div class="modal-card">
+        <div class="modal-heading"><h2 id="bookmarkHeading">Camera bookmarks</h2><button type="button" class="modal-close" id="bookmarkClose" aria-label="Close">×</button></div>
+        <form id="bookmarkForm">
+          <fieldset class="bookmark-fields" id="bookmarkFields">
+            <label>Viewpoint name<input id="bookmarkLabel" maxlength="80" required /></label>
+            <label>Context<select id="bookmarkKind">
+              <option value="original-city">Original city</option>
+              <option value="alternative-proposal">Alternative proposal</option>
+              <option value="drainage-intervention">Drainage intervention</option>
+              <option value="flood-observation">Flood observation</option>
+              <option value="road-exposure">Road exposure</option>
+            </select></label>
+            <label id="bookmarkThresholdField" hidden>Road exposure threshold (m)<input id="bookmarkThreshold" type="number" min="0" step="any" /></label>
+            <button type="submit" class="history-load">Save current view</button>
+          </fieldset>
+        </form>
+        <p id="bookmarkStatus" class="bookmark-status" role="status"></p>
+        <ul id="bookmarkList" class="history-list bookmark-list" aria-label="Saved viewpoints"></ul>
+        <div class="bookmark-file-actions">
+          <button type="button" class="history-export" id="bookmarkImport">Import JSON</button>
+          <button type="button" class="history-export" id="bookmarkExport">Export JSON</button>
+          <input type="file" id="bookmarkFile" accept=".json,application/json" hidden />
+        </div>
+      </div>
+    </dialog>
 
     <dialog class="modal history-modal" id="geoJsonDialog">
       <form method="dialog" class="modal-card" id="geoJsonForm">

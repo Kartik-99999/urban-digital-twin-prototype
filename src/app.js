@@ -49,6 +49,7 @@ import {
 } from "./document-review.js";
 import { initializePageGeoreferencingUI } from "./page-georeferencing-ui.js";
 import { formatIndiaLocalTime } from "./environment-cycle.js";
+import { initializePresentationBookmarks } from "./presentation-bookmarks-ui.js";
 import { RainOverlay, rainfallIntensityMmHr, rainfallSurfaceExposureMmHr } from "./weather-effects.js";
 import { PLAYBACK_SPEED_OPTIONS, playbackIntervalMs } from "./pilot-streetscape.js";
 
@@ -2566,6 +2567,26 @@ $("#bundleFile").addEventListener("change", async (event) => {
   } finally {
     input.value = "";
   }
+});
+
+$("#bookmarkDialog").addEventListener("keydown", (event) => event.stopPropagation());
+initializePresentationBookmarks($("#bookmarkDialog"), {
+  openButton: $("#openBookmarks"),
+  openDialog,
+  downloadText,
+  readView: () => ({
+    camera: !scene.fallbackVisible && !scene.streetMode ? scene.viewer?.camera : null,
+    mode: state.mode,
+    frameIndex: scene.frameIndex,
+    record: scene.result?.run.runId === state.currentRunRecord?.manifest.runId ? state.currentRunRecord : null,
+  }),
+  getProposal: () => futureEditor.captureProposalBookmarkReference(),
+  showMode: (mode) => {
+    stopPlayback();
+    updateMode(mode, { skipDialog: true });
+  },
+  showFrame: applyTimelineFrame,
+  requestRender: () => scene.viewer?.scene.requestRender(),
 });
 
 $("#pickLocationButton").addEventListener("click", () =>
