@@ -49,3 +49,11 @@ or vehicle behaviour. Road geometry remains separate from solver inputs.
 ```sh
 node --test tests/flood-road-exposure.test.mjs
 ```
+
+The scenario summary exposes the comparison after the ANUGA producer is
+selected and verified. Choose a saved frame and an exclusion threshold,
+build the bounded road graph, and select the two supported points. The
+report displays source attribution, elapsed model time, result fingerprint,
+coverage counts and geometric distances. The diagram shows the original
+and depth-filtered paths with excluded covered edges. Changing the source
+run, frame or threshold clears the previous comparison.

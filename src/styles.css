@@ -490,3 +490,14 @@ body.is-future-mode :is(.bottom-dock, #streetMode, #streetShadows, #massingToggl
   body.is-future-mode .bottom-left-note { bottom: 7px; }
   body.is-future-mode .attribution { bottom: 20px; }
 }
+.road-exposure { margin: 14px 0; padding: 10px; border: 1px solid var(--line); border-radius: 4px; }
+.road-exposure summary { color: var(--cyan); cursor: pointer; font-size: 12px; font-weight: 700; }
+.road-exposure p { margin: 7px 0; color: #adb9b1; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.road-exposure-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; }
+.road-exposure-controls label { display: grid; flex: 1 1 115px; min-width: 0; gap: 4px; font-size: 10px; }
+.road-exposure-controls :is(select, input) { min-width: 0; padding: 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink); background: #0b1513; font-size: 11px; }
+.road-exposure canvas { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 3px; }
+.road-exposure-legend { display: flex; flex-wrap: wrap; gap: 10px; }
+.road-exposure-legend span:nth-child(1) { color: var(--cyan); }
+.road-exposure-legend span:nth-child(2) { color: var(--acid); }
+.road-exposure-legend span:nth-child(3) { color: var(--warning); }
