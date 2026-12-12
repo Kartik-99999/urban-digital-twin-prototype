@@ -53,6 +53,16 @@ test("a blocked-inlet storm matches precomputed ANUGA results and switches every
   // ANUGA capture does not converge under mesh refinement; the comparison must not present it as settled.
   await expect(solver.locator("tr[data-metric=drainedVolumeM3] td").last()).toContainText("not mesh-converged");
   await expect(solver.locator(".solver-hint").first()).toContainText("refinement study");
+  const drainage = page.locator("#reportDrainageComparison");
+  await expect(drainage).toBeVisible();
+  await expect(drainage).toContainText("Verified ANUGA 4.2.0");
+  await expect(drainage).toContainText("T+00:00 to T+03:00");
+  await expect(drainage).toContainText(/Original · .*precomputed · solver-[0-9a-f]+/);
+  await expect(drainage).toContainText(/Proposal · .*precomputed · solver-[0-9a-f]+/);
+  await expect(drainage.locator("tr[data-metric=affectedAreaM2]")).toContainText("≥ 5 cm");
+  await expect(drainage.locator("tr[data-metric=drainedVolumeM3] td").last()).toHaveText(/^−/);
+  await expect(drainage).toContainText("Building proposal impacts remain unevaluated");
+  await drainage.screenshot({ path: info.outputPath("verified-drainage-comparison.png") });
   await expect(page.locator("#reportEyebrow")).toHaveText(/SCREENING OUTPUT/);
   await screenshot(page, info, "solver-report-screening");
 
@@ -152,6 +162,7 @@ test("inputs without a precomputed case stay on the screening model and say so",
   const errors = await openScene(page, "fallback");
   await runStorm(page, { totalMm: "120" });
   await expect(page.locator("#reportSolver")).toHaveAttribute("data-status", "no-match");
+  await expect(page.locator("#reportDrainageComparison")).toBeHidden();
   await expect(page.locator("#reportSolver")).toContainText("No precomputed solver case matches the baseline inputs");
   await expect(page.locator("#reportSolver .solver-hint")).toContainText("only for the catalogued cases listed above");
   await page.locator("#reportClose").click();

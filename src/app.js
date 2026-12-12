@@ -9,6 +9,7 @@ import {
 } from "./model.js";
 import { initializeBuildingInspector } from "./building-inspector.js";
 import { buildDrainagePlan } from "./drainage-plan.js";
+import { compareVerifiedDrainage } from "./drainage-comparison.js";
 import { assessLayerPromotion } from "./data-promotion.js";
 import { excavationCenterline } from "./excavation-geometry.js";
 import { MapScene } from "./map-scene.js";
@@ -21,8 +22,8 @@ import { FLOW_TRACER_SETTINGS } from "./flow-tracers.js";
 import { createSyntheticRenderResult, describeSampleVelocity, describeSampleWetness } from "./simulation-result.js";
 import {
   compareProducers,
+  createMatchedSolverRunRecord,
   createSolverRenderResult,
-  createSolverRunRecord,
   fetchVerifiedSolverPayload,
   findSolverEntry,
   SolverIntegrityError,
@@ -621,14 +622,13 @@ async function matchSolverResults(set, { signal, onProgress }) {
     load(set.baseline, baselineEntry, "Baseline"),
     set.branch ? load(set.branch, branchEntry, "Branch") : null,
   ]);
-  const baseline = createSolverRunRecord({ payload: base.payload, renderResult: base.renderResult, browserRecord: set.baseline });
+  const baseline = await createMatchedSolverRunRecord({ payload: base.payload, renderResult: base.renderResult, browserRecord: set.baseline });
   const branch = branchResult
-    ? createSolverRunRecord({
+    ? await createMatchedSolverRunRecord({
       payload: branchResult.payload,
       renderResult: branchResult.renderResult,
       browserRecord: set.branch,
-      parentRunId: baseline.manifest.runId,
-    })
+    }, baseline)
     : null;
   return {
     status: "ready",
@@ -1396,9 +1396,80 @@ function renderProducerComparison(label, screeningRecord, solverRecord) {
   return section;
 }
 
+function renderDrainageComparison() {
+  const section = $("#reportDrainageComparison");
+  const baseline = state.solver.baseline;
+  const branch = state.solver.branch;
+  section.replaceChildren();
+  section.hidden = !baseline || !branch;
+  if (section.hidden) return;
+  const comparison = compareVerifiedDrainage(baseline, branch);
+  const title = document.createElement("h3");
+  title.textContent = "Original and proposed drainage";
+  const scope = document.createElement("p");
+  scope.className = "solver-hint";
+  section.append(title, scope);
+  if (comparison.status !== "ready") {
+    scope.textContent = comparison.reason;
+    return;
+  }
+  const { intervention, original, proposal, producer, rainfall, period, depthThresholdM } = comparison;
+  const pattern = RAINFALL_PATTERNS[rainfall.pattern]?.label ?? rainfall.pattern;
+  scope.textContent = `Verified ${producer.solver} ${producer.version} · ${producer.algorithm} · refinement ${producer.refinement} · ${rainfall.totalMm} mm · ${pattern} · ${formatModelTime(period.startSeconds)} to ${formatModelTime(period.endSeconds)} · ${period.frameCount} saved frames`;
+  const runs = document.createElement("ul");
+  runs.className = "comparison-run-details";
+  for (const [label, run] of [["Original", original], ["Proposal", proposal]]) {
+    const item = document.createElement("li");
+    item.textContent = `${label} · ${run.scenarioName} · ${solverSourceLabel(run.source)} · ${run.runId}`;
+    item.title = run.resultSha256;
+    runs.append(item);
+  }
+  const changes = document.createElement("details");
+  changes.className = "comparison-inlet-changes";
+  const changeSummary = document.createElement("summary");
+  changeSummary.textContent = [
+    ["Added", intervention.added], ["Removed", intervention.removed], ["Changed", intervention.changed],
+  ].filter(([, ids]) => ids.length).map(([label, ids]) => `${label} ${ids.join(", ")}`).join(" · ");
+  const inletDetails = document.createElement("ul");
+  const inletText = ({ position, capacityM3s }) =>
+    `${capacityM3s} m³/s at ${position.east} m E, ${position.north} m N`;
+  for (const { id, original: before, proposed: after } of intervention.inlets) {
+    const item = document.createElement("li");
+    item.textContent = `${id} · ${before ? inletText(before) : "absent"} → ${after ? inletText(after) : "absent"}`;
+    inletDetails.append(item);
+  }
+  changes.append(changeSummary, inletDetails);
+  const table = document.createElement("table");
+  const header = table.createTHead().insertRow();
+  for (const label of ["Quantity", "Original", "Proposal", "Change"]) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  for (const { key, label, unit, original: a, proposed: b, delta } of comparison.rows) {
+    const row = body.insertRow();
+    row.dataset.metric = key;
+    const name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = key === "affectedAreaM2" ? `${label} ≥ ${depthThresholdM * 100} cm` : label;
+    row.append(name);
+    row.insertCell().textContent = formatProducerMetric(a, unit);
+    row.insertCell().textContent = formatProducerMetric(b, unit);
+    row.insertCell().textContent = delta === 0 ? formatProducerMetric(0, unit)
+      : (delta > 0 ? "+" : "−") + formatProducerMetric(Math.abs(delta), unit);
+  }
+  const limits = document.createElement("p");
+  limits.className = "solver-hint";
+  limits.textContent = "Inlet capture varies with mesh resolution. The cases use synthetic terrain and capacity-sink inlets. Building proposal impacts remain unevaluated in the app.";
+  section.append(runs, changes, table, limits);
+}
+
 function renderSolverSection() {
   const container = $("#reportSolver");
   if (!container) return;
+  renderDrainageComparison();
   const toggleHadFocus = document.activeElement?.id === "reportProducerToggle";
   container.replaceChildren();
   if (!state.resultSet) return;
@@ -1943,8 +2014,9 @@ function exportSummary() {
             baseline: compareProducers(state.resultSet.baseline, state.solver.baseline),
             branch: state.solver.branch ? compareProducers(state.resultSet.branch, state.solver.branch) : null,
           },
+          drainageComparison: state.solver.branch ? compareVerifiedDrainage(state.solver.baseline, state.solver.branch) : null,
           refinementReport: state.solver.refinementReport,
-          limitation: "Precomputed ANUGA results on synthetic inputs; capacity-sink inlets without a pipe network; not calibrated or field-validated.",
+          limitation: "ANUGA results on synthetic inputs. Inlets use capacity sinks. The model has no field calibration or validation.",
         }
       : { status: state.solver.status, message: state.solver.message },
     activeView: state.activeScenario,
