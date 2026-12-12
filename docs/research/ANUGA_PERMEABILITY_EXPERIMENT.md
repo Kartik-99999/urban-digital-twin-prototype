@@ -57,3 +57,13 @@ and signed changes in domain volume terms and mean modeled depth over the
 four cells. The paired ledger must reconcile after these changes. The
 nominal cap does not predict extracted volume or the sign of final storage
 change on its own.
+
+## Hosted development evidence
+
+The pinned ANUGA 4.2.0 paired run passed on the first published experiment
+head. The synthetic patch increased infiltration by 0.6528 m³ and reduced
+final surface storage by 0.6533 m³ in the 10 mm control. The accounting
+difference was below 6.2 × 10⁻¹⁴ m³. These changes refer to the fixed patch,
+storm and refinement. The independent result checks retained both case
+fingerprints, native reports and exactly matching input bytes.
+[Verified reports and comparison](https://github.com/Kartik-99999/urban-digital-twin-prototype/actions/runs/48995523529/artifacts/16625527971)
