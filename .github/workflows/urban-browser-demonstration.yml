@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/urban-browser-demonstration.yml'
       - 'e2e/mission-demo.spec.mjs'
+      - 'src/planning-*.js'
 
 permissions:
   contents: read

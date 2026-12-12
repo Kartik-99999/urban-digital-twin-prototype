@@ -26,6 +26,8 @@ on:
       - 'src/drainage-plan.js'
       - 'src/solver-results.js'
       - 'src/local-solver-client.js'
+      - 'src/planning-execution.js'
+      - 'src/planning-intent.js'
       - 'services/solver/**'
       - 'scripts/build-solver-catalog.mjs'
       - 'scripts/export-pilot-solver-cases.mjs'

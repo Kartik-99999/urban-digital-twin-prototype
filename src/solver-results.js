@@ -14,6 +14,7 @@ export const DEFAULT_SOLVER_CATALOG_URL = "./data/solver-results/anuga-pilot/cat
 export const SOLVER_MODEL_ID = "anuga-2d-shallow-water";
 export const SOLVER_RUN_MANIFEST_VERSION = "urban-external-solver-run-1.0";
 export const MAX_SOLVER_RESULT_BYTES = 4_000_000;
+const MAX_SOLVER_CATALOG_BYTES = 128 * 1024;
 const REPORTING_THRESHOLD_M = 0.05;
 const FETCH_TIMEOUT_MS = 20_000;
 const checkedPayloadDigests = new WeakMap();
@@ -39,7 +40,8 @@ export function validateSolverCatalog(catalog) {
   for (const entry of catalog.entries) {
     if (typeof entry.caseId !== "string" || !/^sha256:[0-9a-f]{64}$/.test(entry.solverCaseKey || "")
         || !/^sha256:[0-9a-f]{64}$/.test(entry.sha256 || "") || typeof entry.file !== "string"
-        || !/^[a-z0-9-]+\.json$/.test(entry.file) || !Number.isInteger(entry.bytes) || entry.bytes > MAX_SOLVER_RESULT_BYTES) {
+        || !/^[a-z0-9-]+\.json$/.test(entry.file) || !Number.isInteger(entry.bytes)
+        || entry.bytes <= 0 || entry.bytes > MAX_SOLVER_RESULT_BYTES) {
       throw new TypeError("External solver catalogue entry is malformed.");
     }
     if (typeof entry.title !== "string" || !entry.title.trim()) throw new TypeError("External solver catalogue entry needs a title.");
@@ -53,14 +55,41 @@ export function validateSolverCatalog(catalog) {
 }
 
 // Revalidate with the server and abort if headers or body take longer than the limit.
-async function fetchFreshBytes(url, label) {
+async function fetchFreshBytes(url, label, byteLimit, signal) {
+  signal?.throwIfAborted();
   const controller = new AbortController();
+  const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const response = await globalThis.fetch(url, { cache: "no-cache", signal: controller.signal });
+    const response = await globalThis.fetch(url, { cache: "no-cache", signal: requestSignal });
     if (!response.ok) throw new Error(`${label} unavailable (${response.status}).`);
-    return new Uint8Array(await response.arrayBuffer());
+    if (Number(response.headers.get("Content-Length")) > byteLimit) {
+      await response.body?.cancel().catch(() => {});
+      throw new SolverIntegrityError(`${label} exceeds its size limit.`);
+    }
+    const reader = response.body?.getReader();
+    if (!reader) throw new SolverIntegrityError(`${label} is empty.`);
+    const bytes = new Uint8Array(byteLimit);
+    let offset = 0;
+    try {
+      while (true) {
+        requestSignal.throwIfAborted();
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (offset + value.byteLength > byteLimit) {
+          await reader.cancel().catch(() => {});
+          throw new SolverIntegrityError(`${label} exceeds its size limit.`);
+        }
+        bytes.set(value, offset);
+        offset += value.byteLength;
+      }
+      requestSignal.throwIfAborted();
+      return bytes.subarray(0, offset);
+    } finally {
+      reader.releaseLock();
+    }
   } catch (error) {
+    signal?.throwIfAborted();
     if (error?.name === "AbortError") throw new Error(`Request timed out after ${FETCH_TIMEOUT_MS / 1000} s.`);
     throw error;
   } finally {
@@ -68,8 +97,8 @@ async function fetchFreshBytes(url, label) {
   }
 }
 
-export async function loadSolverCatalog(url = DEFAULT_SOLVER_CATALOG_URL) {
-  const bytes = await fetchFreshBytes(url, "Solver catalogue");
+export async function loadSolverCatalog(url = DEFAULT_SOLVER_CATALOG_URL, { signal } = {}) {
+  const bytes = await fetchFreshBytes(url, "Solver catalogue", MAX_SOLVER_CATALOG_BYTES, signal);
   const catalog = validateSolverCatalog(JSON.parse(new TextDecoder().decode(bytes)));
   return deepFreeze({ ...catalog, baseUrl: new URL(".", new URL(url, globalThis.location?.href || "http://localhost/")).href });
 }
@@ -82,9 +111,16 @@ export async function findSolverEntry(catalog, manifest) {
 }
 
 /** Fetch a catalogued result and refuse it unless its bytes match the catalogue. */
-export async function fetchVerifiedSolverPayload(catalog, entry) {
-  const bytes = await fetchFreshBytes(new URL(entry.file, catalog.baseUrl).href, `Solver result ${entry.caseId}`);
-  return parseVerifiedSolverPayload(bytes, entry);
+export async function fetchVerifiedSolverPayload(catalog, entry, { signal } = {}) {
+  if (!Number.isInteger(entry.bytes) || entry.bytes <= 0 || entry.bytes > MAX_SOLVER_RESULT_BYTES) {
+    throw new SolverIntegrityError("Solver catalogue entry declares an invalid result size.");
+  }
+  const bytes = await fetchFreshBytes(
+    new URL(entry.file, catalog.baseUrl).href, `Solver result ${entry.caseId}`, entry.bytes, signal,
+  );
+  const payload = await parseVerifiedSolverPayload(bytes, entry);
+  signal?.throwIfAborted();
+  return payload;
 }
 
 export async function parseVerifiedSolverPayload(bytes, entry) {
