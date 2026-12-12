@@ -1,0 +1,146 @@
+name: Drainage storm sensitivity
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/drainage-storm-sensitivity.yml'
+      - 'benchmarks/anuga/drainage-storm-study.mjs'
+      - 'tests/drainage-storm-study.test.mjs'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  solve:
+    name: Drainage ${{ matrix.option }} under ${{ matrix.storm }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        option: [baseline, west, center, east]
+        storm: [uniform-120, uniform-150, early-burst-120]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OPTION: ${{ matrix.option }}
+      STORM: ${{ matrix.storm }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - name: Retrieve the original 120 mm worker evidence
+        id: uniform_archive
+        if: matrix.storm == 'uniform-120'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48940872010'
+          name: ${{ matrix.option }}
+          path: ${{ runner.temp }}/uniform-archive
+      - name: Retrieve the 120 mm worker evidence retained by the mesh study
+        id: mesh_archive
+        if: matrix.storm == 'uniform-120' && steps.uniform_archive.outcome != 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48966424184'
+          name: r2-${{ matrix.option }}
+          path: ${{ runner.temp }}/mesh-archive
+      - name: Retrieve the verified 150 mm Linux pilot baseline
+        id: pilot_archive
+        if: matrix.storm == 'uniform-150' && matrix.option == 'baseline'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48966424161'
+          name: scientific-pilot-baseline-150mm-3h-uniform
+          path: ${{ runner.temp }}/pilot-archive
+      - name: Retrieve the corresponding packet from the first completed storm matrix
+        id: storm_archive
+        if: steps.uniform_archive.outcome != 'success' && steps.mesh_archive.outcome != 'success' && steps.pilot_archive.outcome != 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48996068843'
+          name: storm-${{ matrix.storm }}-${{ matrix.option }}
+          path: ${{ runner.temp }}/storm-archive
+      - name: Reverify matching results or solve on the pinned offline runtime
+        env:
+          UNIFORM_ARCHIVE: ${{ steps.uniform_archive.outcome }}
+          MESH_ARCHIVE: ${{ steps.mesh_archive.outcome }}
+          PILOT_ARCHIVE: ${{ steps.pilot_archive.outcome }}
+          STORM_ARCHIVE: ${{ steps.storm_archive.outcome }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/drainage-storm"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/commit.txt"
+          study=benchmarks/anuga/drainage-storm-study.mjs
+          if [[ "$UNIFORM_ARCHIVE" == success ]]; then
+            node "$study" reuse "$STORM" "$OPTION" "$RUNNER_TEMP/uniform-archive" "$evidence"
+          elif [[ "$MESH_ARCHIVE" == success ]]; then
+            node "$study" reuse "$STORM" "$OPTION" "$RUNNER_TEMP/mesh-archive" "$evidence"
+          elif [[ "$PILOT_ARCHIVE" == success ]]; then
+            node "$study" reuse "$STORM" "$OPTION" "$RUNNER_TEMP/pilot-archive" "$evidence"
+          elif [[ "$STORM_ARCHIVE" == success ]]; then
+            node "$study" replay "$STORM" "$OPTION" "$RUNNER_TEMP/storm-archive" "$evidence"
+          else
+            python -m venv "$RUNNER_TEMP/drainage-storm-env"
+            python="$RUNNER_TEMP/drainage-storm-env/bin/python"
+            "$python" -m pip --isolated install --index-url https://pypi.org/simple \
+              --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt \
+              2>&1 | tee "$evidence/install.log"
+            "$python" -m pip check
+            "$python" -m pip freeze --all > "$evidence/packages.txt"
+            ANUGA_PYTHON="$python" node "$study" run "$STORM" "$OPTION" "$evidence" \
+              2>&1 | tee "$evidence/solve.log"
+          fi
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: storm-${{ matrix.storm }}-${{ matrix.option }}
+          path: ${{ runner.temp }}/drainage-storm/
+          if-no-files-found: error
+          retention-days: 14
+  compare:
+    name: Revalidate the twelve runs and compare storm frontiers
+    needs: solve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: storm-*
+          path: ${{ runner.temp }}/results
+      - run: node benchmarks/anuga/drainage-storm-study.mjs compare "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: verified-storm-comparison
+          path: ${{ runner.temp }}/results/storm-comparison.json
+          if-no-files-found: error
+          retention-days: 14

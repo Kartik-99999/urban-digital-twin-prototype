@@ -84,8 +84,10 @@ def verify_operator_totals(accounting, case, final):
     checked(abs(infiltrated - final["infiltrationM3"]) <= 1e-6, "Solver infiltration volumes disagree with the ledger.")
 
 
-def verify_result(payload_bytes, case, case_bytes):
+def verify_result(payload_bytes, case, case_bytes, *, expected_refinement=2):
     """Check the scientific runner's identity, timed frames and accounting before caching."""
+    checked(type(expected_refinement) is int and expected_refinement in (1, 2, 4),
+            "Unsupported result verification mesh.")
     payload = json_object(payload_bytes)
     fields = {
         "format", "version", "caseId", "caseFileSha256", "solverCaseKey", "gridFingerprint", "solver",
@@ -98,8 +100,9 @@ def verify_result(payload_bytes, case, case_bytes):
             payload["gridFingerprint"] == case["grid"]["gridFingerprint"], "Solver result identity does not match.")
     solver, checks, lake = payload["solver"], payload["checks"], payload["lakeAtRest"]
     checked(type(solver) is dict and solver.get("solver") == "ANUGA" and solver.get("solverVersion") == "4.2.0" and
-            solver.get("flowAlgorithm") == "DE0" and type(solver.get("refinement")) is int and solver["refinement"] == 2
-            and type(solver.get("triangles")) is int and solver["triangles"] == 16384, "Solver version or mesh does not match.")
+            solver.get("flowAlgorithm") == "DE0" and type(solver.get("refinement")) is int
+            and solver["refinement"] == expected_refinement and type(solver.get("triangles")) is int
+            and solver["triangles"] == 4096 * expected_refinement ** 2, "Solver version or mesh does not match.")
     exact_keys(checks, CHECKS, "Solver checks")
     checked(payload["passed"] is True and all(result is True for result in checks.values()) and
             type(lake) is dict and lake.get("passed") is True, "Solver checks did not pass.")

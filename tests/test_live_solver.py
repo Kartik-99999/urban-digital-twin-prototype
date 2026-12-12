@@ -243,6 +243,16 @@ class JobsTests(unittest.TestCase):
         with self.assertRaisesRegex(CaseError, "Depth field storage disagrees"):
             verify_result(encode(result), new_case(), BASE_BYTES)
 
+    def test_explicit_offline_mesh_does_not_change_the_service_default(self):
+        result = json.loads(BASE_RESULT.read_bytes())
+        result["solver"].update(refinement=4, triangles=65536)
+        with self.assertRaisesRegex(CaseError, "Solver version or mesh does not match"):
+            verify_result(encode(result), new_case(), BASE_BYTES)
+        verify_result(encode(result), new_case(), BASE_BYTES, expected_refinement=4)
+        result["accounting"]["ledger"][-1]["storageM3"] += 1
+        with self.assertRaisesRegex(CaseError, "Solver ledger totals disagree"):
+            verify_result(encode(result), new_case(), BASE_BYTES, expected_refinement=4)
+
 
 class ProcessTests(unittest.TestCase):
     def test_timeout_kills_and_reaps_a_real_subprocess(self):
