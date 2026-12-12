@@ -490,3 +490,56 @@ body.is-future-mode :is(.bottom-dock, #streetMode, #streetShadows, #massingToggl
   body.is-future-mode .bottom-left-note { bottom: 7px; }
   body.is-future-mode .attribution { bottom: 20px; }
 }
+
+.planning-trigger { flex: none; margin-left: 8px; padding: 6px 9px; border: 1px solid rgba(120,219,208,.39); border-radius: 4px; color: var(--cyan); background: #0d1a18; cursor: pointer; font: 500 10px var(--mono); }
+.planning-trigger:hover { border-color: var(--cyan); color: var(--ink); }
+.planning-dialog { width: min(510px, calc(100vw - 30px)); max-width: none; margin: auto 25px auto auto; }
+.planning-dialog::backdrop { background: rgba(2,7,7,.34); backdrop-filter: none; }
+.planning-card { display: grid; gap: 13px; padding: 18px; }
+.planning-card p { margin: 0; color: #afbcb3; font-size: 12px; line-height: 1.5; }
+.planning-card h2, .planning-card h3, .planning-card h4 { margin: 0; }
+.planning-card .planning-source { margin-top: 5px; color: var(--cyan); font: 10px var(--mono); }
+.planning-form, .planning-section, .planning-outcome { min-width: 0; display: grid; gap: 8px; }
+.planning-form label { color: var(--ink); font-size: 12px; font-weight: 600; }
+.planning-form textarea { width: 100%; min-height: 5.6rem; resize: vertical; padding: 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); background: #0a1211; font: 13px/1.45 var(--sans); }
+.planning-form textarea::placeholder { color: #a1ada6; }
+.planning-card :focus-visible, .planning-trigger:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.planning-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.planning-actions .modal-primary { margin-left: auto; }
+.planning-card .planning-status { min-height: 1.5em; color: var(--cyan); }
+.planning-card .planning-status[data-status="invalid"], .planning-card .planning-status[data-status="unsupported"], .planning-card .planning-status[data-status="needsClarification"], .planning-card .planning-status[data-status="failed"] { color: var(--warning); }
+.planning-section { padding-top: 12px; border-top: 1px solid var(--line); }
+.planning-section h3 { font: 700 15px var(--display); }
+.planning-section ol { display: grid; gap: 7px; margin: 0; padding-left: 19px; font-size: 12px; }
+.planning-section code { color: #9bb8b0; font: 9px var(--mono); overflow-wrap: anywhere; }
+.planning-section > button { justify-self: start; }
+.planning-card button:disabled { cursor: not-allowed; opacity: .5; }
+#planningOutcomes { display: grid; gap: 8px; }
+.planning-outcome { padding: 9px; border: 1px solid var(--line); border-radius: 4px; }
+.planning-outcome h4 { font: 700 13px var(--display); }
+.planning-outcome table { width: 100%; border-collapse: collapse; font-size: 10px; line-height: 1.35; }
+.planning-outcome :is(th, td) { padding: 4px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; text-align: left; }
+.planning-outcome tbody th { font-weight: 500; color: #d0dad0; }
+.planning-outcome td { font-family: var(--mono); }
+.planning-outcome summary { cursor: pointer; color: var(--cyan); font-size: 11px; }
+.planning-outcome dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; margin: 8px 0 0; font-size: 10px; }
+.planning-outcome dd { margin: 0; overflow-wrap: anywhere; }
+.planning-map-action { justify-self: start; padding: 0; color: var(--cyan); }
+.planning-card .planning-limit { color: var(--warning); }
+.planning-card [hidden] { display: none; }
+body.is-street-mode .planning-trigger { visibility: hidden; }
+@media (max-width: 980px) {
+  .planning-trigger { margin-left: auto; }
+  .document-review-button { margin-left: 8px; }
+}
+@media (max-width: 700px) {
+  .planning-dialog { width: calc(100vw - 20px); margin: auto; }
+  .planning-card { padding: 12px; }
+  .planning-trigger { padding-inline: 5px; font-size: 9px; }
+}
+.planning-card .planning-stop { justify-self: start; color: var(--warning); }
+.planning-dialog.is-map-preview { width: min(320px, calc(100vw - 20px)); margin: auto 13px 13px auto; }
+.planning-dialog.is-map-preview::backdrop { background: transparent; }
+.planning-dialog.is-map-preview .planning-card > :not(.planning-map-panel) { display: none; }
+.planning-map-panel { display: grid; gap: 5px; }
+.planning-map-panel button { justify-self: start; color: var(--cyan); }

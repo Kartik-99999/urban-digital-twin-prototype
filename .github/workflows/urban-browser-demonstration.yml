@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/urban-browser-demonstration.yml'
       - 'e2e/mission-demo.spec.mjs'
+      - 'src/planning-*.js'
 
 permissions:
   contents: read
@@ -56,6 +57,8 @@ jobs:
             sleep 1
           done
           node scripts/verify-live-pilot-solver.mjs "$RUNNER_TEMP/demo-evidence"
+          ANUGA_PYTHON="$RUNNER_TEMP/demo-env/bin/python" node benchmarks/anuga/evaluate-drainage-options.mjs \
+            solve east "$RUNNER_TEMP/demo-evidence/verified-east-cache"
           (cd e2e && URBAN_TWIN_DEMO=1 npx --no-install playwright test --reporter=list mission-demo.spec.mjs)
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.2

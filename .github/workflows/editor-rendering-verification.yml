@@ -11,6 +11,7 @@ on:
       - 'src/visual-edit-history.js'
       - 'src/visual-edit-renderer.js'
       - 'src/visual-edit-ui.js'
+      - 'src/planning-ui.js'
 
 permissions:
   contents: read

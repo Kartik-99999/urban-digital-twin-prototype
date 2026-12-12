@@ -1340,3 +1340,13 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   The hosted software probe uses 32 matched frames
   for each of the four views and retains every edit and resource cleanup
   assertion. The default native benchmark still samples 120 frames per view.
+
+## Bounded drainage planning workflow
+
+The planning panel connects the version 1 draft contract to an explicit,
+single-use experiment review and the existing verified ANUGA client. It
+resolves synthetic inlet changes and their affected cells, compares up to
+three alternatives with the baseline, and exports a record with case and
+result provenance. Analyses use the fixed probe and tested mesh declared
+in the review. The panel includes a registered precomputed path and a
+separate live walkthrough. Building proposals remain visual-only.

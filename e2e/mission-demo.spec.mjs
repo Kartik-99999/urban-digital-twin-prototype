@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { openScene, screenshot } from "./runtime.mjs";
 
@@ -82,5 +83,68 @@ test("walk through visual proposals and verified synthetic drainage consequences
     await page.locator("#timeSlider").press("End");
     await screenshot(page, info, "09-modelled-drainage-proposal");
   });
+  expect(errors).toEqual([]);
+});
+
+test("describe, approve, compare and export a real planning experiment", async ({ page }, info) => {
+  test.skip(process.env.URBAN_TWIN_DEMO !== "1", "Requires the verified loopback ANUGA demo service");
+  test.setTimeout(540_000);
+  const errors = await openScene(page, "cesium", { solverOrigin: "http://127.0.0.1:8787" });
+  const postedCases = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/cases") postedCases.push(request.url());
+  });
+
+  await screenshot(page, info, "planning-01-explore");
+  await page.getByRole("button", { name: "Plan drainage" }).click();
+  const dialog = page.getByRole("dialog", { name: "Plan drainage" });
+  const input = dialog.getByLabel("Describe a synthetic drainage experiment");
+  const status = dialog.getByRole("status");
+  await input.fill("Simulate 120 mm of rainfall over three hours and compare alternative drainage locations.");
+  await dialog.getByRole("button", { name: "Review experiment" }).click();
+  await expect(status).toHaveAttribute("data-status", "needsClarification");
+  expect(postedCases).toEqual([]);
+  await screenshot(page, info, "planning-02-clarification");
+
+  await input.fill("Simulate 120 mm of uniform rainfall over three hours and compare adding a synthetic inlet at east 28 m, north -52 m, capacity 0.012 m³/s or adding a synthetic inlet at east -4 m, north -52 m, capacity 0.012 m³/s.");
+  await dialog.getByRole("button", { name: "Review experiment" }).click();
+  await expect(dialog.locator("#planningCases li")).toHaveCount(3);
+  await expect(dialog.locator("#planningReviewForcing")).toContainText("120 mm over 180 minutes");
+  expect(postedCases).toEqual([]);
+  await screenshot(page, info, "planning-03-review");
+
+  await dialog.getByRole("button", { name: "Confirm experiment" }).click();
+  await expect(status).toHaveAttribute("data-status", "verified", { timeout: 510_000 });
+  expect(postedCases).toHaveLength(3);
+  const results = dialog.locator("#planningOutcomes");
+  await expect(results.locator("article")).toHaveCount(3);
+  await expect(results).toContainText("verified on-demand cache");
+  await expect(results).toContainText("computed on demand");
+  await expect(results).toContainText("Nondominated in this experiment");
+  await expect(results.getByRole("rowheader", { name: "Surface storage at event end" })).toHaveCount(2);
+  await screenshot(page, info, "planning-04-comparison");
+
+  await results.getByRole("button", { name: "View final water field" }).first().click();
+  await expect(page.locator("#planningPreview")).toContainText("Baseline");
+  await screenshot(page, info, "planning-05-baseline-field");
+  await page.getByRole("button", { name: "Return to results" }).click();
+  await results.getByRole("button", { name: "View final water field" }).nth(1).click();
+  await expect(page.locator("#planningPreview")).toContainText("final saved frame");
+  await screenshot(page, info, "planning-06-alternative-field");
+  await page.getByRole("button", { name: "Return to results" }).click();
+  await results.getByText("Inspect run evidence", { exact: true }).nth(1).click();
+  await screenshot(page, info, "planning-07-alternative-evidence");
+
+  const waiting = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Export experiment record" }).click();
+  const download = await waiting;
+  const path = info.outputPath("planning-experiment.json");
+  await download.saveAs(path);
+  const evidence = JSON.parse(await readFile(path, "utf8"));
+  expect(evidence.status).toBe("verified");
+  expect(evidence.approved.cases).toHaveLength(3);
+  expect(evidence.outcomes.every(({ result }) => /^sha256:[0-9a-f]{64}$/.test(result?.resultSha256))).toBe(true);
+  expect(evidence.outcomes.map(({ result }) => result.producer.source)).toEqual(["on-demand-cache", "on-demand-cache", "on-demand"]);
+  expect(evidence.pareto.nondominated.length).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });

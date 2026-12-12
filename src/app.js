@@ -15,6 +15,8 @@ import { excavationCenterline } from "./excavation-geometry.js";
 import { MapScene } from "./map-scene.js";
 import { initializeTerrainContext } from "./terrain-context-ui.js";
 import { initializeVisualEditUI } from "./visual-edit-ui.js";
+import { createPlanningExecution } from "./planning-execution.js";
+import { initializePlanningUI } from "./planning-ui.js";
 import { runRainfallScenario as executeRainfallScenario } from "./scenario.js";
 import { exportScenarioBundle, importScenarioBundle, MAX_SCENARIO_BUNDLE_CHARS } from "./scenario-bundle.js";
 import { addImportedScenarioSet, deleteScenarioSet, listScenarioSets, saveScenarioSet } from "./scenario-store.js";
@@ -2160,6 +2162,41 @@ scene = new MapScene({
 });
 terrainContextUi = initializeTerrainContext(scene, $("#terrainPanel"), updateTerrainPresentation);
 futureEditor = initializeVisualEditUI($("#futurePanel"), { scene, downloadText });
+const planningDialog = $("#planningDialog");
+const planning = createPlanningExecution({
+  solverOrigin: localSolver,
+  pageLocation: location,
+  getBaselineIdentity: () => String(solverToken) + ":" + (state.resultSet?.baseline.manifest.runId ?? "original"),
+});
+let priorPlanningFieldMode = null;
+initializePlanningUI(planningDialog, {
+  controller: planning,
+  downloadText,
+  preview(record) {
+    priorPlanningFieldMode ??= scene.waterFieldMode;
+    scene.setComparisonResults(null, null);
+    scene.setSimulationResult(record.renderResult);
+    scene.setFrame(record.renderResult.frames.length - 1);
+    scene.setDrains(drainsFromRunRecord(record));
+    scene.setMode("rainfall");
+    scene.setWaterFieldMode("depth");
+  },
+  restore() {
+    if (priorPlanningFieldMode === null) return;
+    const current = state.currentRunRecord;
+    scene.setDrains(current ? drainsFromRunRecord(current) : createSyntheticDrains(false));
+    scene.setSimulationResult(current ? renderResultFor(current) : null);
+    syncComparisonInScene();
+    scene.setFrame(Number(elements.timeSlider.value) || 0);
+    scene.setMode(state.mode);
+    scene.setWaterFieldMode(priorPlanningFieldMode);
+    priorPlanningFieldMode = null;
+  },
+});
+$("#planningOpen").addEventListener("click", () => {
+  stopPlayback();
+  openDialog(planningDialog);
+});
 if (new URLSearchParams(location.search).get("renderMetrics") === "1") {
   // Read-only diagnostics for browser verification; exposes no mutable scene state.
   window.__urbanTwinFlowTracers = () => Object.freeze(scene.flowTracerStatus());
@@ -2715,6 +2752,7 @@ $("#streetMode").addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (event) => {
+  if (planningDialog.open) return;
   if (state.isPicking) {
     if (event.key === "Escape") {
       event.preventDefault();
