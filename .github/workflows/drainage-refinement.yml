@@ -1,0 +1,103 @@
+name: Drainage refinement study
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/drainage-refinement.yml'
+      - 'benchmarks/anuga/robust-drainage-study.mjs'
+      - 'tests/drainage-refinement.test.mjs'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  solve:
+    name: Drainage ${{ matrix.option }} at refinement ${{ matrix.refinement }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        option: [baseline, west, center, east]
+        refinement: [1, 2, 4]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OPTION: ${{ matrix.option }}
+      REFINEMENT: ${{ matrix.refinement }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - name: Retrieve prior verified refinement-2 inputs and results
+        if: matrix.refinement == 2
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48940872010'
+          name: ${{ matrix.option }}
+          path: ${{ runner.temp }}/previous/${{ matrix.option }}
+      - name: Verify prior bytes or compute the exact option on the pinned solver
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/drainage-refinement"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/commit.txt"
+          if [[ "$REFINEMENT" == 2 && -f "$RUNNER_TEMP/previous/$OPTION/evidence.json" ]]; then
+            node benchmarks/anuga/robust-drainage-study.mjs reuse "$OPTION" "$RUNNER_TEMP/previous" "$evidence"
+          else
+            python -m venv "$RUNNER_TEMP/drainage-refinement-env"
+            python="$RUNNER_TEMP/drainage-refinement-env/bin/python"
+            "$python" -m pip --isolated install --index-url https://pypi.org/simple \
+              --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt \
+              2>&1 | tee "$evidence/install.log"
+            "$python" -m pip check
+            "$python" -m pip freeze --all > "$evidence/packages.txt"
+            ANUGA_PYTHON="$python" node benchmarks/anuga/robust-drainage-study.mjs run "$OPTION" "$REFINEMENT" "$evidence" \
+              2>&1 | tee "$evidence/solve.log"
+          fi
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: r${{ matrix.refinement }}-${{ matrix.option }}
+          path: ${{ runner.temp }}/drainage-refinement/
+          if-no-files-found: error
+          retention-days: 14
+  compare:
+    name: Revalidate the twelve cases and compare frontiers
+    needs: solve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: r*-*
+          path: ${{ runner.temp }}/results
+      - run: node benchmarks/anuga/robust-drainage-study.mjs compare "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: verified-refinement-comparison
+          path: ${{ runner.temp }}/results/refinement-comparison.json
+          if-no-files-found: error
+          retention-days: 14

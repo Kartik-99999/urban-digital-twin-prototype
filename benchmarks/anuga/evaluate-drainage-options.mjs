@@ -212,9 +212,8 @@ async function solve(option, directory) {
   process.stdout.write(jsonBytes(evidence));
 }
 
-async function readCompletedRun(directory, option, baseline) {
+export async function readCompletedRun(directory, option, baseline, folder = join(directory, option)) {
   const alternative = await buildDrainageAlternative(option);
-  const folder = join(directory, option);
   const [receipt, caseBytes, workerBytes, resultBytes] = await Promise.all([
     readBoundedFile(join(folder, "evidence.json"), EVIDENCE_BYTES_LIMIT),
     readBoundedFile(join(folder, "case.json"), CASE_BYTES_LIMIT),

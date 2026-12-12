@@ -34,3 +34,28 @@ for option in baseline west center east; do
 done
 node benchmarks/anuga/evaluate-drainage-options.mjs compare "$evidence"
 ```
+
+## Bounded refinement extension
+
+The registered extension keeps the 120 mm uniform storm, original four
+candidates, eight-metre presentation grid, depth threshold and fixed probe.
+ANUGA runs at refinements 1, 2 and 4. The archived refinement-2 worker
+receipts may be reused while available. The original verifier replays their
+inputs and checks the exact bytes and metrics. Missing archives require a
+fresh run. A corrupt retrieved artifact fails verification.
+
+The CI matrix permits at most six simultaneous runners. The initial batch
+has eight new simulations if the four refinement-2 artifacts remain
+available, with a 48-minute process limit per simulation. The prior
+refinement-2 cases each took a few minutes on Linux. The finer mesh has
+four times as many triangles as refinement 2 and may take substantially
+longer. The collection preserves per-case receipts and solver logs.
+
+The comparison publishes each exact frontier, objective deltas from the
+matched baseline, mesh spreads for the raw objectives and each pair's
+signed differences across refinements. Observed mesh spreads measure
+sensitivity across these runs. They do not establish a statistical
+uncertainty interval or a physical indifference threshold. Report the
+ordering changes and near ties before broadening the storm set. The
+experiment uses the existing cell-capacity sinks and supports no claim
+of general mesh convergence.
