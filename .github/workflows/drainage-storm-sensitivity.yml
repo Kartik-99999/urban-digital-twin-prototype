@@ -69,11 +69,22 @@ jobs:
           run-id: '48966424161'
           name: scientific-pilot-baseline-150mm-3h-uniform
           path: ${{ runner.temp }}/pilot-archive
+      - name: Retrieve the corresponding packet from the first completed storm matrix
+        id: storm_archive
+        if: steps.uniform_archive.outcome != 'success' && steps.mesh_archive.outcome != 'success' && steps.pilot_archive.outcome != 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48996068843'
+          name: storm-${{ matrix.storm }}-${{ matrix.option }}
+          path: ${{ runner.temp }}/storm-archive
       - name: Reverify matching results or solve on the pinned offline runtime
         env:
           UNIFORM_ARCHIVE: ${{ steps.uniform_archive.outcome }}
           MESH_ARCHIVE: ${{ steps.mesh_archive.outcome }}
           PILOT_ARCHIVE: ${{ steps.pilot_archive.outcome }}
+          STORM_ARCHIVE: ${{ steps.storm_archive.outcome }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/drainage-storm"
@@ -86,6 +97,8 @@ jobs:
             node "$study" reuse "$STORM" "$OPTION" "$RUNNER_TEMP/mesh-archive" "$evidence"
           elif [[ "$PILOT_ARCHIVE" == success ]]; then
             node "$study" reuse "$STORM" "$OPTION" "$RUNNER_TEMP/pilot-archive" "$evidence"
+          elif [[ "$STORM_ARCHIVE" == success ]]; then
+            node "$study" replay "$STORM" "$OPTION" "$RUNNER_TEMP/storm-archive" "$evidence"
           else
             python -m venv "$RUNNER_TEMP/drainage-storm-env"
             python="$RUNNER_TEMP/drainage-storm-env/bin/python"

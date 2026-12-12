@@ -119,3 +119,26 @@ The last command independently verifies the saved runs and writes
 ```sh
 node benchmarks/anuga/drainage-storm-study.mjs compare "$evidence"
 ```
+
+### 12 December 2026 findings
+
+The first hosted matrix verified seven fresh solves and five matching archived
+runs. These are East minus Center at the final 10,800 s frame.
+
+| Storm | Exact frontier | Surface storage (m³) | Area at 0.05 m (m²) | Fixed-probe depth (mm) |
+|---|---|---:|---:|---:|
+| 120 mm uniform | East | −0.0677 | 0 | −1.03 |
+| 150 mm uniform | East | −0.2749 | −64 | −0.02 |
+| 120 mm early burst | Center | +7.4345 | 0 | +0.47 |
+
+All three dry-start forcings use the same mesh. The 120 mm storms differ
+only in how rain is distributed over time. That change reverses the exact
+East–Center ordering of storage and the fixed probe. The roughly 18 m³
+within-option spread in the separate 120 mm uniform mesh study exceeds even
+the 7.43 m³ early-burst contrast. The early-burst ordering has only been
+checked at refinement 2 and has no mesh-based uncertainty estimate.
+
+Subsequent audits may independently reverify each archived packet from the
+first storm matrix before reusing its inputs and results. The receipt keeps
+the original execution source. Missing archives fall back to a fresh solve.
+[First completed comparison and numerical receipts](https://github.com/Kartik-99999/urban-digital-twin-prototype/actions/runs/48996068843/artifacts/16626291868)

@@ -128,8 +128,8 @@ async function reuse(stormId, option, archive, folder) {
   process.stdout.write(json(verified));
 }
 
-async function readScenario(root, stormId, option) {
-  const folder = join(root, "storm-" + stormId + "-" + option);
+async function readScenario(folder, stormId, option) {
+  registeredCase(stormId, option);
   const receipt = JSON.parse(await readStudyBytes(join(folder, "evidence.json"), STUDY_CASE_LIMIT));
   if (receipt.source === "on-demand") {
     requireEvidence(stormId === "uniform-120", "Prior worker archive is registered only for the 120 mm uniform storm.");
@@ -143,6 +143,17 @@ async function readScenario(root, stormId, option) {
   requireRuntime(verified.solver);
   if (receipt.source === PREVIOUS_PILOT_SOURCE) await comparePinnedPilot(folder);
   return { stormId, ...verified };
+}
+
+async function replay(stormId, option, archive, folder) {
+  const verified = await readScenario(archive, stormId, option);
+  const files = [["case.json", STUDY_CASE_LIMIT], ["result.json", MAX_SOLVER_RESULT_BYTES],
+    ["evidence.json", STUDY_CASE_LIMIT]];
+  files.push(verified.source === PREVIOUS_R2_SOURCE
+    ? ["worker-case.json", STUDY_CASE_LIMIT] : ["report.json", STUDY_REPORT_LIMIT]);
+  await mkdir(folder, { recursive: true });
+  await copyPacket(folder, archive, files);
+  process.stdout.write(json(verified));
 }
 
 function caseMetrics(row, baseline) {
@@ -224,7 +235,9 @@ export function analyzeStormSensitivity(results) {
 async function compare(root) {
   const runs = [];
   for (const stormId of Object.keys(STORMS)) {
-    for (const option of DRAINAGE_OPTIONS) runs.push(await readScenario(root, stormId, option));
+    for (const option of DRAINAGE_OPTIONS) {
+      runs.push(await readScenario(join(root, `storm-${stormId}-${option}`), stormId, option));
+    }
   }
   const comparison = json(analyzeStormSensitivity(runs));
   await writeFile(join(root, "storm-comparison.json"), comparison, { flag: "wx" });
@@ -235,6 +248,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [command, ...args] = process.argv.slice(2);
   if (command === "run" && args.length === 3) await run(args[0], args[1], resolve(args[2]));
   else if (command === "reuse" && args.length === 4) await reuse(args[0], args[1], resolve(args[2]), resolve(args[3]));
+  else if (command === "replay" && args.length === 4) await replay(args[0], args[1], resolve(args[2]), resolve(args[3]));
   else if (command === "compare" && args.length === 1) await compare(resolve(args[0]));
-  else throw new Error("Use run STORM OPTION DIRECTORY, reuse STORM OPTION ARCHIVE DIRECTORY, or compare ROOT.");
+  else throw new Error("Use run STORM OPTION DIRECTORY, reuse or replay STORM OPTION ARCHIVE DIRECTORY, or compare ROOT.");
 }
