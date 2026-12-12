@@ -117,7 +117,8 @@ jobs:
           assert result["caseFileSha256"] == "sha256:" + hashlib.sha256(case_bytes).hexdigest()
           (directory / "worker-case.json").write_bytes(case_bytes)
           PY
-          (cd e2e && URBAN_TWIN_LIVE_SOLVER_TEST=1 npx --no-install playwright test solver.spec.mjs --grep 'genuine local 120 mm')
+          (cd e2e && URBAN_TWIN_LIVE_SOLVER_TEST=1 npx --no-install playwright test solver.spec.mjs \
+            --grep 'genuine local 120 mm|a blocked-inlet storm')
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

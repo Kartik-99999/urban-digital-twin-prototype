@@ -204,7 +204,7 @@ function paintImportedGeometry(context, geometry, project, style, baseHeightM = 
   }
 }
 
-function createBuildingFootprints() {
+export function createBuildingFootprints() {
   const palette = ["#526c62", "#60766c", "#7c8072", "#59665f"];
   const result = [];
   for (let row = 0; row < 6; row += 1) {

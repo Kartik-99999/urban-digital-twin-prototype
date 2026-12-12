@@ -1,0 +1,104 @@
+name: Bounded synthetic drainage evaluation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/drainage-evaluation.yml'
+      - 'benchmarks/anuga/evaluate-drainage-options.mjs'
+      - 'tests/drainage-option-evaluation.test.mjs'
+      - 'benchmarks/anuga/pilot_surface.py'
+      - 'benchmarks/locks/anuga-linux-x86_64-py312.txt'
+      - 'services/solver/**'
+      - 'src/drainage-comparison.js'
+      - 'src/solver-results.js'
+      - 'src/pilot-solver-cases.js'
+      - 'src/drainage-plan.js'
+      - 'src/model.js'
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  solve:
+    name: ANUGA drainage option ${{ matrix.option }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        option: [baseline, west, center, east]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      DRAINAGE_OPTION: ${{ matrix.option }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Install and verify the pinned ANUGA environment
+        run: |
+          mkdir -p "$RUNNER_TEMP/drainage"
+          python -m venv "$RUNNER_TEMP/option-env"
+          "$RUNNER_TEMP/option-env/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt 2>&1 | tee "$RUNNER_TEMP/drainage/install.log"
+          "$RUNNER_TEMP/option-env/bin/python" -m pip check
+          "$RUNNER_TEMP/option-env/bin/python" -m pip freeze --all > "$RUNNER_TEMP/drainage/packages.txt"
+      - name: Run and verify the option in a fresh local service
+        run: |
+          "$RUNNER_TEMP/option-env/bin/python" -m services.solver.server \
+            --origin http://127.0.0.1:4179 --port 8787 --cache-dir "$RUNNER_TEMP/option-cache" \
+            > "$RUNNER_TEMP/drainage/service.log" 2>&1 &
+          solver_pid=$!
+          trap 'kill "$solver_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --quiet --output /dev/null --max-time 1 http://127.0.0.1:8787/; then break; fi
+            kill -0 "$solver_pid"
+            sleep 1
+          done
+          PATH="$RUNNER_TEMP/option-env/bin:$PATH" node benchmarks/anuga/evaluate-drainage-options.mjs \
+            solve "$DRAINAGE_OPTION" "$RUNNER_TEMP/drainage"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ matrix.option }}
+          path: ${{ runner.temp }}/drainage/
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    name: Compare the four verified options
+    needs: solve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: ${{ runner.temp }}/options
+      - name: Revalidate result bytes and evaluate the declared objectives
+        run: node benchmarks/anuga/evaluate-drainage-options.mjs compare "$RUNNER_TEMP/options"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: drainage-comparison
+          path: ${{ runner.temp }}/options/comparison.json
+          if-no-files-found: error
+          retention-days: 14

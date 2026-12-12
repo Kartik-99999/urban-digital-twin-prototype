@@ -205,6 +205,10 @@ body.is-sourced-terrain .bottom-dock { display: none; }
 .producer-badge, .step-readout { white-space: nowrap; }
 .solver-comparison { overflow-x: auto; }
 .solver-comparison td { white-space: nowrap; }
+#reportDrainageComparison { display: grid; gap: 7px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(226,240,225,.12); }
+#reportDrainageComparison h3 { margin: 0; color: #d9e2d8; font-size: 11px; }
+.comparison-run-details, .comparison-inlet-changes { margin: 0; color: #d6ddd4; font: 9px/1.4 var(--mono); overflow-wrap: anywhere; }
+.comparison-run-details { list-style: none; padding: 0; }
 .report-consequences { display: grid; gap: 9px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(226,240,225,.12); }
 .consequence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 7px; }
 .consequence-card { display: grid; gap: 6px; padding: 9px; border: 1px solid rgba(226,240,225,.12); background: rgba(7,13,12,.32); }
