@@ -112,7 +112,7 @@ test("run a storm, change drainage, follow evidence and replay the exported bran
     await replay.locator("#bundleFile").setInputFiles({ name: download.suggestedFilename(),
       mimeType: "application/json", buffer: await readFile(file) });
     await expect(replay.locator("#historyStatus")).toContainText("replay-checked");
-    await replay.locator(".history-load").click();
+    await replay.locator("#historyList").getByRole("button", { name: "Load", exact: true }).click();
     await expect(replay.locator("#historyDialog")).toBeHidden();
     await expect(replay.locator("#clockReadout")).toHaveText("03:00");
     await expect(replay.locator("#runIdentifier")).toContainText(reportId.slice(-8).toUpperCase());
