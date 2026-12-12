@@ -1340,3 +1340,16 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   The hosted software probe uses 32 matched frames
   for each of the four views and retains every edit and resource cleanup
   assertion. The default native benchmark still samples 120 frames per view.
+
+## 12 December 2026 — Synthetic infiltration capacity experiment
+
+- Registered a 256 m² four-cell synthetic infiltration alternative with a
+  versioned adapter, immutable original case and separate physics keys for
+  the paired cases. A dedicated workflow generates and verifies fresh ANUGA
+  results against each case and binds the runner reports to those results.
+  [Experiment protocol](ANUGA_PERMEABILITY_EXPERIMENT.md)
+- All 310 Node tests, 18 live-solver Python unit tests, four analytical
+  benchmark suites and both original case and catalogue integrity checks
+  passed locally. The local interchange fixture exercises the collector and
+  independently checks synthetic accounting. Fresh ANUGA execution awaits
+  hosted evidence.

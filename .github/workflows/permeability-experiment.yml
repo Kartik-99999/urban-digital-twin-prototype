@@ -1,0 +1,75 @@
+name: Synthetic infiltration capacity experiment
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/permeability-experiment.yml'
+      - 'benchmarks/anuga/permeability-study.mjs'
+      - 'benchmarks/anuga/pilot_surface.py'
+      - 'benchmarks/locks/anuga-linux-x86_64-py312.txt'
+      - 'services/solver/case_validation.py'
+      - 'services/solver/jobs.py'
+      - 'src/model.js'
+      - 'src/scenario.js'
+      - 'src/pilot-solver-cases.js'
+      - 'src/solver-cases.js'
+      - 'src/solver-results.js'
+      - 'tests/permeability-study.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  permeability:
+    name: Verify a paired synthetic infiltration intervention with ANUGA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - name: Generate the exact registered patch and set up the pinned solver
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/permeability"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/commit.txt"
+          node --test tests/permeability-study.test.mjs
+          node benchmarks/anuga/permeability-study.mjs prepare "$evidence"
+          python -m venv "$RUNNER_TEMP/permeability-env"
+          solver_python="$RUNNER_TEMP/permeability-env/bin/python"
+          "$solver_python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt \
+            2>&1 | tee "$evidence/install.log"
+          "$solver_python" -m pip check
+          "$solver_python" -m pip freeze --all > "$evidence/packages.txt"
+      - name: Solve both cases and independently verify the encoded output
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/permeability"
+          solver_python="$RUNNER_TEMP/permeability-env/bin/python"
+          node benchmarks/anuga/permeability-study.mjs check-inputs "$evidence"
+          for case_name in original proposal; do
+            timeout --kill-after=10s 6m "$solver_python" benchmarks/anuga/pilot_surface.py "$evidence/$case_name-case.json" \
+              "$evidence/$case_name-report.json" --refinement 2 --result "$evidence/$case_name-result.json" \
+              2>&1 | tee "$evidence/$case_name.log"
+          done
+          ANUGA_PYTHON="$solver_python" node benchmarks/anuga/permeability-study.mjs compare "$evidence"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: synthetic-permeability-comparison
+          path: ${{ runner.temp }}/permeability/
+          if-no-files-found: error
+          retention-days: 14
