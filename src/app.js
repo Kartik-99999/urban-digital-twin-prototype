@@ -87,6 +87,7 @@ let solverRequest = null;
 let solverCatalogError = "";
 let solverCatalogPromise = null;
 const verifiedSolverResults = new Map();
+const roadExposureUI = initializeRoadExposureUI($("#reportRoadExposure"));
 
 // A failed catalogue load is retried on the next run instead of for the whole session.
 function solverCatalog() {
@@ -2162,7 +2163,6 @@ scene = new MapScene({
 });
 terrainContextUi = initializeTerrainContext(scene, $("#terrainPanel"), updateTerrainPresentation);
 futureEditor = initializeVisualEditUI($("#futurePanel"), { scene, downloadText });
-const roadExposureUI = initializeRoadExposureUI($("#reportRoadExposure"));
 if (new URLSearchParams(location.search).get("renderMetrics") === "1") {
   // Read-only diagnostics for browser verification; exposes no mutable scene state.
   window.__urbanTwinFlowTracers = () => Object.freeze(scene.flowTracerStatus());
