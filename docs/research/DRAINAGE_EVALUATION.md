@@ -44,6 +44,12 @@ receipts may be reused while available. The original verifier replays their
 inputs and checks the exact bytes and metrics. Missing archives require a
 fresh run. A corrupt retrieved artifact fails verification.
 
+The offline verifier recomputes every timed volume ledger, checks encoded
+field storage, and requires matching Python and NumPy releases across the
+study. A later workflow can audit archived raw results from the initial
+matrix without repeating the expensive simulations. The loopback service
+continues to accept verification for its original refinement only.
+
 The CI matrix permits at most six simultaneous runners. The initial batch
 has eight new simulations if the four refinement-2 artifacts remain
 available, with a 48-minute process limit per simulation. The prior

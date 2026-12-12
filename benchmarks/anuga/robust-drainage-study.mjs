@@ -50,6 +50,22 @@ function checkInput(raw, expected) {
     "The saved case differs from the fixed storm, candidate, or synthetic grid.");
 }
 
+function verifyAccounting(inputBytes, resultBytes, refinement) {
+  const program = [
+    "import sys",
+    "from services.solver.case_validation import PilotCaseValidator",
+    "from services.solver.jobs import verify_result",
+    "case_bytes, result = sys.stdin.buffer.read().split(bytes(1), 1)",
+    "case = PilotCaseValidator().validate(case_bytes)",
+    "verify_result(result, case, case_bytes, expected_refinement=int(sys.argv[1]))",
+  ].join("\n");
+  const output = spawnSync(process.env.ANUGA_PYTHON || "python3", ["-c", program, String(refinement)], {
+    cwd: ROOT, input: Buffer.concat([inputBytes, Buffer.from([0]), resultBytes]), timeout: 20_000, maxBuffer: 32_768,
+  });
+  requireEvidence(output.status === 0,
+    "Independent solver accounting verification failed. " + (output.error?.message ?? output.stderr?.toString().trim() ?? ""));
+}
+
 async function inspectOffline(folder, option, refinement, receipt = null) {
   const { input, cells, browserRecord, intervention } = await buildDrainageAlternative(option);
   const [inputBytes, reportBytes, resultBytes] = await Promise.all([
@@ -58,6 +74,7 @@ async function inspectOffline(folder, option, refinement, receipt = null) {
     bytes(join(folder, "result.json"), MAX_SOLVER_RESULT_BYTES),
   ]);
   checkInput(inputBytes, input);
+  verifyAccounting(inputBytes, resultBytes, refinement);
   const report = JSON.parse(reportBytes);
   const entry = {
     caseId: input.caseId, title: input.title, solverCaseKey: input.solverCaseKey,
@@ -153,6 +170,20 @@ async function recorded(root, option, refinement) {
   };
 }
 
+async function audit(option, refinement, archiveRoot, folder) {
+  checkCase(option, refinement);
+  const verified = await recorded(archiveRoot, option, refinement);
+  const archive = join(archiveRoot, "r" + refinement + "-" + option);
+  const names = verified.source === "verified-prior-r2"
+    ? [["worker-case.json", CASE_LIMIT], ["reused.json", CASE_LIMIT]] : [["report.json", REPORT_LIMIT]];
+  await mkdir(folder, { recursive: true });
+  for (const [name, limit] of [...names, ["case.json", CASE_LIMIT],
+    ["evidence.json", CASE_LIMIT], ["result.json", MAX_SOLVER_RESULT_BYTES]]) {
+    await writeFile(join(folder, name), await bytes(join(archive, name), limit), { flag: "wx" });
+  }
+  process.stdout.write(json(verified));
+}
+
 /** Report the exact frontiers and observed ranges. A three-mesh spread is descriptive evidence. */
 export function analyzeMeshSensitivity(runs) {
   requireEvidence(Array.isArray(runs) && runs.length === CASE_COUNT, "All twelve validated option/mesh pairs are required.");
@@ -164,6 +195,11 @@ export function analyzeMeshSensitivity(runs) {
   requireEvidence(new Set(runs.map(({ resultSha256 }) => resultSha256)).size === CASE_COUNT
       && new Set(runs.map(({ gridFingerprint }) => gridFingerprint)).size === 1,
     "A verified result must belong to one unique option and resolution on the declared grid.");
+  for (const version of ["pythonVersion", "numpyVersion"]) {
+    requireEvidence(runs.every(({ solver }) => typeof solver?.[version] === "string")
+      && new Set(runs.map(({ solver }) => solver[version])).size === 1,
+    "Runtime versions differ across the study. " + version);
+  }
   const meshes = REFINEMENTS.map((refinement) => {
     const candidates = OPTIONS.map((option) => {
       const matches = runs.filter((entry) => entry.refinement === refinement && entry.option === option);
@@ -231,6 +267,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [command, ...args] = process.argv.slice(2);
   if (command === "run" && args.length === 3) await run(args[0], Number(args[1]), resolve(args[2]));
   else if (command === "reuse" && args.length === 3) await reuse(args[0], resolve(args[1]), resolve(args[2]));
+  else if (command === "audit" && args.length === 4) await audit(args[0], Number(args[1]), resolve(args[2]), resolve(args[3]));
   else if (command === "compare" && args.length === 1) await compare(resolve(args[0]));
   else throw new Error("Use run OPTION REFINEMENT DIRECTORY, reuse OPTION ARCHIVE_ROOT DIRECTORY, or compare ROOT.");
 }

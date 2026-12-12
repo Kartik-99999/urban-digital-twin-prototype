@@ -10,6 +10,7 @@ function inputs() {
     const order = option === "east" && refinement === 4 ? 1 : index;
     return {
       option, refinement, caseKey: key(option), resultSha256: key(option + refinement), gridFingerprint: key("grid"),
+      solver: { pythonVersion: "3.12.14", numpyVersion: "2.5.5" },
       metrics: {
         finalStorageM3: 100 - order, finalInundatedAreaM2: 128 - order,
         finalProbeDepthM: 0.08 - order * 0.001,
@@ -41,4 +42,7 @@ test("the study rejects missing, mismatched and reused case or result identities
   const inconsistent = inputs();
   inconsistent[9].gridFingerprint = key("other grid");
   assert.throws(() => analyzeMeshSensitivity(inconsistent), /declared grid/);
+  const runtimeDrift = inputs();
+  runtimeDrift[9].solver.numpyVersion = "2.5.4";
+  assert.throws(() => analyzeMeshSensitivity(runtimeDrift), /Runtime versions differ/);
 });

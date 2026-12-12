@@ -39,8 +39,17 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: '3.12.14'
+      - name: Retrieve raw results from the initial candidate matrix
+        id: retrieve_mesh
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48966424184'
+          name: r${{ matrix.refinement }}-${{ matrix.option }}
+          path: ${{ runner.temp }}/mesh-archive/r${{ matrix.refinement }}-${{ matrix.option }}
       - name: Retrieve prior verified refinement-2 inputs and results
-        if: matrix.refinement == 2
+        if: matrix.refinement == 2 && steps.retrieve_mesh.outcome != 'success'
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -54,7 +63,9 @@ jobs:
           evidence="$RUNNER_TEMP/drainage-refinement"
           mkdir -p "$evidence"
           git rev-parse HEAD > "$evidence/commit.txt"
-          if [[ "$REFINEMENT" == 2 && -f "$RUNNER_TEMP/previous/$OPTION/evidence.json" ]]; then
+          if [[ -f "$RUNNER_TEMP/mesh-archive/r$REFINEMENT-$OPTION/evidence.json" ]]; then
+            node benchmarks/anuga/robust-drainage-study.mjs audit "$OPTION" "$REFINEMENT" "$RUNNER_TEMP/mesh-archive" "$evidence"
+          elif [[ "$REFINEMENT" == 2 && -f "$RUNNER_TEMP/previous/$OPTION/evidence.json" ]]; then
             node benchmarks/anuga/robust-drainage-study.mjs reuse "$OPTION" "$RUNNER_TEMP/previous" "$evidence"
           else
             python -m venv "$RUNNER_TEMP/drainage-refinement-env"
