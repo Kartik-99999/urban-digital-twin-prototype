@@ -1,0 +1,64 @@
+name: Isolated fixed-footprint inlet experiment
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/fixed-footprint-inlets.yml'
+      - 'benchmarks/anuga/fixed_footprint_inlet.py'
+      - 'benchmarks/anuga/verify_inlet_exchange.py'
+      - 'benchmarks/locks/anuga-linux-x86_64-py312.txt'
+      - 'tests/test_fixed_footprint_inlet.py'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify-inlet:
+    name: Verify reduced inlet equations and three ANUGA meshes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - name: Verify standard-library exchange and record the reviewed protocol
+        run: |
+          evidence="$RUNNER_TEMP/fixed-footprint-inlets"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/commit.txt"
+          sha256sum docs/research/INLET_EXCHANGE_EXPERIMENT.md benchmarks/anuga/fixed_footprint_inlet.py \
+            benchmarks/anuga/verify_inlet_exchange.py benchmarks/locks/anuga-linux-x86_64-py312.txt > "$evidence/inputs.sha256"
+          python -m unittest discover -s tests -p 'test_fixed_footprint_inlet.py' -v 2>&1 | tee "$evidence/tests.log"
+          python -m benchmarks.anuga.verify_inlet_exchange | tee "$evidence/reduced.json"
+      - name: Install the existing pinned ANUGA environment
+        run: |
+          evidence="$RUNNER_TEMP/fixed-footprint-inlets"
+          python -m venv "$RUNNER_TEMP/fixed-footprint-inlet-env"
+          "$RUNNER_TEMP/fixed-footprint-inlet-env/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt 2>&1 | tee "$evidence/install.log"
+          "$RUNNER_TEMP/fixed-footprint-inlet-env/bin/python" -m pip check
+          "$RUNNER_TEMP/fixed-footprint-inlet-env/bin/python" -m pip freeze --all > "$evidence/packages.txt"
+      - name: Solve fixed-support spatial controls, refinements, and repeat
+        run: |
+          evidence="$RUNNER_TEMP/fixed-footprint-inlets"
+          "$RUNNER_TEMP/fixed-footprint-inlet-env/bin/python" -m benchmarks.anuga.verify_inlet_exchange --anuga \
+            2> "$evidence/spatial.log" | tee "$evidence/spatial.json"
+          sha256sum "$evidence/reduced.json" "$evidence/spatial.json" > "$evidence/outputs.sha256"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scientific-fixed-footprint-inlets
+          path: ${{ runner.temp }}/fixed-footprint-inlets/
+          if-no-files-found: error
+          retention-days: 14
