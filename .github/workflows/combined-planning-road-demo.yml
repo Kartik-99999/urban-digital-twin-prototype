@@ -1,0 +1,61 @@
+name: Combined planning and road demonstration
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/combined-planning-road-demo.yml'
+      - 'e2e/planning-road.demo.mjs'
+      - 'e2e/playwright.planning-road.config.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  walkthrough:
+    name: Verify the planning and road reports on one recorded tree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PLANNING_HEAD: b288ec879425741dfa79dd9e54af98dd685dee3d
+      ROAD_HEAD: 14ed13a3eb71a829cabeff21688eec546d3243b3
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Rehearse both reviewed feature heads in the temporary checkout
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-planning"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/verification-head.txt"
+          git cat-file -e "$PLANNING_HEAD^{commit}"
+          git cat-file -e "$ROAD_HEAD^{commit}"
+          git -c user.name="GitHub Actions" -c user.email="actions@github.com" -c commit.gpgsign=false \
+            merge --no-ff -m "Rehearse the reviewed planning and road reports" "$PLANNING_HEAD" "$ROAD_HEAD"
+          git merge-base --is-ancestor "$PLANNING_HEAD" HEAD
+          git merge-base --is-ancestor "$ROAD_HEAD" HEAD
+          git log -1 --format='%H %T %P' > "$evidence/tested-tree.txt"
+          npm test > "$evidence/node-tests.log"
+          node scripts/export-pilot-solver-cases.mjs --check
+          node scripts/build-solver-catalog.mjs --check
+      - name: Record the verified precomputed planning and road journey
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+          npx --no-install playwright test --config=playwright.planning-road.config.mjs --reporter=list
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: combined-planning-road-walkthrough
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/combined-planning/
+          retention-days: 14
+          if-no-files-found: error
