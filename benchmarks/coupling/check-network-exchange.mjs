@@ -7,7 +7,9 @@ import { reconcileCoupledRun } from "../../src/coupling-ledger.js";
 
 const duration = 40;
 const capacity = 0.008;
+const secondsPerHour = 3600;
 const handoffTolerance = 1e-8;
+const surchargeTimeToleranceSeconds = 1e-8;
 const networkTolerance = 0.1;
 const sensitivityTolerance = 0.12;
 const sourceCommit = "df786253eccdc678e888e333cb9447fadd7b529c";
@@ -49,6 +51,23 @@ function dryControl(samples, exchangeAndOutfall) {
     && Math.max(...exchangeAndOutfall.map(Math.abs)) <= handoffTolerance;
 }
 
+function requestedVolume(sample, stride, blocked) {
+  if (blocked) return 0;
+  // The fixture has a flat bed at datum zero and no request smoothing.
+  const headDifference = sample.chamberHeadM - sample.surfaceHeadM;
+  const orificeFactor = 0.67 * 0.05;
+  const gravityTwice = 2 * 9.81;
+  const deadbandM = 0.001;
+  if (headDifference > deadbandM) return -orificeFactor * Math.sqrt(gravityTwice * headDifference) * stride;
+  let capture = 0;
+  if (sample.chamberHeadM < 0 && sample.surfaceHeadM > deadbandM) {
+    capture = 0.67 * 0.10 * sample.surfaceHeadM * Math.sqrt(gravityTwice * sample.surfaceHeadM);
+  } else if (sample.chamberHeadM >= 0 && headDifference < -deadbandM) {
+    capture = orificeFactor * Math.sqrt(-gravityTwice * headDifference);
+  }
+  return Math.min(capture * stride, capacity * stride, sample.surfaceStorageM3);
+}
+
 export function verifyNetworkExchange(id, run) {
   if (!Object.hasOwn(specs, id)) throw new Error("Unknown network fixture");
   const [surface, depth, external, stride, routing, blocked, profile] = specs[id];
@@ -68,9 +87,12 @@ export function verifyNetworkExchange(id, run) {
   const end = samples.at(-1);
   const steps = [];
   let maxHandoffErrorM3 = 0;
+  let maxRequestedErrorM3 = 0;
+  let measuredReturnDuringReverseRequestM3 = 0;
   let highestRequestedCaptureM3s = 0;
   let bounded = true;
   let boundariesMonotone = true;
+  let validSurchargeClock = Math.abs(start.junctionSurchargeDuration * secondsPerHour) <= surchargeTimeToleranceSeconds;
   for (let i = 1; i < samples.length; i++) {
     const before = samples[i - 1];
     const after = samples[i];
@@ -81,10 +103,15 @@ export function verifyNetworkExchange(id, run) {
     const flood = after.cumulativeJunctionFloodingM3 - before.cumulativeJunctionFloodingM3;
     const externalIn = after.cumulativeExternalNetworkInflowM3 - before.cumulativeExternalNetworkInflowM3;
     const surfaceBoundary = after.cumulativeSurfaceBoundaryM3 - before.cumulativeSurfaceBoundaryM3;
+    const surchargeSeconds = (after.junctionSurchargeDuration - before.junctionSurchargeDuration) * secondsPerHour;
     maxHandoffErrorM3 = Math.max(maxHandoffErrorM3, Math.abs(applied + gain));
+    maxRequestedErrorM3 = Math.max(maxRequestedErrorM3, Math.abs(requested - requestedVolume(before, stride, blocked)));
+    if (requested < -handoffTolerance) measuredReturnDuringReverseRequestM3 += Math.max(0, -gain);
     highestRequestedCaptureM3s = Math.max(highestRequestedCaptureM3s, requested / stride);
     bounded &&= Math.max(gain, requested) <= Math.min(before.surfaceStorageM3, capacity * stride) + handoffTolerance;
     boundariesMonotone &&= Math.min(externalIn, flood, outfall) >= -handoffTolerance;
+    validSurchargeClock &&= surchargeSeconds >= -surchargeTimeToleranceSeconds &&
+      surchargeSeconds <= stride + surchargeTimeToleranceSeconds;
     steps.push({
       time: { startSeconds: before.surfaceTimeS, endSeconds: after.surfaceTimeS },
       surface: {
@@ -108,6 +135,7 @@ export function verifyNetworkExchange(id, run) {
   const outfall = end.cumulativeOutfallM3 - start.cumulativeOutfallM3;
   const overflow = end.cumulativeJunctionFloodingM3 - start.cumulativeJunctionFloodingM3;
   const externalIn = end.cumulativeExternalNetworkInflowM3 - start.cumulativeExternalNetworkInflowM3;
+  const nativeJunctionSurchargeDurationSeconds = end.junctionSurchargeDuration * secondsPerHour;
   const peakOutletFlowM3s = Math.max(...samples.map(s => s.outletFlowM3s));
   const { surfaceToNetworkM3, networkToSurfaceM3 } = ledger.totals;
   const instantForward = highestRequestedCaptureM3s >= capacity - handoffTolerance;
@@ -117,7 +145,7 @@ export function verifyNetworkExchange(id, run) {
       ? Math.max(surfaceToNetworkM3, networkToSurfaceM3) <= handoffTolerance && outfall > 0.001
       : id.startsWith("capture")
         ? surfaceToNetworkM3 > 0.05 && networkToSurfaceM3 <= handoffTolerance && outfall > 0.001 && instantForward
-        : networkToSurfaceM3 > 0.05 && end.junctionSurchargeDuration > 0 &&
+        : measuredReturnDuringReverseRequestM3 > 0.05 && nativeJunctionSurchargeDurationSeconds > 0 &&
           overflow > 0.001 && outfall > 0.001;
   const checks = {
     startsWithDeclaredWater: Math.abs(start.surfaceStorageM3 - 16 * surface) <= handoffTolerance &&
@@ -129,6 +157,9 @@ export function verifyNetworkExchange(id, run) {
     surfaceLedger: maxSurfaceErrorM3 <= handoffTolerance,
     networkAndCombinedLedgers: ledger.passed,
     boundedTransfers: bounded,
+    requestedExchangeMatchesHeads: maxRequestedErrorM3 <= handoffTolerance,
+    nativeSurchargeClock: validSurchargeClock &&
+      nativeJunctionSurchargeDurationSeconds <= duration + surchargeTimeToleranceSeconds,
     independentBoundaryAccounting: boundariesMonotone &&
       Math.abs(externalIn - external * duration) <= external * routing + handoffTolerance,
     observedCase,
@@ -154,9 +185,11 @@ export function verifyNetworkExchange(id, run) {
     uncoupledJunctionOverflowM3: overflow,
     externalNetworkInflowM3: externalIn,
     peakJunctionHeadM: Math.max(...samples.map(s => s.junctionHeadM)),
-    nativeJunctionSurchargeDuration: end.junctionSurchargeDuration,
+    nativeJunctionSurchargeDurationSeconds,
     peakOutletFlowM3s,
     maxHandoffErrorM3,
+    maxRequestedErrorM3,
+    measuredReturnDuringReverseRequestM3,
     maxSurfaceErrorM3,
     postedRoutingContinuityErrorPercent: run.nativeRoutingContinuityErrorPercent,
     residualsM3: residuals,
@@ -196,7 +229,7 @@ async function main(directory) {
   const report = {
     fixtureVersion: raw.fixtureVersion, inputSamplesSha256: signature(bytes),
     upstreamCommit: raw.upstreamCommit, platform: raw.platform, python: raw.python, packages: raw.packages,
-    tolerances: { handoffTolerance, networkTolerance, sensitivityTolerance },
+    tolerances: { handoffTolerance, networkTolerance, sensitivityTolerance, surchargeTimeToleranceSeconds },
     cases, sensitivity,
     passed: Object.values(cases).every(run => run.passed) && sensitivity.every(pair => pair.passed),
   };

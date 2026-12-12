@@ -70,8 +70,11 @@ than a pilot drainage producer.
   documented pipes. The native floor remains in the network ledger.
   The blocked case retains zero interface transfer while its pipe drains.
 - The stress case must show head-driven reverse exchange, positive native
-  inspection-junction surcharge duration and measurable overflow. Record
-  outfall discharge and both pipe flow series.
+  inspection-junction surcharge duration and measurable overflow. Independently
+  recalculate the requested aperture flow from each preceding pair of heads and
+  require measured surface return during reverse requests. Convert native
+  surcharge hours to seconds and require each cumulative increment to fit its
+  stride. Record outfall discharge and both pipe flow series.
 - Require synchronous clocks at every sample. Use separate surface, pipe
   network and combined water ledgers. Absolute tolerances are 1e-8 m³ on
   surface accounting and 0.1 m³ on each network and combined balance,
@@ -90,6 +93,8 @@ native solver's accepted lateral flow and node flood statistics. Interior
 pipe flows are reported separately and do not enter the external balance.
 [PySWMM node reference](https://pyswmm.github.io/pyswmm/reference/api/pyswmm.nodes.Node.html)
 [Pinned coupling implementation](https://github.com/stoiver/anuga_drainage/tree/df786253eccdc678e888e333cb9447fadd7b529c)
+[Pinned signed exchange law](https://github.com/stoiver/anuga_drainage/blob/df786253eccdc678e888e333cb9447fadd7b529c/src/anuga_drainage/coupling.py)
+[SWMM native surcharge statistics](https://github.com/pyswmm/Stormwater-Management-Model/blob/ebbce382c46876e701a3c47cb73684fdbe005e21/src/solver/stats.c#L842)
 
 ## Reproduce
 

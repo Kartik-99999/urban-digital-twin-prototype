@@ -5,20 +5,23 @@ import { verifyNetworkExchange } from "../benchmarks/coupling/check-network-exch
 // Manufactured states exercise the ledger verifier. Solver output is collected
 // independently by the pinned network fixture.
 function surchargeLedger() {
+  let requested = 0;
   const samples = Array.from({ length: 41 }, (_, i) => {
     const networkStorageM3 = 10.4 + i * (0.055 - 0.025 - 0.01 - 0.004);
-    return {
+    const sample = {
       surfaceTimeS: i, networkTimeS: i,
       surfaceStorageM3: 0.8 + i * 0.025,
       networkStorageM3,
       chamberStorageM3: networkStorageM3, junctionStorageM3: 0, linkStorageM3: 0,
       surfaceHeadM: (0.8 + i * 0.025) / 16, chamberHeadM: networkStorageM3 / 16 - 0.3,
       junctionHeadM: -0.202, feedFlowM3s: -0.02, outletFlowM3s: 0.004, outfallFlowM3s: 0.004,
-      cumulativeRequestedM3: -i * 0.025, cumulativeNetworkGainAtInletM3: -i * 0.025,
+      cumulativeRequestedM3: requested, cumulativeNetworkGainAtInletM3: -i * 0.025,
       cumulativeSurfaceGainAtInletM3: i * 0.025, cumulativeSurfaceBoundaryM3: 0,
       cumulativeExternalNetworkInflowM3: i * 0.055, cumulativeJunctionFloodingM3: i * 0.01,
-      junctionSurchargeDuration: i, cumulativeOutfallM3: i * 0.004,
+      junctionSurchargeDuration: i / 3600, cumulativeOutfallM3: i * 0.004,
     };
+    requested -= (0.67 * 0.05) * Math.sqrt(19.62 * (sample.chamberHeadM - sample.surfaceHeadM));
+    return sample;
   });
   return {
     engineVersion: "5.2.4", fixture: {
@@ -34,6 +37,8 @@ test("network ledger counts uncoupled flooding and outfall outside the surface e
   const accepted = verifyNetworkExchange("surcharge-1s", surchargeLedger());
   assert.equal(accepted.passed, true);
   assert.equal(accepted.networkToSurfaceM3, 1);
+  assert.equal(accepted.measuredReturnDuringReverseRequestM3, 1);
+  assert.equal(accepted.nativeJunctionSurchargeDurationSeconds, 40);
   assert.equal(accepted.uncoupledJunctionOverflowM3, 0.4);
   assert.equal(accepted.outfallM3, 0.16);
   assert.ok(Math.abs(accepted.residualsM3.combined) <= 1e-8);
@@ -64,6 +69,28 @@ test("wrong stride, settings, nonfinite states, and misaligned clocks are refuse
   changed.fixture.external_inflow_m3s = 0.05;
   assert.throws(() => verifyNetworkExchange("surcharge-1s", changed), /settings, clocks or sample data/);
   assert.throws(() => verifyNetworkExchange("constructor", surchargeLedger()), /Unknown network fixture/);
+});
+
+test("a balanced return requires a reverse request consistent with the preceding heads", () => {
+  const wrongHead = surchargeLedger();
+  for (const sample of wrongHead.samples) sample.chamberHeadM = sample.surfaceHeadM - 0.02;
+  assert.equal(verifyNetworkExchange("surcharge-1s", wrongHead).checks.requestedExchangeMatchesHeads, false);
+
+  const missingRequest = surchargeLedger();
+  for (const sample of missingRequest.samples) sample.cumulativeRequestedM3 = 0;
+  const missing = verifyNetworkExchange("surcharge-1s", missingRequest);
+  assert.equal(missing.checks.requestedExchangeMatchesHeads, false);
+  assert.equal(missing.checks.observedCase, false);
+});
+
+test("native surcharge duration cannot exceed elapsed time or run backwards", () => {
+  const impossible = surchargeLedger();
+  impossible.samples.at(-1).junctionSurchargeDuration = 1000;
+  assert.equal(verifyNetworkExchange("surcharge-1s", impossible).checks.nativeSurchargeClock, false);
+
+  const nonMonotone = surchargeLedger();
+  nonMonotone.samples[5].junctionSurchargeDuration = nonMonotone.samples[3].junctionSurchargeDuration;
+  assert.equal(verifyNetworkExchange("surcharge-1s", nonMonotone).checks.nativeSurchargeClock, false);
 });
 
 function dryLedger() {
