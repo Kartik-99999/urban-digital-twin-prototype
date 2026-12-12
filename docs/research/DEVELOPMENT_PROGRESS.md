@@ -1340,3 +1340,17 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   The hosted software probe uses 32 matched frames
   for each of the four views and retains every edit and resource cleanup
   assertion. The default native benchmark still samples 120 frames per view.
+
+## 12 December 2026 — Three-storm drainage protocol
+
+- Registered a second uniform storm at 150 mm and a 120 mm early-burst
+  storm for the four existing drainage options at refinement 2. The
+  original worker receipts and Linux pilot reproduction cover five of
+  the twelve cases. The workflow checks their identities and accounting
+  before reuse and caps each additional solve at 15 minutes.
+- The collector retains the raw verified metrics, exact frontiers,
+  matched baseline differences and rank reversals. Added local checks for
+  matched forcing and interventions, the exact 150 mm archival case
+  identity, tied ranks and rejection of inconsistent evidence. The
+  registered extension requires a successful hosted matrix for results.
+  [Experiment protocol](DRAINAGE_EVALUATION.md#bounded-storm-sensitivity-extension)

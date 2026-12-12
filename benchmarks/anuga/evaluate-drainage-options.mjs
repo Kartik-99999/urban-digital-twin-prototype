@@ -39,6 +39,8 @@ const EVIDENCE_BYTES_LIMIT = 16 * 1024;
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const SOLVER = Object.freeze({ solver: "ANUGA", solverVersion: "4.2.0", flowAlgorithm: "DE0", refinement: 2, triangles: 16384 });
 const OBJECTIVES = Object.freeze(["finalStorageM3", "finalInundatedAreaM2", "finalProbeDepthM"]);
+export const DRAINAGE_OPTIONS = Object.freeze(Object.keys(PLACEMENTS));
+export { OBJECTIVES as DRAINAGE_OBJECTIVES, PROBE as DRAINAGE_PROBE };
 const LIMITATIONS = Object.freeze([
   "Terrain, rainfall, infiltration, roughness and inlet placements are synthetic. The results do not forecast flooding in Chennai.",
   "An inlet extracts water from its containing 8 m cell up to the supplied capacity. The model has no pipe network, surcharge or outfall hydraulics.",
@@ -53,11 +55,17 @@ function requireEvidence(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-export async function buildDrainageAlternative(option) {
+export function buildDrainageAlternative(option) {
+  return buildDrainageStormAlternative(option, EVENT);
+}
+
+export async function buildDrainageStormAlternative(option, event) {
   requireEvidence(Object.hasOwn(PLACEMENTS, option), "Unknown drainage option.");
   const cells = createSyntheticGrid();
   const baseDrains = createSyntheticDrains(false);
-  const baseline = await runRainfallScenario({ scenarioName: "Synthetic 120 mm baseline", cells, drains: baseDrains, ...EVENT });
+  const baseline = await runRainfallScenario({
+    scenarioName: `Synthetic ${event.rainfallMm} mm baseline`, cells, drains: baseDrains, ...event,
+  });
   const baselineInput = await buildPilotSolverCase({ manifest: baseline.manifest, cells });
   const point = PLACEMENTS[option];
   if (!point) return { cells, browserRecord: baseline, input: baselineInput, intervention: null };
@@ -66,8 +74,8 @@ export async function buildDrainageAlternative(option) {
   const id = "custom-virtual-1";
   const plan = buildDrainagePlan({ baseDrains, customVirtualDrains: [{ id, x: eastM, y: northM, capacityM3s: CAPACITY_M3S }] });
   const browserRecord = await runRainfallScenario({
-    scenarioName: `Synthetic 120 mm event · ${option} inlet`, parentRunId: baseline.manifest.runId,
-    cells, drains: plan.drains, changes: plan.changes, ...EVENT,
+    scenarioName: `Synthetic ${event.rainfallMm} mm event · ${option} inlet`, parentRunId: baseline.manifest.runId,
+    cells, drains: plan.drains, changes: plan.changes, ...event,
   });
   return {
     cells, browserRecord,

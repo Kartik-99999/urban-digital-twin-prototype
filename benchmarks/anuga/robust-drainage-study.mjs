@@ -4,7 +4,8 @@ import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  buildDrainageAlternative, drainageParetoFrontier, readCompletedRun,
+  buildDrainageAlternative, drainageParetoFrontier, DRAINAGE_OBJECTIVES, DRAINAGE_OPTIONS, DRAINAGE_PROBE,
+  readCompletedRun,
 } from "./evaluate-drainage-options.mjs";
 import { canonicalJson } from "../../src/scenario.js";
 import { jsonEqualWithin } from "../../src/solver-cases.js";
@@ -14,10 +15,10 @@ import {
 } from "../../src/solver-results.js";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const OPTIONS = ["baseline", "west", "center", "east"];
+const OPTIONS = DRAINAGE_OPTIONS;
 const REFINEMENTS = [1, 2, 4];
-const OBJECTIVES = ["finalStorageM3", "finalInundatedAreaM2", "finalProbeDepthM"];
-const PROBE = { eastM: -4, northM: -76 };
+const OBJECTIVES = DRAINAGE_OBJECTIVES;
+const PROBE = DRAINAGE_PROBE;
 const LEDGER_TOLERANCE_M3 = 0.001;
 const CASE_LIMIT = 128 * 1024;
 const REPORT_LIMIT = 1 * 1024 * 1024;
@@ -43,6 +44,8 @@ async function bytes(path, limit) {
   return content;
 }
 
+export { bytes as readStudyBytes, CASE_LIMIT as STUDY_CASE_LIMIT, REPORT_LIMIT as STUDY_REPORT_LIMIT };
+
 function checkInput(raw, expected) {
   const { grid: actualGrid, ...actual } = JSON.parse(raw);
   const { grid, ...other } = expected;
@@ -53,10 +56,12 @@ function checkInput(raw, expected) {
 function verifyAccounting(inputBytes, resultBytes, refinement) {
   const program = [
     "import sys",
-    "from services.solver.case_validation import PilotCaseValidator",
+    "from services.solver.case_validation import PilotCaseValidator, json_object",
     "from services.solver.jobs import verify_result",
     "case_bytes, result = sys.stdin.buffer.read().split(bytes(1), 1)",
-    "case = PilotCaseValidator().validate(case_bytes)",
+    "PilotCaseValidator().validate(case_bytes)",
+    "# The offline runner uses the validated file's original case ID and inlet order.",
+    "case = json_object(case_bytes)",
     "verify_result(result, case, case_bytes, expected_refinement=int(sys.argv[1]))",
   ].join("\n");
   const output = spawnSync(process.env.ANUGA_PYTHON || "python3", ["-c", program, String(refinement)], {
@@ -66,8 +71,11 @@ function verifyAccounting(inputBytes, resultBytes, refinement) {
     "Independent solver accounting verification failed. " + (output.error?.message ?? output.stderr?.toString().trim() ?? ""));
 }
 
-async function inspectOffline(folder, option, refinement, receipt = null) {
-  const { input, cells, browserRecord, intervention } = await buildDrainageAlternative(option);
+export async function inspectOfflineDrainageCase(folder, option, refinement, alternative, {
+  receipt = null, source = "fresh-pinned-offline",
+} = {}) {
+  checkCase(option, refinement);
+  const { input, cells, browserRecord, intervention } = alternative;
   const [inputBytes, reportBytes, resultBytes] = await Promise.all([
     bytes(join(folder, "case.json"), CASE_LIMIT),
     bytes(join(folder, "report.json"), REPORT_LIMIT),
@@ -102,7 +110,7 @@ async function inspectOffline(folder, option, refinement, receipt = null) {
   "The archived result does not have the declared output schedule, threshold or probe.");
 
   const evidence = {
-    option, refinement, intervention, source: "fresh-pinned-offline",
+    option, refinement, intervention, source,
     solver, caseKey: input.solverCaseKey, gridFingerprint: input.grid.gridFingerprint,
     inputSha256: digest(inputBytes), reportSha256: digest(reportBytes), resultSha256: entry.sha256,
     resultBytes: entry.bytes, seconds: report.wallClockSeconds,
@@ -118,19 +126,27 @@ async function inspectOffline(folder, option, refinement, receipt = null) {
   return evidence;
 }
 
-async function run(option, refinement, folder) {
+export async function runOfflineDrainageCase(folder, option, refinement, alternative, {
+  inputBytes = json(alternative.input), timeoutMs = 48 * 60_000,
+} = {}) {
   checkCase(option, refinement);
-  const { input } = await buildDrainageAlternative(option);
+  checkInput(inputBytes, alternative.input);
   await mkdir(folder, { recursive: true });
   const inputFile = join(folder, "case.json");
-  await writeFile(inputFile, json(input), { flag: "wx" });
+  await writeFile(inputFile, inputBytes, { flag: "wx" });
   const runner = spawnSync(process.env.ANUGA_PYTHON || "python3", [
     join(ROOT, "benchmarks/anuga/pilot_surface.py"), inputFile, join(folder, "report.json"),
     "--refinement", String(refinement), "--result", join(folder, "result.json"),
-  ], { cwd: ROOT, stdio: "inherit", timeout: 48 * 60_000 });
+  ], { cwd: ROOT, stdio: "inherit", timeout: timeoutMs });
   requireEvidence(runner.status === 0, "Pinned ANUGA solve did not pass. " + (runner.error?.message ?? ""));
-  const evidence = await inspectOffline(folder, option, refinement);
+  const evidence = await inspectOfflineDrainageCase(folder, option, refinement, alternative);
   await writeFile(join(folder, "evidence.json"), json(evidence), { flag: "wx" });
+  return evidence;
+}
+
+async function run(option, refinement, folder) {
+  checkCase(option, refinement);
+  const evidence = await runOfflineDrainageCase(folder, option, refinement, await buildDrainageAlternative(option));
   process.stdout.write(json(evidence));
 }
 
@@ -157,7 +173,7 @@ async function recorded(root, option, refinement) {
   });
   if (!marker) {
     const receipt = JSON.parse(await bytes(join(folder, "evidence.json"), CASE_LIMIT));
-    return inspectOffline(folder, option, refinement, receipt);
+    return inspectOfflineDrainageCase(folder, option, refinement, await buildDrainageAlternative(option), { receipt });
   }
   requireEvidence(refinement === 2, "Prior service evidence is valid for refinement 2.");
   const complete = await readCompletedRun(root, option, undefined, folder);

@@ -65,3 +65,57 @@ uncertainty interval or a physical indifference threshold. Report the
 ordering changes and near ties before broadening the storm set. The
 experiment uses the existing cell-capacity sinks and supports no claim
 of general mesh convergence.
+
+## Bounded storm sensitivity extension
+
+Use the original four options on the same 256 m × 256 m domain at
+refinement 2 (16,384 triangles). Keep the reflective edges, dry initial
+state, synthetic surface properties and inlet capacities fixed. All
+storms are spatially uniform over three hours. The six 30-minute rainfall
+intervals use the weights below, normalized to the event total.
+
+| Registered storm | Total rain | Interval weights |
+|---|---:|---|
+| `uniform-120` | 120 mm | 1, 1, 1, 1, 1, 1 |
+| `uniform-150` | 150 mm | 1, 1, 1, 1, 1, 1 |
+| `early-burst-120` | 120 mm | 3, 2.2, 1.5, 0.9, 0.55, 0.35 |
+
+The original 120 mm workers provide four reusable results. Their exact
+receipts also appear in the first mesh study. The 150 mm baseline may reuse
+the successful Linux pilot reproduction. The archive must match the
+checked-in baseline case bytes, pass independent accounting verification
+and reproduce the checked-in result under the original cross-platform
+tolerances. All study members must use Linux x86-64, Python 3.12.14,
+NumPy 2.5.5 and ANUGA 4.2.0 DE0. Missing archives require a new solve.
+A retrieved artifact that fails verification stops the study.
+[Original worker matrix](https://github.com/Kartik-99999/urban-digital-twin-prototype/actions/runs/48940872010)
+[Original mesh matrix](https://github.com/Kartik-99999/urban-digital-twin-prototype/actions/runs/48966424184)
+[Linux pilot reproduction](https://github.com/Kartik-99999/urban-digital-twin-prototype/actions/runs/48966424161)
+
+The initial budget is seven fresh simulations if all five matching
+results are available. Each solve has a 15-minute process limit. The
+matrix uses up to six runners, each with one solver thread. Losing all
+matching archives raises the compute ceiling from 105 to 180
+solver-minutes. These are caps. Earlier refinement-2 solves took a few
+minutes each, and every receipt reports its own execution time.
+
+The collector independently revalidates each case, its full 37-frame
+output and the volume ledger. It reports the three original final
+objectives, inlet capture and mass residual with their source hashes.
+Each storm has its own matched baseline and exact Pareto frontier.
+Comparisons report raw differences, percentage changes where the
+baseline is positive, objective ranks with shared ranks for ties and
+pairwise sign reversals across the three storms. Detailed mesh effects
+remain in the 120 mm refinement study. Near ties at a single mesh,
+including ties in the 64 m² area increments or 0.01 mm decoded probe
+increments, do not establish hydraulic equivalence. The findings cover
+only these synthetic inputs and offer no forecast or construction advice.
+
+To reproduce the comparison, extract the twelve workflow artifacts into
+their respective `storm-<storm>-<option>` folders under one directory.
+The last command independently verifies the saved runs and writes
+`storm-comparison.json` in that directory.
+
+```sh
+node benchmarks/anuga/drainage-storm-study.mjs compare "$evidence"
+```
