@@ -433,6 +433,27 @@
         <section class="solver-comparison" id="reportDrainageComparison" aria-label="Verified drainage comparison" hidden></section>
         <section class="report-evidence" id="reportEvidence" aria-live="polite" aria-label="Evidence-linked hydrology trace"></section>
         <section class="report-consequences" id="reportConsequences" aria-live="polite" aria-label="Conditional road-corridor consequence screening"></section>
+        <details class="road-exposure" id="reportRoadExposure" hidden>
+          <summary>Modeled road accessibility</summary>
+          <p>Illustrative synthetic water over pinned road centrelines. Outside the model, exposure remains unevaluated. Distances describe geometry within the modeled extent.</p>
+          <div class="road-exposure-controls">
+            <label>Saved frame <select id="roadExposureFrame"></select></label>
+            <label>Exclusion depth (m) <input id="roadExposureThreshold" type="number" value="0.2" min="0" max="5" step="0.01" /></label>
+            <button type="button" class="text-button" id="roadExposureLoad">Build road comparison</button>
+          </div>
+          <p id="roadExposureStatus" role="status"></p>
+          <div id="roadExposureControls" hidden>
+            <div class="road-exposure-controls">
+              <label>Start point <select id="roadExposureFrom"></select></label>
+              <label>Destination <select id="roadExposureTo"></select></label>
+              <button type="button" class="text-button" id="roadExposureCompare">Compare routes</button>
+            </div>
+            <p id="roadExposureResult" aria-live="polite"></p>
+            <canvas id="roadExposureDiagram" width="360" height="210" role="img" aria-label="Diagram of modeled roads and selected routes"></canvas>
+            <p class="road-exposure-legend"><span>Original route</span><span>Depth-filtered route</span><span>Excluded edge</span></p>
+            <p id="roadExposureSource"></p>
+          </div>
+        </details>
         <p class="report-limit" id="reportLimit">This output describes the synthetic screening model only. Calculated depths and flow paths change substantially when the model time step changes, so they cannot support flood or engineering decisions. The results do not establish real flood depth, drainage performance, or safe access. Terrain, infiltration, drains and utilities are illustrative.</p>
         <div class="modal-actions"><button type="button" class="text-button" id="reportClose">Close</button><button type="button" class="text-button" id="reportBundleExport">Export bundle</button><button type="button" class="modal-primary" id="reportExport">Export summary <span>↗</span></button></div>
         <div class="history-status" id="reportBundleStatus" aria-live="polite"></div>

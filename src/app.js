@@ -34,6 +34,7 @@ import { buildPilotSolverCase } from "./pilot-solver-cases.js";
 import { localSolverOrigin, solveLocalPilotCase } from "./local-solver-client.js";
 import { createHydrologyEvidenceGraph } from "./hydrology-evidence.js";
 import { createConsequenceGraph, describeConsequenceProducer } from "./consequence-engine.js";
+import { initializeRoadExposureUI } from "./flood-road-exposure-ui.js";
 import { DEWATERING_ADVISORY_DEPTH_M, buildExcavationProfileDiagramData, screenExcavationWithContext } from "./excavation-screening.js";
 import { MAX_EXCAVATION_ALTERNATIVES, addExcavationAlternative, alternativeLabel, formatModelTime, summarizeExcavationAlternative } from "./excavation-alternatives.js";
 import { buildPilotLocationIndex, searchPilotLocations } from "./spatial-search.js";
@@ -86,6 +87,7 @@ let solverRequest = null;
 let solverCatalogError = "";
 let solverCatalogPromise = null;
 const verifiedSolverResults = new Map();
+const roadExposureUI = initializeRoadExposureUI($("#reportRoadExposure"));
 
 // A failed catalogue load is retried on the next run instead of for the whole session.
 function solverCatalog() {
@@ -1551,6 +1553,7 @@ function setReport(screeningBaseline, screeningBranch) {
     importedCorridors: scene.getImportedRoadCorridors(),
   });
   const solverView = records.kind === "solver";
+  roadExposureUI.setRun(solverView ? (records[state.activeScenario] || baseline) : null);
   $("#reportEyebrow").textContent = solverView ? "ANUGA 2D SOLVER OUTPUT · SYNTHETIC INPUTS" : "SCREENING OUTPUT · SYNTHETIC INPUTS";
   $("#reportLimit").textContent = solverView
     ? "ANUGA computed these depths from synthetic terrain, roughness, infiltration and inlets. The run passed volume accounting and lake-at-rest checks. The pilot refinement study found that inlet capture varies with mesh resolution. Inlets are capacity sinks with no pipe network. These results cannot establish real flood depth, drainage performance, or safe access."
