@@ -1,0 +1,113 @@
+name: Combined planning and road demonstration
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/combined-planning-road-demo.yml'
+      - 'e2e/planning-road.demo.mjs'
+      - 'e2e/playwright.planning-road.config.mjs'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rehearse:
+    name: Combined tree (${{ matrix.check }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: engineering
+          - check: walkthrough
+          - check: browser-1
+            shard: 1
+          - check: browser-2
+            shard: 2
+          - check: browser-3
+            shard: 3
+    env:
+      VERIFIED_BASE: 07417618c58d7e124bd63c4bdbdd2fe3061b638f
+      REVIEWED_HEADS: >-
+        b288ec879425741dfa79dd9e54af98dd685dee3d
+        1a5b7dd88652dfc52bca229b46d5e5d3b40709b2
+        bcf0c65c455d0ad9a52e14ddde8515db4f5194f7
+        835860fa0dec6e44b31d34947b486c1050c7810a
+        14ed13a3eb71a829cabeff21688eec546d3243b3
+        aeab360028ff9a4ff7533e3ccb08d58f625b6fc6
+        4c00a4597c007a759ff9d7ec74d82d536de0013d
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Rehearse the reviewed feature heads in the temporary checkout
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-planning"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/verification-head.txt"
+          read -r -a heads <<< "$REVIEWED_HEADS"
+          printf '%s\n' "$VERIFIED_BASE" "${heads[@]}" > "$evidence/source-heads.txt"
+          git merge-base --is-ancestor "$VERIFIED_BASE" HEAD
+          for head in "${heads[@]}"; do
+            git merge-base --is-ancestor "$VERIFIED_BASE" "$head"
+          done
+          git -c user.name="GitHub Actions" -c user.email="actions@github.com" -c commit.gpgsign=false \
+            merge --no-ff -m "Rehearse the reviewed urban science feature heads" "${heads[@]}"
+          for head in "${heads[@]}"; do
+            git merge-base --is-ancestor "$head" HEAD
+          done
+          git log -1 --format='%H %T %P' | tee "$evidence/tested-tree.txt"
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        if: matrix.check == 'engineering'
+        with:
+          python-version: '3.12'
+      - name: Run combined regression, schema and analytical checks
+        if: matrix.check == 'engineering'
+        run: |
+          evidence="$RUNNER_TEMP/combined-planning"
+          bash ci/check-syntax.sh
+          npm test | tee "$evidence/node-tests.log"
+          python -m pip install --only-binary=:all: -r scripts/requirements-geography.txt
+          python -m unittest discover -s tests -p 'test_*.py' 2>&1 | tee "$evidence/python-tests.log"
+          npm ci --prefix ci --ignore-scripts --no-audit --no-fund
+          npm test --prefix ci
+          npm run --silent benchmark > "$evidence/analytical.json"
+          node scripts/export-pilot-solver-cases.mjs --check
+          node scripts/build-solver-catalog.mjs --check
+      - name: Install the pinned browser for this check
+        if: matrix.check != 'engineering'
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+      - name: Record the verified precomputed planning and road journey
+        if: matrix.check == 'walkthrough'
+        working-directory: e2e
+        run: npx --no-install playwright test --config=playwright.planning-road.config.mjs --reporter=list
+      - name: Run the original browser tests on the combined tree
+        if: matrix.shard
+        working-directory: e2e
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: npm test -- --shard "$SHARD/3" --reporter=list
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: combined-planning-road-${{ matrix.check }}
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/combined-planning/
+          retention-days: 14
+          if-no-files-found: error
