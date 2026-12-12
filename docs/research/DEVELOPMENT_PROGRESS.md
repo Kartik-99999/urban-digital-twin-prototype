@@ -1299,3 +1299,44 @@ OPEN-1 to OPEN-10 from the handover were fixed on `engineering/review-fixes-and-
   normal camera frame before the roof clicks. It checks the separate
   ground-classified footprint after globe tile readiness. Analytical
   water and excavation picks remain covered. [Failed main run](https://github.com/Kartik-99999/urban-digital-twin-prototype/actions/runs/47487833299)
+
+## 10 December 2026 — Reversible demolition and mixed replay
+
+- Future previews and commits removal of active synthetic originals and
+  proposals in Cesium and canvas. Undo restores the applied geometry, including
+  a proposal's rotation and edited height. A replacement can occupy the
+  released footprint. Workspaces retain independent branches and undo cursors.
+- V3 records prior geometry for demolition. Independent review exercised 11,520
+  state transitions, 2,160 workspace round trips and 1,440 byte comparisons
+  with the earlier v1/v2 exporter. Import checks cover inherited histories and
+  unapplied commands. Review reproduced three impossible ancestry histories,
+  including a lost fork head and two divergent descendant paths. Their
+  regressions failed before the fixes and passed afterward.
+  [Workspace contract](../VISUAL_EDIT_CONTRACT.md)
+- Geometry, state replay, Cesium and independent verification specialists
+  contributed. The milestone reused the installed urban replay, construction
+  geometry, Cesium interaction and Cesium GPU performance guidance.
+- All 286 Node tests and four analytical benchmark suites passed. Both integrity commands matched
+  all three existing solver cases and results. The browser suite covers WebGL
+  and 390 px canvas demolition and samples the same ANUGA probe before and
+  after editing. See the pull request for browser execution evidence.
+- The local sandbox denied loopback binding and Chromium startup. The optional
+  GPU harness measures repeat previews, commit, undo/redo and matched
+  proposal/baseline frames at 1280 × 800. Native GPU timings are pending.
+  No new flood simulation or physical promotion was performed.
+- The first PR browser job reached the existing 20-minute job limit after
+  starting all 30 journeys together. CI now distributes the same suite across
+  three runners and records its per-test output and per-shard artifacts.
+  Test timeouts and the cold mapped-roof regression retain their original
+  settings.
+- A later hosted run and its rerun both hit the 150 s per-test limit in the
+  older combined aerial, street and geography journeys. The focused tests
+  now exercise the same checks in separate browser sessions. The cold
+  mapped-roof test, camera behavior and test timeout settings are unchanged.
+  The opt-in editor benchmark also runs on hosted SwiftShader to check
+  primitive cleanup after repeated edits and branch changes. Software frame
+  intervals are reported separately from the native Apple GPU target.
+- The run with 120 samples per view first hit the 240 s hosted test limit.
+  The hosted software probe uses 32 matched frames
+  for each of the four views and retains every edit and resource cleanup
+  assertion. The default native benchmark still samples 120 frames per view.

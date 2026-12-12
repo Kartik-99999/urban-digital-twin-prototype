@@ -1,0 +1,68 @@
+name: Urban browser demonstration
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/urban-browser-demonstration.yml'
+      - 'e2e/mission-demo.spec.mjs'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  walkthrough:
+    name: Record the browser walkthrough with a genuine ANUGA run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Install the pinned solver and Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/demo-evidence"
+          python -m venv "$RUNNER_TEMP/demo-env"
+          "$RUNNER_TEMP/demo-env/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt \
+            2>&1 | tee "$RUNNER_TEMP/demo-evidence/install.log"
+          "$RUNNER_TEMP/demo-env/bin/python" -m pip check
+          npm ci --prefix e2e --no-audit --no-fund
+          (cd e2e && npx --no-install playwright install --with-deps chromium)
+      - name: Compute the uncatalogued event and record the real app walkthrough
+        run: |
+          "$RUNNER_TEMP/demo-env/bin/python" -m services.solver.server \
+            --origin http://127.0.0.1:4179 --port 8787 --cache-dir "$RUNNER_TEMP/demo-cache" \
+            > "$RUNNER_TEMP/demo-evidence/service.log" 2>&1 &
+          solver_pid=$!
+          trap 'kill "$solver_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --quiet --output /dev/null --max-time 1 http://127.0.0.1:8787/; then break; fi
+            kill -0 "$solver_pid"
+            sleep 1
+          done
+          node scripts/verify-live-pilot-solver.mjs "$RUNNER_TEMP/demo-evidence"
+          (cd e2e && URBAN_TWIN_DEMO=1 npx --no-install playwright test --reporter=list mission-demo.spec.mjs)
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.2
+        with:
+          name: urban-browser-walkthrough
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/demo-evidence/
+          if-no-files-found: error
+          retention-days: 14

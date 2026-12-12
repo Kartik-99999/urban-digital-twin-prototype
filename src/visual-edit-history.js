@@ -5,7 +5,8 @@ import { CONSTRUCTION_GEOMETRY_LIMITS, validateConstructionGeometry } from "./vi
 
 export const VISUAL_EDIT_FORMAT = "urban-digital-twin-visual-edits";
 const HEIGHT_EDIT_VERSION = 1;
-export const VISUAL_EDIT_VERSION = 2;
+const CONSTRUCTION_EDIT_VERSION = 2;
+export const VISUAL_EDIT_VERSION = 3;
 export const VISUAL_EDIT_LIMITS = Object.freeze({
   minimumHeightM: CONSTRUCTION_GEOMETRY_LIMITS.minimumHeightM,
   maximumHeightM: CONSTRUCTION_GEOMETRY_LIMITS.maximumHeightM,
@@ -20,6 +21,7 @@ const HEIGHT_COMMAND_KEYS = [
   "id", "schemaVersion", "type", "assetId", "previousHeightM", "proposedHeightM", "classification", "modelImpact",
 ];
 const CONSTRUCTION_COMMAND_KEYS = ["id", "schemaVersion", "type", "assetId", "geometry", "classification", "modelImpact"];
+const DEMOLITION_COMMAND_KEYS = ["id", "schemaVersion", "type", "assetId", "previousGeometry", "classification", "modelImpact"];
 const GEOMETRY_KEYS = ["eastM", "northM", "widthM", "lengthM", "rotationDeg", "heightM"];
 const MINIMUM_SEQUENCE = 1;
 const MAXIMUM_SEQUENCE = Number.MAX_SAFE_INTEGER - 1;
@@ -88,16 +90,33 @@ function applyHeight(heights, asset, heightM) {
   else heights[asset.id] = heightM;
 }
 
-function createReplayState() { return { heights: {}, proposals: new Map() }; }
+function createReplayState() { return { heights: {}, proposals: new Map(), removedBuildingIds: new Set() }; }
 
 function findAsset(state, baseline, id) {
+  if (state.removedBuildingIds.has(id)) return undefined;
   return state.proposals.get(id) ?? baseline.get(id);
+}
+
+function buildingGeometry(state, asset) {
+  return Object.freeze({
+    // JSON serializes either sign of zero as zero.
+    eastM: (asset.eastM ?? asset.x) + 0,
+    northM: (asset.northM ?? asset.y) + 0,
+    widthM: asset.widthM,
+    lengthM: asset.lengthM,
+    rotationDeg: asset.rotationDeg ?? 0,
+    heightM: state.heights[asset.id] ?? asset.heightM,
+  });
 }
 
 function applyCommand(state, baseline, command) {
   const { assetId, proposedHeightM, type } = command;
   if (type === "construct-building") {
     state.proposals.set(assetId, Object.freeze({ id: assetId, ...command.geometry }));
+  } else if (type === "demolish-building") {
+    state.removedBuildingIds.add(assetId);
+    state.proposals.delete(assetId);
+    delete state.heights[assetId];
   } else {
     applyHeight(state.heights, findAsset(state, baseline, assetId), proposedHeightM);
   }
@@ -113,7 +132,8 @@ function replay(baseline, commands, cursor) {
 
 function validateGeometry(geometry, baseline, state) {
   exactKeys(geometry, GEOMETRY_KEYS, "Proposed building geometry");
-  return validateConstructionGeometry(geometry, [...baseline.values(), ...state.proposals.values()]);
+  const activeBaseline = [...baseline.values()].filter(({ id }) => !state.removedBuildingIds.has(id));
+  return validateConstructionGeometry(geometry, [...activeBaseline, ...state.proposals.values()]);
 }
 
 async function fingerprint(value) {
@@ -167,14 +187,13 @@ function validateBranchHeaders(branches) {
 }
 
 function validateCommand(command, baseline, state, version) {
-  const construction = command?.type === "construct-building";
-  exactKeys(command, construction ? CONSTRUCTION_COMMAND_KEYS : HEIGHT_COMMAND_KEYS, "Visual edit command");
-  assert(command.modelImpact === "visual-only", "Visual edit command or classification is unsupported.");
-  if (construction) {
-    assert(version === VISUAL_EDIT_VERSION && command.schemaVersion === VISUAL_EDIT_VERSION
-      && command.classification === CONSTRUCTION_CLASSIFICATION.classification,
-    "Construction command or classification is unsupported for this artifact version.");
-    assert(command.assetId === proposedBuildingId(command.id) && !findAsset(state, baseline, command.assetId),
+  if (command?.type === "construct-building") {
+    exactKeys(command, CONSTRUCTION_COMMAND_KEYS, "Visual edit command");
+    assert(version >= CONSTRUCTION_EDIT_VERSION && command.schemaVersion === CONSTRUCTION_EDIT_VERSION
+      && command.classification === CONSTRUCTION_CLASSIFICATION.classification && command.modelImpact === "visual-only",
+      "Construction command or classification is unsupported for this artifact version.");
+    assert(command.assetId === proposedBuildingId(command.id) && !findAsset(state, baseline, command.assetId)
+      && !state.removedBuildingIds.has(command.assetId),
       "Proposed building ID does not match its construction command.");
     const geometry = validateGeometry(command.geometry, baseline, state);
     assert(GEOMETRY_KEYS.every((key) => Object.is(geometry[key], command.geometry[key])),
@@ -182,20 +201,50 @@ function validateCommand(command, baseline, state, version) {
     return Object.freeze({ ...command, geometry });
   }
 
-  assert(command.type === "set-building-height", "Visual edit command or classification is unsupported.");
-  const isProposed = state.proposals.has(command.assetId);
-  const classification = isProposed ? CONSTRUCTION_CLASSIFICATION : VISUAL_EDIT_CLASSIFICATION;
-  assert(command.schemaVersion === (isProposed ? VISUAL_EDIT_VERSION : HEIGHT_EDIT_VERSION)
-    && command.schemaVersion <= version && command.classification === classification.classification,
-  "Visual edit command or classification is unsupported.");
+  const demolition = command?.type === "demolish-building";
+  exactKeys(command, demolition ? DEMOLITION_COMMAND_KEYS : HEIGHT_COMMAND_KEYS, "Visual edit command");
+  assert(command.type === "set-building-height" || demolition, "Visual edit command or classification is unsupported.");
   const asset = findAsset(state, baseline, command.assetId);
   assert(asset, "Visual edit command targets an unknown synthetic building or an unavailable proposal.");
+  const isProposed = state.proposals.has(command.assetId);
+  const classification = isProposed ? CONSTRUCTION_CLASSIFICATION : VISUAL_EDIT_CLASSIFICATION;
+  assert(command.classification === classification.classification && command.modelImpact === "visual-only",
+    "Visual edit command or classification is unsupported.");
+  if (demolition) {
+    assert(version === VISUAL_EDIT_VERSION && command.schemaVersion === VISUAL_EDIT_VERSION,
+      "Demolition command schema is unsupported for this artifact version.");
+    exactKeys(command.previousGeometry, GEOMETRY_KEYS, "Demolition target geometry");
+    const previousGeometry = buildingGeometry(state, asset);
+    assert(GEOMETRY_KEYS.every((key) => Object.is(previousGeometry[key], command.previousGeometry[key])),
+      "Demolition command does not match the prior geometry.");
+    return Object.freeze({ ...command, previousGeometry });
+  }
+
+  assert(command.schemaVersion === (isProposed ? CONSTRUCTION_EDIT_VERSION : HEIGHT_EDIT_VERSION)
+    && command.schemaVersion <= version, "Visual edit command or classification is unsupported.");
   const previousHeightM = state.heights[command.assetId] ?? asset.heightM;
   assert(command.previousHeightM === previousHeightM
     && command.proposedHeightM === validatedHeight(command.proposedHeightM)
     && command.proposedHeightM !== previousHeightM,
   "Visual edit command does not match the prior height or supported precision.");
   return Object.freeze({ ...command });
+}
+
+function inheritedPrefix(path, branchId) {
+  const localPrefix = commandId(branchId, "");
+  const firstLocal = path.findIndex((id) => id.startsWith(localPrefix));
+  return firstLocal < 0 ? path : path.slice(0, firstLocal);
+}
+
+function isPrefix(prefix, path) {
+  return prefix.every((id, index) => id === path[index]);
+}
+
+function atOrBefore(id, lastId) {
+  const first = parseCommandId(id);
+  const last = parseCommandId(lastId);
+  return first.originId === last.originId ? first.sequence <= last.sequence
+    : branchNumber(first.originId) < branchNumber(last.originId);
 }
 
 function validateBranchReplay(branches, baseline, version) {
@@ -233,45 +282,84 @@ function validateBranchReplay(branches, baseline, version) {
       commands,
     };
   });
-  const branchById = new Map(replayedBranches.map((branch) => [branch.id, branch]));
+  const inheritedPaths = new Map();
   for (const branch of replayedBranches) {
-    const fork = branch.forkedFrom;
-    if (!fork?.headCommandId) continue;
-    const parent = branchById.get(fork.branchId);
-    const parentFork = knownCommands.get(parent.forkedFrom?.headCommandId);
-    if (parentFork && parseCommandId(fork.headCommandId).originId !== parent.id) {
-      assert(parentFork.path.includes(fork.headCommandId),
-        "Visual edit branch fork head is outside its parent's inherited path.");
-    }
-    const head = knownCommands.get(fork.headCommandId);
-    if (!head) continue;
-    const ownCommandPrefix = commandId(branch.id, "");
-    const inherited = branch.commands.filter(({ id }) => !id.startsWith(ownCommandPrefix));
-    // Branch mutations can discard a suffix, so a retained fork head
-    // witnesses the full path while the child may keep only its beginning.
-    assert(inherited.every(({ id }, index) => id === head.path[index]),
+    const forkHead = branch.forkedFrom?.headCommandId;
+    const head = knownCommands.get(forkHead);
+    const retained = inheritedPrefix(branch.commands.map(({ id }) => id), branch.id);
+    assert(!head || isPrefix(retained, head.path),
       "Visual edit branch inherited prefix does not match its fork head.");
+    inheritedPaths.set(branch.id, { path: head?.path ?? retained, complete: Boolean(head) || !forkHead });
   }
+
+  function extendInheritedPath(branchId, evidence, error) {
+    const witness = inheritedPaths.get(branchId);
+    if (evidence.length > witness.path.length) {
+      assert(!witness.complete && isPrefix(witness.path, evidence), error);
+      witness.path = evidence;
+    } else {
+      assert(isPrefix(evidence, witness.path), error);
+    }
+  }
+
   const retainedOriginCommands = new Map(replayedBranches.map(({ id, commands }) => [
     id, commands.map((command) => ({ id: command.id, ...parseCommandId(command.id) }))
       .filter((command) => command.originId === id),
   ]));
   for (const [id, { path }] of knownCommands) {
     const { originId, sequence } = parseCommandId(id);
-    const origin = branchById.get(originId);
-    const originFork = knownCommands.get(origin.forkedFrom?.headCommandId);
-    if (originFork) {
-      const ownCommandPrefix = commandId(originId, "");
-      const firstOwnIndex = path.findIndex((command) => command.startsWith(ownCommandPrefix));
-      const inheritedPath = path.slice(0, firstOwnIndex);
-      assert(inheritedPath.every((command, index) => command === originFork.path[index]),
-        "Visual edit command is outside its origin fork path.");
-    }
+    extendInheritedPath(originId, inheritedPrefix(path, originId),
+      "Visual edit command is outside its origin fork path.");
     // Replacing an unapplied suffix permanently drops its old IDs from the
     // origin. Any earlier ID still there was applied before this command.
     assert(retainedOriginCommands.get(originId).every((retained) =>
       retained.sequence >= sequence || path.includes(retained.id)),
     "Visual edit command omits its retained origin prefix.");
+  }
+
+  // A branch starts with a prefix of its parent's history. The part of that
+  // prefix before any parent-authored command also witnesses the parent's own
+  // inherited commands. Read youngest to oldest to carry that evidence up.
+  for (const branch of [...replayedBranches].reverse()) {
+    const fork = branch.forkedFrom;
+    if (!fork?.headCommandId) continue;
+    const evidence = inheritedPrefix(inheritedPaths.get(branch.id).path, fork.branchId);
+    extendInheritedPath(fork.branchId, evidence,
+      "Visual edit branch fork head is outside its parent's inherited path.");
+  }
+
+  const parentPathsAtEarlierForks = new Map();
+  for (const branch of replayedBranches) {
+    // Undo and reset keep the whole redo suffix. Only appending a new local
+    // command can truncate it, which always leaves that command at the end.
+    const lastSequence = branch.nextCommandNumber - 1;
+    const expectedHead = lastSequence > 0 ? commandId(branch.id, lastSequence) : branch.forkedFrom?.headCommandId ?? null;
+    assert((branch.commands.at(-1)?.id ?? null) === expectedHead,
+      "Visual edit branch retained history does not match its edit sequence or fork head.");
+
+    const fork = branch.forkedFrom;
+    if (!fork?.headCommandId) continue;
+    const parent = inheritedPaths.get(fork.branchId);
+    const inheritedHead = parseCommandId(fork.headCommandId).originId !== fork.branchId;
+    if (inheritedHead && (parent.complete || (parent.path.length && atOrBefore(fork.headCommandId, parent.path.at(-1))))) {
+      assert(parent.path.includes(fork.headCommandId),
+        "Visual edit branch fork head is outside its parent's inherited path.");
+    }
+
+    // Forks are recorded in creation order. An earlier child may witness a
+    // parent-authored edit that had already replaced an older suffix. Later
+    // children cannot fork through the discarded IDs, even if those IDs
+    // appear again in a claimed history.
+    const evidence = inheritedPaths.get(branch.id).path;
+    const previous = parentPathsAtEarlierForks.get(fork.branchId);
+    if (previous) {
+      assert([...evidence, fork.headCommandId].every((id) => !atOrBefore(id, previous.at(-1)) || previous.includes(id)),
+        "Visual edit branch inherits a command discarded before a previous fork.");
+    }
+    const latest = evidence.at(-1);
+    if (latest && parseCommandId(latest).originId === fork.branchId && (!previous || !atOrBefore(latest, previous.at(-1)))) {
+      parentPathsAtEarlierForks.set(fork.branchId, evidence);
+    }
   }
   return replayedBranches;
 }
@@ -282,8 +370,7 @@ export class VisualEditHistory {
   #baselineById;
   #branches = [createBranch(1, "Option 1", null)];
   #activeBranchId = this.#branches[0].id;
-  #preview = null;
-  #constructionPreview = null;
+  #draft = null;
   #revision = 0;
 
   constructor(buildings) {
@@ -296,9 +383,8 @@ export class VisualEditHistory {
   }
 
   #clearPreview() {
-    if (!this.#preview && !this.#constructionPreview) return false;
-    this.#preview = null;
-    this.#constructionPreview = null;
+    if (!this.#draft) return false;
+    this.#draft = null;
     this.#revision += 1;
     return true;
   }
@@ -309,8 +395,9 @@ export class VisualEditHistory {
     const state = replay(this.#baselineById, commands, cursor);
     const committedHeights = Object.freeze(state.heights);
     const proposedHeights = { ...committedHeights };
-    if (this.#preview) {
-      const { assetId, heightM } = this.#preview;
+    const preview = this.#draft?.type === "set-building-height" ? this.#draft.value : null;
+    if (preview) {
+      const { assetId, heightM } = preview;
       applyHeight(proposedHeights, findAsset(state, this.#baselineById, assetId), heightM);
     }
     return Object.freeze({
@@ -323,9 +410,11 @@ export class VisualEditHistory {
       cursor,
       committedHeights,
       proposedHeights: Object.freeze(proposedHeights),
-      preview: this.#preview,
+      preview,
       proposedBuildings: Object.freeze([...state.proposals.values()]),
-      constructionPreview: this.#constructionPreview,
+      constructionPreview: this.#draft?.type === "construct-building" ? this.#draft.value : null,
+      removedBuildingIds: Object.freeze([...state.removedBuildingIds]),
+      demolitionPreview: this.#draft?.type === "demolish-building" ? this.#draft.value : null,
       canUndo: cursor > 0,
       canRedo: cursor < commands.length,
     });
@@ -338,39 +427,42 @@ export class VisualEditHistory {
     assert(asset, "Select an eligible synthetic building or a committed proposal.");
     const proposedHeightM = validatedHeight(heightM);
     const previousHeightM = state.heights[assetId] ?? asset.heightM;
-    this.#constructionPreview = null;
-    this.#preview = proposedHeightM === previousHeightM ? null
+    const value = proposedHeightM === previousHeightM ? null
       : Object.freeze({ assetId, heightM: proposedHeightM, previousHeightM });
+    this.#draft = value ? { type: "set-building-height", value } : null;
     this.#revision += 1;
-    return this.#preview;
+    return value;
   }
 
   previewConstruction(geometry) {
     const { commands, cursor } = this.#activeBranch();
     const state = replay(this.#baselineById, commands, cursor);
-    this.#constructionPreview = validateGeometry(geometry, this.#baselineById, state);
-    this.#preview = null;
+    const value = validateGeometry(geometry, this.#baselineById, state);
+    this.#draft = { type: "construct-building", value };
     this.#revision += 1;
-    return this.#constructionPreview;
+    return value;
+  }
+
+  previewDemolition(assetId) {
+    const { commands, cursor } = this.#activeBranch();
+    const state = replay(this.#baselineById, commands, cursor);
+    const asset = findAsset(state, this.#baselineById, assetId);
+    assert(asset, "Select an eligible synthetic building or a committed proposal.");
+    const value = Object.freeze({ assetId, previousGeometry: buildingGeometry(state, asset) });
+    this.#draft = { type: "demolish-building", value };
+    this.#revision += 1;
+    return value;
   }
 
   cancelPreview() { return this.#clearPreview(); }
 
   commitPreview() {
-    if (!this.#preview && !this.#constructionPreview) return null;
+    if (!this.#draft) return null;
     const branch = this.#activeBranch();
     assert(branch.cursor < VISUAL_EDIT_LIMITS.maxCommandsPerBranch
       && branch.nextCommandNumber <= MAXIMUM_SEQUENCE, "This branch has reached its edit history limit.");
     const id = commandId(branch.id, branch.nextCommandNumber);
-    const command = this.#constructionPreview
-      ? Object.freeze({
-        id,
-        schemaVersion: VISUAL_EDIT_VERSION,
-        type: "construct-building",
-        assetId: proposedBuildingId(id),
-        geometry: this.#constructionPreview,
-        ...CONSTRUCTION_CLASSIFICATION,
-      }) : this.#createHeightCommand(id);
+    const command = this.#createCommand(id);
     branch.commands = [...branch.commands.slice(0, branch.cursor), command];
     branch.cursor += 1;
     branch.nextCommandNumber += 1;
@@ -378,17 +470,33 @@ export class VisualEditHistory {
     return command;
   }
 
-  #createHeightCommand(id) {
-    const { assetId, heightM, previousHeightM } = this.#preview;
+  #createCommand(id) {
+    const { type, value } = this.#draft;
+    if (type === "construct-building") {
+      return Object.freeze({
+        id,
+        schemaVersion: CONSTRUCTION_EDIT_VERSION,
+        type,
+        assetId: proposedBuildingId(id),
+        geometry: value,
+        ...CONSTRUCTION_CLASSIFICATION,
+      });
+    }
+
+    const { assetId, heightM, previousHeightM, previousGeometry } = value;
     const isProposed = !this.#baselineById.has(assetId);
+    const classification = isProposed ? CONSTRUCTION_CLASSIFICATION : VISUAL_EDIT_CLASSIFICATION;
+    if (type === "demolish-building") {
+      return Object.freeze({ id, schemaVersion: VISUAL_EDIT_VERSION, type, assetId, previousGeometry, ...classification });
+    }
     return Object.freeze({
       id,
-      schemaVersion: isProposed ? VISUAL_EDIT_VERSION : HEIGHT_EDIT_VERSION,
-      type: "set-building-height",
+      schemaVersion: isProposed ? CONSTRUCTION_EDIT_VERSION : HEIGHT_EDIT_VERSION,
+      type,
       assetId,
       previousHeightM,
       proposedHeightM: heightM,
-      ...(isProposed ? CONSTRUCTION_CLASSIFICATION : VISUAL_EDIT_CLASSIFICATION),
+      ...classification,
     });
   }
 
@@ -457,10 +565,10 @@ export class VisualEditHistory {
     // Capture the workspace synchronously before the digest yields to the UI.
     const activeBranchId = this.#activeBranchId;
     const branches = this.#branches.map((branch) => ({ ...branch }));
+    const schemaVersions = branches.flatMap(({ commands }) => commands.map(({ schemaVersion }) => schemaVersion));
     const payload = {
       format: VISUAL_EDIT_FORMAT,
-      version: branches.some(({ commands }) => commands.some(({ schemaVersion }) => schemaVersion === VISUAL_EDIT_VERSION))
-        ? VISUAL_EDIT_VERSION : HEIGHT_EDIT_VERSION,
+      version: Math.max(HEIGHT_EDIT_VERSION, ...schemaVersions),
       baselineFingerprint: await this.#baselineFingerprint(),
       activeBranchId,
       branches,
@@ -482,7 +590,8 @@ export class VisualEditHistory {
     }
     exactKeys(artifact, ["format", "version", "baselineFingerprint", "activeBranchId", "branches", "fingerprint"],
       "Visual-edit file");
-    assert(artifact.format === VISUAL_EDIT_FORMAT && [HEIGHT_EDIT_VERSION, VISUAL_EDIT_VERSION].includes(artifact.version),
+    assert(artifact.format === VISUAL_EDIT_FORMAT
+      && [HEIGHT_EDIT_VERSION, CONSTRUCTION_EDIT_VERSION, VISUAL_EDIT_VERSION].includes(artifact.version),
       "Visual-edit file format or version is unsupported.");
     const branches = validateBranchReplay(artifact.branches, this.#baselineById, artifact.version);
     assert(branches.some((branch) => branch.id === artifact.activeBranchId), "Visual-edit file active branch is invalid.");

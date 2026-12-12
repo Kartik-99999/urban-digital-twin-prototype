@@ -24,6 +24,16 @@ function setHeight(history, assetId, heightM) {
   return history.commitPreview();
 }
 
+function construct(history, geometry) {
+  history.previewConstruction(geometry);
+  return history.commitPreview();
+}
+
+function demolish(history, assetId) {
+  history.previewDemolition(assetId);
+  return history.commitPreview();
+}
+
 async function resign(artifact) {
   const { fingerprint, ...payload } = artifact;
   const bytes = new TextEncoder().encode(canonicalJson(payload));
@@ -333,12 +343,12 @@ test("imports cannot overwrite a workspace edited while cryptographic validation
   assert.deepEqual(live.snapshot().committedHeights, { [FIRST]: 45 });
 });
 
-test("visual-only height and construction commands preserve physics-only case keys and grid fingerprints", async () => {
+test("visual-only height, construction and demolition preserve physics-only case keys and grid fingerprints", async () => {
   const physicsBeforeEdit = await buildPilotSolverCases();
   const editor = new VisualEditHistory(buildings());
   setHeight(editor, FIRST, 44);
-  editor.previewConstruction(SITE);
-  assert.equal(editor.commitPreview().modelImpact, "visual-only");
+  assert.equal(construct(editor, SITE).modelImpact, "visual-only");
+  assert.equal(demolish(editor, SECOND).modelImpact, "visual-only");
   const physicsAfterEdit = await buildPilotSolverCases();
   const keys = (cases) => cases.map(({ solverCaseKey, grid }) => [solverCaseKey, grid.gridFingerprint]);
   assert.deepEqual(keys(physicsBeforeEdit), keys(physicsAfterEdit));
@@ -469,7 +479,7 @@ test("v2 restores construction from redo and preserves immutable inherited origi
   history.undo();
   history.previewConstruction(OTHER_SITE);
   const bytes = await history.exportArtifact();
-  assert.equal(JSON.parse(bytes).version, VISUAL_EDIT_VERSION);
+  assert.equal(JSON.parse(bytes).version, 2);
   const restored = new VisualEditHistory(buildings());
   const state = await restored.importArtifact(bytes);
   assert.equal(state.activeBranchId, fork);
@@ -650,3 +660,366 @@ test("a detached command cannot acquire ancestry its origin branch never inherit
   await assert.rejects(history.importArtifact(await resign(artifact)), /origin fork path/);
   assert.equal(await history.exportArtifact(), valid);
 });
+
+test("current code reproduces the original v2 artifact bytes and retains its redo suffix", async () => {
+  const legacy = {
+    format: VISUAL_EDIT_FORMAT,
+    version: 2,
+    baselineFingerprint: "sha256:5391b3fad497316e29f75ced82d56b56cde791eb4f524d54692f25265eb0f520",
+    activeBranchId: "branch-1",
+    branches: [{
+      id: "branch-1",
+      name: "Option 1",
+      forkedFrom: null,
+      commands: [{
+        id: "edit-1-1", schemaVersion: 2, type: "construct-building", assetId: "proposed-building-1-1",
+        geometry: SITE, classification: "proposed", modelImpact: "visual-only",
+      }, {
+        id: "edit-1-2", schemaVersion: 2, type: "set-building-height", assetId: "proposed-building-1-1",
+        previousHeightM: 18, proposedHeightM: 27, classification: "proposed", modelImpact: "visual-only",
+      }],
+      cursor: 1,
+      nextCommandNumber: 3,
+    }],
+    fingerprint: "sha256:62bddbd17ecd95ab4a038ea3221702d65e79b06c85987a7d0de6417de8b234c7",
+  };
+  const bytes = JSON.stringify(legacy, null, 2) + "\n";
+  const history = new VisualEditHistory(buildings());
+  const snapshot = await history.importArtifact(bytes);
+  assert.deepEqual(snapshot.removedBuildingIds, []);
+  assert.deepEqual(snapshot.proposedBuildings, [{ id: "proposed-building-1-1", ...SITE }]);
+  assert.equal(await history.exportArtifact(), bytes);
+  history.redo();
+  assert.equal(history.snapshot().committedHeights["proposed-building-1-1"], 27);
+});
+
+test("demolition previews cancel without changing the applied geometry or artifact", async () => {
+  // Model footprints can have exact dimensions finer than construction's centimetres.
+  const source = buildings();
+  source[0].widthM = 14.1234;
+  const history = new VisualEditHistory(source);
+  setHeight(history, FIRST, 32);
+  const original = history.snapshot();
+  const bytes = await history.exportArtifact();
+  const previousGeometry = { eastM: -10, northM: -15, widthM: 14.1234, lengthM: 16, rotationDeg: 0, heightM: 32 };
+  assert.deepEqual(history.previewDemolition(FIRST), { assetId: FIRST, previousGeometry });
+  const draft = history.snapshot();
+  assert.deepEqual(draft.removedBuildingIds, []);
+  assert.deepEqual(draft.committedHeights, { [FIRST]: 32 });
+  assert.throws(() => { draft.demolitionPreview.previousGeometry.widthM = 1; }, TypeError);
+  for (const id of [null, "way/42", "proposed-building-1-9", "synthetic-building-999"]) {
+    assert.throws(() => history.previewDemolition(id), /eligible synthetic building or a committed proposal/);
+    assert.deepEqual(history.snapshot(), draft);
+  }
+  assert.equal(await history.exportArtifact(), bytes);
+  assert.equal(history.cancelPreview(), true);
+  assert.deepEqual(history.snapshot(), original);
+
+  history.previewDemolition(FIRST);
+  history.previewHeight(FIRST, 16);
+  assert.equal(history.snapshot().demolitionPreview, null);
+  history.previewDemolition(FIRST);
+  history.previewConstruction(SITE);
+  assert.equal(history.snapshot().demolitionPreview, null);
+  history.previewDemolition(FIRST);
+  assert.equal(history.snapshot().constructionPreview, null);
+  assert.deepEqual(history.commitPreview(), {
+    id: "edit-1-2", schemaVersion: 3, type: "demolish-building", assetId: FIRST,
+    previousGeometry, classification: "synthetic", modelImpact: "visual-only",
+  });
+  assert.deepEqual(history.snapshot().removedBuildingIds, [FIRST]);
+  assert.deepEqual(history.snapshot().committedHeights, {});
+  assert.equal(history.snapshot().baseline, original.baseline);
+  assert.throws(() => history.previewDemolition(FIRST), /eligible synthetic building or a committed proposal/);
+  assert.throws(() => history.previewHeight(FIRST, 44), /eligible synthetic building or a committed proposal/);
+  history.undo();
+  assert.deepEqual(history.snapshot().committedHeights, { [FIRST]: 32 });
+  history.redo();
+  assert.deepEqual(history.snapshot().removedBuildingIds, [FIRST]);
+});
+
+test("undo and redo restore a rotated proposal's exact identity and modified height", () => {
+  const history = new VisualEditHistory(buildings());
+  const { assetId } = construct(history, SITE);
+  setHeight(history, assetId, 29.17);
+  const removal = demolish(history, assetId);
+  assert.equal(removal.classification, "proposed");
+  assert.deepEqual(removal.previousGeometry, { ...SITE, heightM: 29.17 });
+  assert.deepEqual(history.snapshot().proposedBuildings, []);
+  assert.deepEqual(history.snapshot().removedBuildingIds, [assetId]);
+  assert.deepEqual(history.snapshot().committedHeights, {});
+  history.undo();
+  assert.deepEqual(history.snapshot().proposedBuildings, [{ id: assetId, ...SITE }]);
+  assert.equal(history.snapshot().committedHeights[assetId], 29.17);
+  history.undo();
+  assert.deepEqual(history.snapshot().committedHeights, {});
+  history.undo();
+  assert.deepEqual(history.snapshot().proposedBuildings, []);
+  history.redo();
+  assert.deepEqual(history.snapshot().proposedBuildings, [{ id: assetId, ...SITE }]);
+  history.redo();
+  assert.equal(history.snapshot().committedHeights[assetId], 29.17);
+  history.redo();
+  assert.deepEqual(history.snapshot().proposedBuildings, []);
+  assert.deepEqual(history.snapshot().removedBuildingIds, [assetId]);
+});
+
+const BASELINE_SITE = Object.freeze({ eastM: -10, northM: -15, widthM: 14, lengthM: 16, rotationDeg: 0, heightM: 16 });
+
+test("replacement uses currently applied footprints and persists independent branches and redo", async () => {
+  const history = new VisualEditHistory(buildings());
+  assert.throws(() => history.previewConstruction(BASELINE_SITE), /overlaps synthetic-building-0/);
+  history.previewDemolition(FIRST);
+  assert.throws(() => history.previewConstruction(BASELINE_SITE), /overlaps synthetic-building-0/);
+  const { id: removal } = history.commitPreview();
+  const branch = history.fork("Replacement");
+  const original = construct(history, SITE).assetId;
+  demolish(history, original);
+  const rebuilt = construct(history, SITE).assetId;
+  assert.notEqual(rebuilt, original);
+  const baselineReplacement = construct(history, BASELINE_SITE).assetId;
+  history.undo();
+  const bytes = await history.exportArtifact();
+  assert.equal(JSON.parse(bytes).version, 3);
+  const restored = new VisualEditHistory(buildings());
+  assert.deepEqual(await restored.importArtifact(bytes), history.snapshot());
+  assert.equal(await restored.exportArtifact(), bytes);
+  restored.redo();
+  assert.deepEqual(restored.snapshot().proposedBuildings.map(({ id }) => id), [rebuilt, baselineReplacement]);
+  assert.deepEqual(restored.snapshot().removedBuildingIds, [FIRST, original]);
+  restored.switchBranch("branch-1");
+  restored.undo();
+  assert.throws(() => restored.previewConstruction(BASELINE_SITE), /overlaps synthetic-building-0/);
+  assert.deepEqual(restored.snapshot().removedBuildingIds, []);
+  assert.deepEqual(restored.snapshot().proposedBuildings, []);
+  const child = restored.switchBranch(branch);
+  assert.equal(child.branches[1].forkedFrom.headCommandId, removal);
+  assert.deepEqual(child.removedBuildingIds, [FIRST, original]);
+});
+
+test("v3 rejects invalid demolition, forged lineage and overlap bypasses even with a recomputed digest", async () => {
+  const history = new VisualEditHistory(buildings());
+  setHeight(history, FIRST, 27);
+  demolish(history, FIRST);
+  history.fork("Replacement");
+  construct(history, BASELINE_SITE);
+  history.undo();
+  const valid = await history.exportArtifact();
+  history.previewDemolition(SECOND);
+  const unchanged = history.snapshot();
+  for (const [mutate, reason] of [
+    [(doc) => { doc.version = 2; }, /unsupported for this artifact version/],
+    [(doc) => { doc.version = 4; }, /version is unsupported/],
+    [(doc, root) => { root.commands[1].schemaVersion = 2; }, /unsupported for this artifact version/],
+    [(doc, root) => { root.commands[1].assetId = "way/2"; }, /unknown synthetic building/],
+    [(doc, root) => { root.commands[1].previousGeometry.heightM = 16; }, /prior geometry/],
+    [(doc, root) => { root.commands[1].previousGeometry.eastM = "-10"; }, /prior geometry/],
+    [(doc, root) => { root.commands[1].previousGeometry.rotationDeg = 360; }, /prior geometry/],
+    [(doc, root) => { root.commands[1].classification = "proposed"; }, /classification is unsupported/],
+    [(doc, root, child) => { child.commands[1].id = root.commands[0].id; }, /does not belong/],
+    [(doc, root, child) => { child.forkedFrom.headCommandId = "edit-1-1"; }, /does not belong/],
+    [(doc, root, child) => { child.commands.splice(1, 1); child.cursor -= 1; }, /overlaps synthetic-building-0/],
+    [(doc, root, child) => { child.commands[2].geometry.eastM = 20; child.commands[2].geometry.northM = 25; }, /overlaps synthetic-building-1/],
+    [(doc, root, child) => {
+      child.commands[2] = { ...root.commands[1], id: "edit-2-1" };
+    }, /unknown synthetic building/],
+    [(doc, root, child) => {
+      child.commands[2] = { ...root.commands[0], id: "edit-2-1", previousHeightM: 27, proposedHeightM: 34 };
+    }, /unknown synthetic building/],
+  ]) {
+    const doc = JSON.parse(valid);
+    mutate(doc, ...doc.branches);
+    await assert.rejects(history.importArtifact(await resign(doc)), reason);
+    assert.deepEqual(history.snapshot(), unchanged);
+  }
+});
+
+test("a child cannot drop its inherited redo history without a replacement edit", async () => {
+  const history = new VisualEditHistory(buildings());
+  demolish(history, FIRST);
+  history.fork();
+  history.undo();
+  const valid = await history.exportArtifact();
+  const unchanged = history.snapshot();
+  const removedRedo = JSON.parse(valid);
+  removedRedo.branches[1].commands = [];
+  await assert.rejects(history.importArtifact(await resign(removedRedo)), /retained history does not match/);
+  assert.deepEqual(history.snapshot(), unchanged);
+
+  const alteredCounter = JSON.parse(valid);
+  alteredCounter.branches[0].nextCommandNumber += 1;
+  await assert.rejects(history.importArtifact(await resign(alteredCounter)), /retained history does not match/);
+  assert.deepEqual(history.snapshot(), unchanged);
+});
+
+test("a missing fork head cannot let a grandchild inherit an edit the parent never saw", async () => {
+  const history = new VisualEditHistory(buildings());
+  setHeight(history, FIRST, 28);
+  const obsolete = setHeight(history, SECOND, 25);
+  history.undo();
+  setHeight(history, SECOND, 26);
+  const discardedFork = setHeight(history, FIRST, 31);
+  history.fork("Parent");
+  history.undo();
+  setHeight(history, FIRST, 29);
+  history.undo();
+  history.undo();
+  history.fork("Grandchild");
+  history.switchBranch("branch-1");
+  history.undo();
+  history.undo();
+  demolish(history, SECOND);
+
+  const valid = await history.exportArtifact();
+  const changed = JSON.parse(valid);
+  assert.equal(changed.branches[1].forkedFrom.headCommandId, discardedFork.id);
+  assert.equal(changed.branches.some(({ commands }) => commands.some(({ id }) => id === discardedFork.id)), false);
+  changed.branches[2].forkedFrom.headCommandId = obsolete.id;
+  changed.branches[2].commands.push(obsolete);
+  changed.branches[2].cursor += 1;
+  await assert.rejects(history.importArtifact(await resign(changed)), /parent's inherited path/);
+  assert.equal(await history.exportArtifact(), valid);
+  assert.deepEqual(await new VisualEditHistory(buildings()).importArtifact(valid), history.snapshot());
+});
+
+test("a later sibling cannot claim a command discarded before the earlier sibling forked", async () => {
+  const history = new VisualEditHistory(buildings());
+  setHeight(history, FIRST, 28);
+  const obsolete = setHeight(history, SECOND, 25);
+  history.undo();
+  setHeight(history, SECOND, 26);
+  history.fork("Earlier");
+  history.switchBranch("branch-1");
+  history.undo();
+  history.fork("Later");
+  history.switchBranch("branch-1");
+  demolish(history, SECOND);
+
+  const valid = await history.exportArtifact();
+  const changed = JSON.parse(valid);
+  changed.branches[2].forkedFrom.headCommandId = obsolete.id;
+  changed.branches[2].commands.push(obsolete);
+  changed.branches[2].cursor += 1;
+  await assert.rejects(history.importArtifact(await resign(changed)), /previous fork/);
+  assert.equal(await history.exportArtifact(), valid);
+  assert.deepEqual(await new VisualEditHistory(buildings()).importArtifact(valid), history.snapshot());
+});
+
+test("v3 round trips a finite baseline coordinate entered as negative zero", async () => {
+  const source = buildings();
+  source[0].x = -0;
+  const history = new VisualEditHistory(source);
+  const removal = demolish(history, FIRST);
+  assert.equal(removal.previousGeometry.eastM, 0);
+  const bytes = await history.exportArtifact();
+  assert.deepEqual(await new VisualEditHistory(source).importArtifact(bytes), history.snapshot());
+});
+
+test("an unapplied demolition on an inactive branch still needs v3", async () => {
+  const history = new VisualEditHistory(buildings());
+  const branch = history.fork();
+  const removed = demolish(history, FIRST);
+  history.undo();
+  history.switchBranch("branch-1");
+  const v3 = await history.exportArtifact();
+  assert.equal(JSON.parse(v3).version, 3);
+  const restored = new VisualEditHistory(buildings());
+  await restored.importArtifact(v3);
+  assert.deepEqual(restored.switchBranch(branch).commands, [removed]);
+  assert.deepEqual(restored.snapshot().removedBuildingIds, []);
+  assert.equal(restored.redo(), true);
+  assert.deepEqual(restored.snapshot().removedBuildingIds, [FIRST]);
+  restored.undo();
+  setHeight(restored, FIRST, 27);
+  assert.equal(JSON.parse(await restored.exportArtifact()).version, 1);
+});
+
+for (const seed of [0x69b5, 0x7c3ad1, 0x542574d, 0x9b64b3a, 0xdd457a1c]) {
+  test(`seed ${seed.toString(16)} replays mixed edits and forks against recorded geometry`, async () => {
+    const sites = [BASELINE_SITE, { eastM: 20, northM: 25, widthM: 18, lengthM: 20, rotationDeg: 0, heightM: 24 }, SITE, OTHER_SITE];
+    let state = seed;
+    const choose = (count) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return Math.floor(state / (2 ** 32) * count);
+    };
+    const history = new VisualEditHistory(buildings());
+    const original = new Map([[FIRST, { ...sites[0] }], [SECOND, { ...sites[1] }]]);
+    const branches = new Map([["branch-1", { cursor: 0, frames: [original] }]]);
+    const trace = [];
+    let branch = branches.get("branch-1");
+    const record = (description, update) => {
+      trace.push(description);
+      const next = new Map(branch.frames[branch.cursor]);
+      update(next);
+      branch.frames.splice(branch.cursor + 1, Infinity, next);
+      branch.cursor += 1;
+    };
+    const add = (site) => {
+      const { assetId } = construct(history, site);
+      record(`construct ${assetId}`, (next) => next.set(assetId, site));
+      return assetId;
+    };
+    const raise = (assetId, heightM) => {
+      setHeight(history, assetId, heightM);
+      record(`raise ${assetId} to ${heightM}`, (next) => next.set(assetId, { ...next.get(assetId), heightM }));
+    };
+    const remove = (assetId) => {
+      demolish(history, assetId);
+      record(`demolish ${assetId}`, (next) => next.delete(assetId));
+    };
+    const assertGeometry = () => {
+      const snapshot = history.snapshot();
+      const geometry = snapshot.baseline.filter(({ id }) => !snapshot.removedBuildingIds.includes(id)).map((asset) => ({
+        id: asset.id, eastM: asset.x, northM: asset.y, widthM: asset.widthM, lengthM: asset.lengthM,
+        rotationDeg: 0, heightM: asset.heightM,
+      })).concat(snapshot.proposedBuildings).map(({ id, ...asset }) => [id, {
+        ...asset, heightM: snapshot.committedHeights[id] ?? asset.heightM,
+      }]);
+      assert.deepEqual(geometry, [...branch.frames[branch.cursor]], trace.join(" → "));
+      assert.equal(snapshot.canUndo, branch.cursor > 0);
+      assert.equal(snapshot.canRedo, branch.cursor + 1 < branch.frames.length);
+    };
+    const originalProposal = add(SITE);
+    raise(originalProposal, 29);
+    remove(originalProposal);
+    add(SITE);
+    for (let step = 0; step < 60; step += 1) {
+      const active = [...branch.frames[branch.cursor]];
+      const freeSites = sites.filter((site) => active.every(([, shape]) => shape.eastM !== site.eastM || shape.northM !== site.northM));
+      const action = choose(7);
+      const canCommit = branch.cursor < VISUAL_EDIT_LIMITS.maxCommandsPerBranch;
+      if (action === 0 && freeSites.length && canCommit) {
+        add(freeSites[choose(freeSites.length)]);
+      } else if (action === 1 && active.length && canCommit) {
+        const [id, { heightM }] = active[choose(active.length)];
+        raise(id, heightM === 31 ? 23 : 31);
+      } else if (action === 2 && active.length && canCommit) {
+        remove(active[choose(active.length)][0]);
+      } else if (action === 3 && branch.cursor > 0) {
+        assert.equal(history.undo(), true);
+        branch.cursor -= 1;
+        trace.push("undo");
+      } else if (action === 4 && branch.cursor + 1 < branch.frames.length) {
+        assert.equal(history.redo(), true);
+        branch.cursor += 1;
+        trace.push("redo");
+      } else if (action === 5 && branches.size < VISUAL_EDIT_LIMITS.maxBranches) {
+        const id = history.fork();
+        branch = { cursor: branch.cursor, frames: branch.frames.slice(0, branch.cursor + 1) };
+        branches.set(id, branch);
+        trace.push(`fork ${id}`);
+      } else if (action === 6) {
+        const [id, target] = [...branches.entries()][choose(branches.size)];
+        history.switchBranch(id);
+        branch = target;
+        trace.push(`switch ${id}`);
+      }
+      assertGeometry();
+    }
+    const bytes = await history.exportArtifact();
+    const restored = new VisualEditHistory(buildings());
+    await restored.importArtifact(bytes).catch((error) => { throw new Error(trace.join(" → "), { cause: error }); });
+    assert.equal(await restored.exportArtifact(), bytes);
+    for (const id of branches.keys()) assert.deepEqual(restored.switchBranch(id), history.switchBranch(id), trace.join(" → "));
+  });
+}
