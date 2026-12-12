@@ -3,10 +3,18 @@ import unittest
 from dataclasses import replace
 
 from benchmarks.anuga.fixed_footprint_inlet import Rectangle, transfer, triangle_support
-from benchmarks.anuga.verify_inlet_exchange import INLET, REFINEMENTS, SUPPORT, cross_triangles, observed_order, verify_reduced
+from benchmarks.anuga.verify_inlet_exchange import (
+    INLET, REFINEMENTS, SUPPORT, cross_triangles, observed_order, paired_capture_resolution, verify_reduced,
+)
 
 
 class FixedFootprintInletTests(unittest.TestCase):
+    def test_decreasing_mesh_changes_do_not_hide_larger_temporal_changes(self):
+        result = paired_capture_resolution([1.0, 1.02, 1.03], [0.97, 0.99, 1.0])
+        self.assertAlmostEqual(result["ordinaryObservedOrder"], 1.0)
+        self.assertAlmostEqual(result["finerObservedOrder"], 1.0)
+        self.assertFalse(result["timestepSensitivityBelowMeshDifferences"])
+
     def test_cut_cell_geometry_has_independently_known_triangular_areas(self):
         mesh = (((0, 0), (2, 0), (2, 2)), ((0, 0), (2, 2), (0, 2)))
         overlaps = triangle_support(mesh, Rectangle(0.25, 1.25, 0.50, 1.50))

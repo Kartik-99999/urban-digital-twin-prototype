@@ -52,7 +52,7 @@ These thresholds and cases are declared before running the fixture.
 | Mesh sequence | 8 × 6 Cartesian base cells split into four triangles, factors 1, 2 and 4 |
 | Exact geometry check | Recovered support area within 1e-10 m² at every refinement |
 | Well-mixed checks | Uniform initial depths 0.025 and 0.12 m, duration 120 s, capacity 0.08 m³/s to isolate each analytical branch |
-| Timestep sequence | 2, 1 and 0.5 s for the reduced well-mixed checks. 0.05 and 0.025 s caps at ANUGA refinement 2 |
+| Timestep sequence | 2, 1 and 0.5 s for the reduced well-mixed checks. Paired 0.05 and 0.025 s caps at each ANUGA refinement |
 | Analytical agreement | Each finest-step capture within 0.006 m³ of its closed-form value, and errors halve to first order between 0.9 and 1.1 |
 | Well-mixed ledger tolerance | Maximum absolute residual 1e-10 m³ and zero overdraw |
 | Manufactured head check | Positive affine depth on the fixed support. Report flux error versus analytic average at all three meshes and observed order where meaningful |
@@ -99,3 +99,14 @@ refinements, the timestep comparison, dry and blocked cases, and
 a refinement-2 repeat. A missing ANUGA installation cannot satisfy those
 gates. The published pilot model and result files retain their established
 inputs, producer and case identities.
+
+## Paired timestep follow-up
+
+The first hosted study measured a larger capture change under half the
+timestep cap at refinement 2 than either of its successive mesh changes.
+The follow-up holds the physical case and original tolerances fixed and
+repeats both previously declared caps at every mesh. The report gives both
+sequences of mesh changes and each same-mesh timestep change. It tests
+whether the temporal changes are smaller than the smallest measured mesh
+change. This diagnostic concerns resolution sensitivity within this fixture.
+Even when it holds, pilot-scale model convergence remains a separate question.

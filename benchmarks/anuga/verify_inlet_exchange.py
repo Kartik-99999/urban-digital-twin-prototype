@@ -270,6 +270,22 @@ def run_anuga(anuga, np, refinement, cap_seconds, control=None):
     return {**result, "resultFingerprint": fingerprint(result), "wallSeconds": perf_counter() - started}
 
 
+def paired_capture_resolution(ordinary, finer):
+    differences = lambda values: [b - a for a, b in zip(values, values[1:])]
+    ordinary_mesh = differences(ordinary)
+    finer_mesh = differences(finer)
+    temporal = [small - large for large, small in zip(ordinary, finer)]
+    scale = min(map(abs, [*ordinary_mesh, *finer_mesh]))
+    return {
+        "ordinaryMeshDifferencesM3": ordinary_mesh,
+        "finerMeshDifferencesM3": finer_mesh,
+        "timestepDifferencesM3": temporal,
+        "ordinaryObservedOrder": observed_order(*ordinary_mesh),
+        "finerObservedOrder": observed_order(*finer_mesh),
+        "timestepSensitivityBelowMeshDifferences": scale > SIGNAL_FLOOR_M3 and max(map(abs, temporal)) < scale,
+    }
+
+
 def verify_anuga():
     import anuga
     import numpy as np
@@ -281,22 +297,28 @@ def verify_anuga():
         raise ValueError("The isolated exchange experiment requires one solver process")
     ordinary, finer = SPATIAL_STEPS_SECONDS
     runs = [run_anuga(anuga, np, refinement, ordinary) for refinement in REFINEMENTS]
-    finer_step = run_anuga(anuga, np, 2, finer)
+    finer_runs = [run_anuga(anuga, np, refinement, finer) for refinement in REFINEMENTS]
+    finer_step = finer_runs[1]
     repeat = run_anuga(anuga, np, 2, ordinary)
     controls = [run_anuga(anuga, np, 2, ordinary, name) for name in ("dry", "blocked")]
     capture_changes = [b["finalCaptureM3"] - a["finalCaptureM3"] for a, b in zip(runs, runs[1:])]
     storage_changes = [b["finalStorageM3"] - a["finalStorageM3"] for a, b in zip(runs, runs[1:])]
     timestep_change = finer_step["finalCaptureM3"] - runs[1]["finalCaptureM3"]
+    resolution = paired_capture_resolution(
+        [run["finalCaptureM3"] for run in runs], [run["finalCaptureM3"] for run in finer_runs],
+    )
     checks = {
-        "allRunsPassed": all(r["passed"] for r in [*runs, finer_step, repeat, *controls]),
+        "allRunsPassed": all(r["passed"] for r in [*runs, *finer_runs, repeat, *controls]),
         "refinement2Repeat": repeat["resultFingerprint"] == runs[1]["resultFingerprint"],
         "boundedTimestepSensitivity": abs(timestep_change) <= SPATIAL_STEP_TOLERANCE
             and isclose(runs[1]["realizedMaxTimestepSeconds"], ordinary, abs_tol=1e-12, rel_tol=0)
             and isclose(finer_step["realizedMaxTimestepSeconds"], finer, abs_tol=1e-12, rel_tol=0),
+        "boundedPairedTimestepSensitivity": max(map(abs, resolution["timestepDifferencesM3"])) <= SPATIAL_STEP_TOLERANCE,
     }
     return {
         "solver": "ANUGA", "solverVersion": installed, "numpyVersion": np.__version__,
-        "runs": runs, "refinement2FinerStep": finer_step, "refinement2Repeat": repeat, "controls": controls,
+        "runs": runs, "finerTimestepRuns": finer_runs, "refinement2FinerStep": finer_step,
+        "refinement2Repeat": repeat, "controls": controls, "pairedCaptureResolution": resolution,
         "successiveCaptureChangesM3": capture_changes, "successiveStorageChangesM3": storage_changes,
         "observedCaptureOrder": observed_order(*capture_changes),
         "observedStorageOrder": observed_order(*storage_changes),
