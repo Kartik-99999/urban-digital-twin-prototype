@@ -25,8 +25,12 @@ on:
       - 'src/solver-cases.js'
       - 'src/drainage-plan.js'
       - 'src/solver-results.js'
+      - 'src/local-solver-client.js'
+      - 'services/solver/**'
       - 'scripts/build-solver-catalog.mjs'
       - 'scripts/export-pilot-solver-cases.mjs'
+      - 'scripts/verify-live-pilot-solver.mjs'
+      - 'tests/test_live_solver.py'
 
 permissions:
   contents: read
@@ -56,6 +60,71 @@ jobs:
         with:
           name: scientific-${{ matrix.solver }}
           path: ${{ runner.temp }}/solver-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  live-solver:
+    name: ANUGA loopback service and 120 mm browser result
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+      - name: Install pinned ANUGA and browser dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/live-solver"
+          python -m venv "$RUNNER_TEMP/live-solver-env"
+          "$RUNNER_TEMP/live-solver-env/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r benchmarks/locks/anuga-linux-x86_64-py312.txt 2>&1 | tee "$RUNNER_TEMP/live-solver/install.log"
+          "$RUNNER_TEMP/live-solver-env/bin/python" -m pip check
+          npm ci --prefix e2e --no-audit --no-fund
+          (cd e2e && npx --no-install playwright install --with-deps chromium)
+      - name: Compute an uncatalogued event, verify its cache and render the result
+        run: |
+          "$RUNNER_TEMP/live-solver-env/bin/python" -m services.solver.server \
+            --origin http://127.0.0.1:4179 --port 8787 --cache-dir "$RUNNER_TEMP/live-solver-cache" \
+            > "$RUNNER_TEMP/live-solver/service.log" 2>&1 &
+          solver_pid=$!
+          trap 'kill "$solver_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --quiet --output /dev/null --max-time 1 http://127.0.0.1:8787/; then break; fi
+            kill -0 "$solver_pid"
+            sleep 1
+          done
+          node scripts/verify-live-pilot-solver.mjs "$RUNNER_TEMP/live-solver"
+          "$RUNNER_TEMP/live-solver-env/bin/python" - "$RUNNER_TEMP/live-solver" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+          from services.solver.case_validation import PilotCaseValidator, canonical_json
+
+          directory = Path(sys.argv[1])
+          case = PilotCaseValidator().validate((directory / "case.json").read_bytes())
+          case_bytes = canonical_json(case).encode("utf-8") + b"\n"
+          result = json.loads((directory / "result.json").read_bytes())
+          assert result["caseFileSha256"] == "sha256:" + hashlib.sha256(case_bytes).hexdigest()
+          (directory / "worker-case.json").write_bytes(case_bytes)
+          PY
+          (cd e2e && URBAN_TWIN_LIVE_SOLVER_TEST=1 npx --no-install playwright test solver.spec.mjs --grep 'genuine local 120 mm')
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scientific-live-anuga-120mm
+          path: |
+            ${{ runner.temp }}/live-solver/
+            e2e/test-results/
           if-no-files-found: warn
           retention-days: 14
 

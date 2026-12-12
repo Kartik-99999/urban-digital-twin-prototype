@@ -10,7 +10,7 @@ const release = cesiumPackage.version.replace(/\.0$/, "");
 const origin = `https://cesium.com/downloads/cesiumjs/releases/${release}/Build/Cesium/`;
 const clearPixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==", "base64");
 
-export async function openScene(page, renderer) {
+export async function openScene(page, renderer, { solverOrigin } = {}) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   // Use the version from the actual page. A stale test dependency must fail.
@@ -19,6 +19,7 @@ export async function openScene(page, renderer) {
   await page.route("**/*", async route => {
     const url = route.request().url();
     if (url.startsWith("http://127.0.0.1:4179/")) return route.continue();
+    if (solverOrigin && url.startsWith(solverOrigin + "/cases")) return route.continue();
     if (url.startsWith(origin)) {
       if (renderer === "fallback") return route.abort();
       const file = new URL(url).pathname.slice(new URL(origin).pathname.length);
@@ -30,7 +31,12 @@ export async function openScene(page, renderer) {
     // All other outbound requests, including optional font styles, are disabled.
     return route.abort();
   });
-  await page.goto("/?renderMetrics=1");
+  const options = new URLSearchParams({ renderMetrics: "1" });
+  if (solverOrigin) {
+    options.set("solver", solverOrigin);
+    options.set("producer", "solver");
+  }
+  await page.goto(`/?${options}`);
   if (renderer === "cesium") {
     await expect(page.locator("#streetMode")).toBeEnabled();
     await expect(page.locator("#fallbackCanvas")).toBeHidden();
